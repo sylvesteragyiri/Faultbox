@@ -47,6 +47,12 @@ func TestScopeSwitcherScopesTheDashboard(t *testing.T) {
 		t.Fatal("the overview should show the project switcher")
 	}
 
+	// It closes on Escape or an outside click (data-menu) and its arrow is an
+	// icon: a text glyph looks different in every font.
+	if !contains(home, `class="scope-switcher scope-menu" data-menu`) || !contains(home, `class="chevron" aria-hidden="true"><svg`) || contains(home, "⌄") {
+		t.Error("the switcher should be a data-menu dropdown with an icon arrow")
+	}
+
 	// Switch to Shop from a filtered list: back on the list, without the old project filter.
 	resp := setScope(t, a, shop, "", "/issues?project="+strconv.FormatInt(admin, 10)+"&sort=count")
 	if resp.Request.URL.Path != "/issues" || resp.Request.URL.Query().Get("sort") != "count" || resp.Request.URL.Query().Has("project") {

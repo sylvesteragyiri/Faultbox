@@ -28,3 +28,16 @@ func TestDetailsKeepGapBetweenNameAndValue(t *testing.T) {
 		}
 	}
 }
+
+// The sidebar is sticky, so it is its own stacking context. Without a z-index
+// the cards beside it are painted over its open project menu.
+func TestSidebarMenusStackAboveThePage(t *testing.T) {
+	t.Parallel()
+	raw, err := web.FS.ReadFile("static/css/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^\.sidebar \{[^}]*z-index: [1-9]`).Match(raw) {
+		t.Error("the desktop .sidebar needs a z-index, or page cards cover its menus")
+	}
+}

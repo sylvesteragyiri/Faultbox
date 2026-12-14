@@ -9,7 +9,7 @@
   <label class="search-field"><span class="sr-only">Search issues</span>{{template "icon" "search"}}<input type="search" name="q" value="{{$f.Q}}" placeholder="Search issues" autocomplete="off" data-hotkey="/"></label>
   {{template "issue_status_menu" .}}
   <details class="menu filter-menu" data-menu>
-    <summary class="menu-trigger">Filters {{template "issue_filter_count" .}}<span class="menu-chevron" aria-hidden="true">⌄</span></summary>
+    <summary class="menu-trigger">Filters {{template "issue_filter_count" .}}<span class="chevron" aria-hidden="true">{{template "icon" "chevron"}}</span></summary>
     <div class="menu-panel filter-panel">
       <label>Release<select class="js-filter" name="release"><option value="">Any release</option>{{range .Data.Facets.Releases}}<option {{if eq $f.Release .}}selected{{end}}>{{.}}</option>{{end}}</select></label>
       <label>Exception type<select class="js-filter" name="type"><option value="">Any type</option>{{range .Data.Facets.ExceptionTypes}}<option value="{{.}}" {{if eq $f.Type .}}selected{{end}}>{{classShort .}}</option>{{end}}</select></label>
@@ -105,7 +105,7 @@
 
 {{define "issue_status_menu"}}{{$f := .Data.Form}}
 <details id="issue-status-menu" class="menu status-menu" data-menu{{if .Data.Partial}} hx-swap-oob="true"{{end}}>
-  <summary class="menu-trigger"><span class="muted">Status</span> <strong>{{$f.StatusLabel}}</strong><span class="menu-chevron" aria-hidden="true">⌄</span></summary>
+  <summary class="menu-trigger"><span class="muted">Status</span> <strong>{{$f.StatusLabel}}</strong><span class="chevron" aria-hidden="true">{{template "icon" "chevron"}}</span></summary>
   <nav class="menu-panel" aria-label="Issue status">
     {{range $f.StatusOptions}}{{if .Divider}}<hr class="menu-sep">{{end}}<a class="menu-item" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Current}}{{template "icon" "check"}}{{end}}</a>{{end}}
   </nav>

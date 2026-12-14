@@ -25,21 +25,21 @@
 </div>{{end}}
 
 {{define "scope_switcher"}}{{$s := .Scope}}
-<details class="scope-switcher scope-menu">
+<details class="scope-switcher scope-menu" data-menu>
   <summary aria-label="Select project and environment">
     <span class="scope-mark" aria-hidden="true">{{template "icon" "folder"}}</span>
     <span class="scope-copy"><strong class="truncate">{{$s.CurrentProject}}</strong><small class="truncate">{{if $s.Env}}{{$s.Env}}{{else}}All environments{{end}}</small></span>
-    <span class="scope-chevron" aria-hidden="true">⌄</span>
+    <span class="chevron" aria-hidden="true">{{template "icon" "chevron"}}</span>
   </summary>
   <form class="scope-panel" method="post" action="/scope" hx-post="/scope" hx-trigger="change" hx-swap="none" aria-label="Project and environment">
     {{template "csrf" .CSRF}}<input type="hidden" name="next" value="{{$s.Next}}">
-    <label>Project
+    <label><span class="scope-label">{{template "icon" "folder"}}Project</span>
       <select name="project">
         <option value="">All projects</option>
         {{range $s.Projects}}<option value="{{.ID}}" {{if eq $s.ProjectID .ID}}selected{{end}}>{{.Name}}</option>{{end}}
       </select>
     </label>
-    <label>Environment
+    <label><span class="scope-label">{{template "icon" "layers"}}Environment</span>
       <select name="env">
         <option value="">All environments</option>
         {{range $s.Envs}}<option {{if eq $s.Env .}}selected{{end}}>{{.}}</option>{{end}}

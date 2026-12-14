@@ -890,29 +890,6 @@ a.insight:hover { border-color: var(--accent-2); color: var(--text); }
 .heat-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .heat-legend .muted { margin: 0 .25rem; }
 
-/* ---- project and environment switcher (top left) ---- */
-.scope-switcher {
-  display: inline-flex; align-items: center; gap: 0; flex: none; max-width: 46%;
-  height: 34px; padding: 0 3px 0 0; border: 1px solid var(--border); border-radius: 10px;
-  background: var(--surface); box-shadow: var(--shadow-sm);
-}
-.scope-switcher label { display: inline-flex; align-items: center; gap: 0; font-weight: 400; min-width: 0; }
-.scope-switcher select {
-  width: auto; height: 32px; border: 0; box-shadow: none; background-color: transparent;
-  padding: 0 1.6rem 0 .5rem; font-size: .82rem; font-weight: 550; color: var(--text);
-  background-position: right .4rem center; background-size: 14px; text-overflow: ellipsis;
-  field-sizing: content; max-width: 220px;
-}
-.scope-switcher select:focus { box-shadow: none; }
-.scope-switcher label:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 8px; }
-.scope-project { padding-left: .55rem; }
-.scope-mark { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); flex: none; }
-.scope-mark .icon { width: 13px; height: 13px; }
-.scope-env { position: relative; padding-left: .35rem; }
-.scope-env::before { content: ""; width: 1px; height: 16px; background: var(--border-strong); margin-right: .2rem; }
-.scope-env select { font-weight: 500; color: var(--muted); font-size: .76rem; text-transform: lowercase; }
-.scope-env.is-set select { color: var(--accent); }
-
 /* ---- theme switch ---- */
 .theme-switch { display: none; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-3); flex: none; }
 .js .theme-switch { display: inline-flex; }
@@ -994,6 +971,7 @@ thead th { padding-top: .45rem; padding-bottom: .45rem; }
 .btn { height: 30px; padding: 0 .8rem; font-size: .8rem; }
 .btn-sm { height: 26px; padding: 0 .6rem; font-size: .75rem; }
 input[type="text"], input[type="url"], input[type="email"], input[type="password"], input[type="search"], input[type="number"], select, textarea { padding: .42rem .65rem; }
+select { padding-right: 2rem; } /* room for the arrow */
 label { font-size: .82rem; gap: .3rem; }
 .details dt, .details dd { padding-block: .45rem; }
 .list li { padding: .5rem .65rem; }
@@ -1046,8 +1024,6 @@ label { font-size: .82rem; gap: .3rem; }
   .topbar { position: static; padding: .6rem 1rem; height: auto; flex-wrap: wrap; gap: .5rem; }
   .topbar-search { order: 3; flex-basis: 100%; margin-left: 0; }
   .topbar .theme-switch { margin-left: auto; }
-  .scope-switcher { max-width: 100%; order: -1; }
-  .scope-switcher select { max-width: 105px; }
   .issue-card-body { grid-template-columns: minmax(0, 1fr); }
   .issue-card-side { border-left: 0; border-top: 1px solid var(--border); }
   /* Icon-only on phones; the label stays for screen readers. */
@@ -1100,27 +1076,35 @@ label { font-size: .82rem; gap: .3rem; }
   --status-client: #ff9f0a;
   --status-failure: #ff6961;
 }
-.sidebar { gap: .4rem; padding: .55rem .55rem .65rem; overflow: visible; }
-.scope-menu { position: relative; z-index: 35; display: block; flex: none; width: 100%; max-width: none; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+/* Sticky makes the sidebar its own stacking context: without a z-index, the
+   cards beside it paint over its open menus. */
+.sidebar { z-index: 30; gap: .4rem; padding: .55rem .55rem .65rem; overflow: visible; }
+.scope-menu { position: relative; z-index: 35; flex: none; width: 100%; }
 .scope-menu > summary {
   list-style: none; display: flex; align-items: center; gap: .6rem; min-height: 48px;
   padding: .35rem .45rem; border-radius: 9px; cursor: pointer; color: var(--text);
 }
 .scope-menu > summary::-webkit-details-marker { display: none; }
-.scope-menu > summary:hover { background: var(--surface-2); }
-.scope-mark { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-3); color: var(--text); }
+.scope-menu > summary:hover, .scope-menu[open] > summary { background: var(--surface-2); }
+.scope-mark { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-3); color: var(--text); }
 .scope-mark .icon { width: 16px; height: 16px; }
 .scope-copy { display: grid; min-width: 0; flex: 1; line-height: 1.25; }
 .scope-copy strong { font-size: .84rem; font-weight: 600; }
 .scope-copy small { color: var(--muted); font-size: .74rem; }
-.scope-chevron { color: var(--muted); font-size: 1.2rem; line-height: 1; }
+/* Dropdown arrow: points up while its <details> is open. */
+.chevron { display: grid; flex: none; color: var(--muted); transition: transform .15s var(--ease); }
+.chevron .icon { width: 14px; height: 14px; }
+.scope-menu > summary .chevron .icon { width: 16px; height: 16px; }
+details[open] > summary .chevron { transform: rotate(180deg); }
 .scope-panel {
   position: absolute; top: calc(100% + .35rem); left: 0; width: min(280px, calc(100vw - 1rem));
   display: grid; gap: .7rem; padding: .85rem; border: 1px solid var(--border-strong); border-radius: 10px;
   background: var(--surface); box-shadow: var(--shadow-lg);
 }
-.scope-panel label { display: grid; gap: .25rem; color: var(--muted); font-size: .72rem; }
-.scope-panel select { width: 100%; color: var(--text); }
+.scope-panel label { display: grid; gap: .35rem; }
+.scope-label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .74rem; font-weight: 500; }
+.scope-label .icon { width: 14px; height: 14px; }
+.scope-panel select { width: 100%; color: var(--text); text-overflow: ellipsis; }
 .nav { gap: .35rem; min-height: 0; overflow-y: auto; align-content: start; padding: 0 .2rem; }
 .nav ul { gap: 2px; }
 .nav-label { margin: .8rem .55rem .2rem; font-size: .63rem; letter-spacing: .08em; }
@@ -1178,7 +1162,6 @@ label { font-size: .82rem; gap: .3rem; }
 .menu-trigger:hover, .menu[open] > .menu-trigger { border-color: var(--border-strong); color: var(--text); }
 .menu-trigger strong { color: var(--text); font-weight: 600; }
 .menu-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.menu-chevron { color: var(--muted); font-size: 1rem; line-height: 1; margin-top: -.3rem; }
 .menu-count {
   min-width: 18px; padding: .05rem .35rem; border-radius: 999px;
   background: var(--accent-soft); color: var(--accent); font-size: .7rem; font-weight: 600; text-align: center;
