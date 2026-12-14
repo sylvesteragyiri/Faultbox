@@ -20,20 +20,21 @@ type TelemetryResponse struct {
 
 // telemetryHandler serves POST /api/v1/telemetry (and its older alias
 // POST /api/v1/notifications): the Laravel notifications, mail, artisan
-// commands, cache totals and queue job runs one request, job or command produced. It shares the events' rate
-// limit, size limit and error format. A batch is a handful of counter
-// updates, so it is written straight away in one short transaction instead
-// of going through the event queue.
+// commands, cache totals, queue job runs and outgoing calls one request, job
+// or command produced. It shares the events' size limit and error format but
+// has a rate limit of its own. A batch is a handful of counter updates, so it
+// is written straight away in one short transaction instead of going through
+// the event queue.
 func (h *Handler) telemetryHandler() http.HandlerFunc {
 	o := h.ingest
 	return func(w http.ResponseWriter, r *http.Request) {
 		project, _ := ProjectFrom(r.Context())
 
-		if ok, wait := o.Limiter.Allow(project.ID); !ok {
+		if ok, wait := o.TelemetryLimiter.Allow(project.ID); !ok {
 			o.Metrics.Reject(ingest.RejectRateLimited)
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			httpx.WriteError(w, http.StatusTooManyRequests, ingest.RejectRateLimited,
-				"This project is sending faster than its rate limit allows.")
+				"This project is sending telemetry faster than its rate limit allows.")
 			return
 		}
 		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
@@ -86,7 +87,7 @@ func (h *Handler) telemetryHandler() http.HandlerFunc {
 		if len(issues) > 0 && o.OnResults != nil {
 			o.OnResults(issues)
 		}
-		resp := TelemetryResponse{Status: "accepted", Count: len(valid.Notifications) + len(valid.Mails) + len(valid.Commands) + len(valid.Cache) + len(valid.Jobs)}
+		resp := TelemetryResponse{Status: "accepted", Count: batch.Len()}
 		if duplicate {
 			resp.Status = "duplicate"
 		}

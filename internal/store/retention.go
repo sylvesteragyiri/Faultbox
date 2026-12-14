@@ -12,11 +12,12 @@ import (
 // Retention: how long Faultbox keeps what it stores (queue-job-runs.md, J0).
 //
 //   - Short-lived data is high-volume detail only useful for a day or two:
-//     successful job runs and telemetry batch IDs.
+//     successful job runs, 5-minute outgoing-call totals, slow outgoing calls
+//     and telemetry batch IDs.
 //   - Issue and history data is everything else that grows with use: events
 //     (and with them failed jobs), failed notifications and mail, command
-//     runs, failed and retried job runs, Redis samples and the telemetry
-//     rollups.
+//     runs, failed and retried job runs, failed outgoing calls, Redis samples
+//     and the telemetry rollups.
 //
 // Issue summaries survive: an issue keeps its title, counts, first and last
 // seen and sample after its events go, and so do the per-issue and per-day
@@ -154,6 +155,9 @@ type pruned struct {
 var prunedSets = []pruned{
 	{"Successful job runs", "queue_job_runs", true, `outcome = 'succeeded' AND finished_at < ?`, "id"},
 	{"Telemetry batch IDs", "telemetry_batches", true, `received_at < ?`, "project_id, batch_id"},
+	{"Outgoing calls per 5 minutes", "app_outgoing_counts", true, `period < ?`, "period, project_id, environment, host"},
+	{"Slow outgoing calls", "app_outgoing_samples", true, `failed = 0 AND occurred_at < ?`, "id"},
+	{"Failed outgoing calls", "app_outgoing_samples", false, `failed = 1 AND occurred_at < ?`, "id"},
 	{"Failed and retried job runs", "queue_job_runs", false, `outcome IN ('released', 'failed', 'timed_out') AND finished_at < ?`, "id"},
 	{"Events and failed jobs", "events", false, `occurred_at < ?`, "id"}, // queue_failures rows go with their event
 	{"Failed notifications", "app_notification_failures", false, `occurred_at < ?`, "id"},
@@ -166,6 +170,7 @@ var prunedSets = []pruned{
 	{"Mail rollup", "app_mail_daily_counts", false, `day < ?`, ""},
 	{"Command rollup", "app_command_daily_counts", false, `day < ?`, ""},
 	{"Cache rollup", "app_cache_daily_counts", false, `day < ?`, ""},
+	{"Outgoing call rollup", "app_outgoing_daily_counts", false, `day < ?`, ""},
 }
 
 // cutoff is the first value a pruned set keeps: a time in milliseconds, or
@@ -228,8 +233,11 @@ func (s *Store) PrunedTableSizes(ctx context.Context) ([]TableSize, error) {
 			return nil, err
 		}
 		ts := TableSize{Table: p.table, Label: p.label}
-		if p.table == "queue_job_runs" {
+		switch p.table { // tables with two kinds of rows
+		case "queue_job_runs":
 			ts.Label = "Job runs"
+		case "app_outgoing_samples":
+			ts.Label = "Slow and failed outgoing calls"
 		}
 		for _, name := range names {
 			var n int64

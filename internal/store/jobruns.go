@@ -43,6 +43,9 @@ const (
 // queue-wait buckets (d0..d12 and w0..w12). A last bucket (d13, w13) holds
 // everything slower. Percentiles are read from these, so they are
 // approximate: "p95 ≤ 2.5 s".
+//
+// Outgoing calls use the same buckets, filled by the SDK (OutgoingMonitor),
+// so changing the bounds needs a new API field.
 var JobBucketBounds = [...]int64{10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10_000, 30_000, 60_000, 300_000}
 
 const jobBuckets = len(JobBucketBounds) + 1
@@ -136,7 +139,8 @@ func ingestJobRuns(ctx context.Context, tx *sql.Tx, projectID int64, runs []NewJ
 	}
 	defer func() { _ = insert.Close() }()
 
-	names := newJobNameCap(tx, projectID)
+	names := newNameCap(tx, projectID,
+		`SELECT DISTINCT job_name FROM queue_job_daily_counts WHERE day = ? AND project_id = ?`, JobNameCap, JobOtherName)
 	aggs := map[jobAggKey]*jobAgg{}
 	var order []jobAggKey
 	for _, r := range runs {
@@ -213,22 +217,25 @@ func ingestJobRuns(ctx context.Context, tx *sql.Tx, projectID int64, runs []NewJ
 	return nil
 }
 
-// jobNameCap applies JobNameCap within one batch, reading each day's names
-// at most once.
-type jobNameCap struct {
+// nameCap bounds the distinct names a daily rollup keeps per project and
+// day (job names, outgoing hosts). It works within one batch, reading each
+// day's names at most once.
+type nameCap struct {
 	tx        *sql.Tx
 	projectID int64
+	query     string // the names already in a day's rollup, given day and project
+	max       int
+	other     string                    // where names past the cap are counted
 	days      map[int64]map[string]bool // names already in the rollup, or added by this batch
 }
 
-func newJobNameCap(tx *sql.Tx, projectID int64) *jobNameCap {
-	return &jobNameCap{tx: tx, projectID: projectID, days: map[int64]map[string]bool{}}
+func newNameCap(tx *sql.Tx, projectID int64, query string, limit int, other string) *nameCap {
+	return &nameCap{tx: tx, projectID: projectID, query: query, max: limit, other: other, days: map[int64]map[string]bool{}}
 }
 
-// load reads the job names already in one day's rollup.
-func (c *jobNameCap) load(ctx context.Context, day int64) (map[string]bool, error) {
-	rows, err := c.tx.QueryContext(ctx,
-		`SELECT DISTINCT job_name FROM queue_job_daily_counts WHERE day = ? AND project_id = ?`, day, c.projectID)
+// load reads the names already in one day's rollup.
+func (c *nameCap) load(ctx context.Context, day int64) (map[string]bool, error) {
+	rows, err := c.tx.QueryContext(ctx, c.query, day, c.projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -244,12 +251,12 @@ func (c *jobNameCap) load(ctx context.Context, day int64) (map[string]bool, erro
 	return known, rows.Err()
 }
 
-func (c *jobNameCap) resolve(ctx context.Context, day int64, name string) (string, error) {
+func (c *nameCap) resolve(ctx context.Context, day int64, name string) (string, error) {
 	known, ok := c.days[day]
 	if !ok {
 		var err error
 		if known, err = c.load(ctx, day); err != nil {
-			return "", fmt.Errorf("job names for day %d: %w", day, err)
+			return "", fmt.Errorf("names for day %d: %w", day, err)
 		}
 		c.days[day] = known
 	}
@@ -258,12 +265,12 @@ func (c *jobNameCap) resolve(ctx context.Context, day int64, name string) (strin
 	}
 	// (other) itself doesn't count against the cap.
 	n := len(known)
-	if known[JobOtherName] {
+	if known[c.other] {
 		n--
 	}
-	if n >= JobNameCap {
-		known[JobOtherName] = true
-		return JobOtherName, nil
+	if n >= c.max {
+		known[c.other] = true
+		return c.other, nil
 	}
 	known[name] = true
 	return name, nil

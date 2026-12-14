@@ -13,8 +13,8 @@ import (
 
 // Telemetry is what the monitored apps do besides throwing: the Laravel
 // notifications and mail they send, the artisan commands they run and how
-// they use the cache (cache.go), and every queue job they run (jobruns.go). It
-// arrives in batches (POST /api/v1/telemetry); daily rollups keep the
+// they use the cache (cache.go), every queue job they run (jobruns.go) and the
+// calls they make to other services (outgoing.go). It arrives in batches (POST /api/v1/telemetry); daily rollups keep the
 // dashboard cheap, and failures (plus every command run) are kept one by one.
 
 // NewAppNotification is one Laravel notification on one channel, as sent by
@@ -69,6 +69,9 @@ type TelemetryBatch struct {
 	Commands      []NewCommandRun
 	Cache         []NewCacheCount
 	Jobs          []NewJobRun
+	Outgoing      []NewOutgoingCount
+	// OutgoingSamples are slow and failed calls, already counted in Outgoing.
+	OutgoingSamples []NewOutgoingSample
 }
 
 // IngestTelemetry stores a batch in one transaction. A batch ID that was
@@ -136,7 +139,10 @@ func (s *Store) IngestTelemetry(ctx context.Context, projectID int64, b Telemetr
 				return err
 			}
 		}
-		return ingestJobRuns(ctx, tx, projectID, b.Jobs)
+		if err := ingestJobRuns(ctx, tx, projectID, b.Jobs); err != nil {
+			return err
+		}
+		return ingestOutgoing(ctx, tx, projectID, b.Outgoing, b.OutgoingSamples)
 	})
 	if err != nil || duplicate {
 		return duplicate, nil, err

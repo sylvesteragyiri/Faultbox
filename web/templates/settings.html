@@ -33,7 +33,7 @@
         <select name="short_hours">
           {{range $f.ShortOptions $r $.Data.EnvShortHours}}<option value="{{.}}" {{if $f.Selected .}}selected{{end}}>{{.}} hours</option>{{end}}
         </select>
-        <span class="hint">Successful job runs and telemetry batch IDs.</span>
+        <span class="hint">Successful job runs, slow outgoing calls, outgoing totals per 5 minutes and telemetry batch IDs.</span>
         <span class="hint">{{if $r.ShortSaved}}Saved here{{else}}From <code>FAULTBOX_SHORT_RETENTION_HOURS</code>{{end}}: {{$r.ShortHours}} hours{{if $r.ShortSaved}} (environment: {{$.Data.EnvShortHours}}){{end}}.</span>
       </label>
       <label>Issues and history, in days

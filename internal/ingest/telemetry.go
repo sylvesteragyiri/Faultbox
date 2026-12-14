@@ -16,7 +16,7 @@ import (
 
 // Limits for telemetry batches (POST /api/v1/telemetry).
 const (
-	MaxItemsPerList      = 500 // per list: notifications, mails, commands, cache
+	MaxItemsPerList      = 500 // per list: notifications, mails, commands...
 	maxClassLen          = 255
 	maxChannelLen        = 64
 	maxCommandLen        = 128
@@ -45,6 +45,27 @@ type TelemetryBatch struct {
 	Commands      []CommandItem      `json:"commands"`
 	Cache         []CacheItem        `json:"cache"`
 	Jobs          []JobItem          `json:"jobs"`
+	Outgoing      []OutgoingItem     `json:"outgoing"`
+	// OutgoingSamples are single slow or failed calls, already counted in
+	// Outgoing.
+	OutgoingSamples []OutgoingSample `json:"outgoing_samples"`
+}
+
+// lists gives the size of every list in the batch.
+func (b *TelemetryBatch) lists() map[string]int {
+	return map[string]int{
+		"notifications": len(b.Notifications), "mails": len(b.Mails), "commands": len(b.Commands), "cache": len(b.Cache),
+		"jobs": len(b.Jobs), "outgoing": len(b.Outgoing), "outgoing_samples": len(b.OutgoingSamples),
+	}
+}
+
+// Len is how many items the batch holds, across lists.
+func (b *TelemetryBatch) Len() int {
+	n := 0
+	for _, l := range b.lists() {
+		n += l
+	}
+	return n
 }
 
 // NotificationItem is one Laravel notification on one channel.
@@ -154,10 +175,10 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 		v.fail("environment", "%q is not configured for this project (allowed: %s)", env, strings.Join(allowedEnvs, ", "))
 	}
 	release := truncate(strings.TrimSpace(b.Release), 200)
-	if len(b.Notifications)+len(b.Mails)+len(b.Commands)+len(b.Cache)+len(b.Jobs) == 0 {
-		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry or job run")
+	if b.Len() == 0 {
+		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run or outgoing call")
 	}
-	for name, n := range map[string]int{"notifications": len(b.Notifications), "mails": len(b.Mails), "commands": len(b.Commands), "cache": len(b.Cache), "jobs": len(b.Jobs)} {
+	for name, n := range b.lists() {
 		if n > MaxItemsPerList {
 			v.fail(name, "may contain at most %d items", MaxItemsPerList)
 		}
@@ -254,6 +275,18 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 			break
 		}
 		out.Jobs = append(out.Jobs, v.job(i, it, env, release))
+	}
+	for i, it := range b.Outgoing {
+		if v.full() {
+			break
+		}
+		out.Outgoing = append(out.Outgoing, v.outgoing(i, it, env))
+	}
+	for i, it := range b.OutgoingSamples {
+		if v.full() {
+			break
+		}
+		out.OutgoingSamples = append(out.OutgoingSamples, v.outgoingSample(i, it, env, release))
 	}
 	if len(v.errs) > 0 {
 		return store.TelemetryBatch{}, &ValidationError{Fields: v.errs}

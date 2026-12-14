@@ -20,6 +20,9 @@ type IngestOptions struct {
 	Queue   *ingest.Queue
 	Metrics *ingest.Metrics
 	Limiter *ingest.RateLimiter
+	// TelemetryLimiter limits telemetry batches. It is separate from
+	// Limiter so that telemetry can never use up the allowance for errors.
+	TelemetryLimiter *ingest.RateLimiter
 	// MaxBody is the largest accepted request body after decompression (D14).
 	MaxBody int64
 	// Now is the clock used for timestamp validation. Defaults to time.Now.

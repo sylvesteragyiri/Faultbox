@@ -64,9 +64,9 @@ docker run -d --name faultbox -p 8080:8080   -v faultbox-data:/data   -e FAULTBO
 | `FAULTBOX_TRUST_PROXY` | `false` | Trust `X-Forwarded-For` and `X-Forwarded-Proto`. Enable only behind your own reverse proxy. |
 | `FAULTBOX_TURNSTILE_SITE_KEY` / `FAULTBOX_TURNSTILE_SECRET_KEY` | unset | Optional Cloudflare Turnstile protection for dashboard login. Set both or neither. |
 | `FAULTBOX_RETENTION_DAYS` | `30` | Issue and history retention, in days: events, failed jobs, failed and retried job runs, failed notifications and mail, command runs, Redis samples and daily rollups. Issue summaries are kept. The Settings page can override it. |
-| `FAULTBOX_SHORT_RETENTION_HOURS` | `48` | Short-lived data retention, 1 to 168 hours, no longer than `FAULTBOX_RETENTION_DAYS`: successful job runs and telemetry batch IDs. The Settings page can override it. |
+| `FAULTBOX_SHORT_RETENTION_HOURS` | `48` | Short-lived data retention, 1 to 168 hours, no longer than `FAULTBOX_RETENTION_DAYS`: successful job runs, outgoing-call totals per 5 minutes, slow outgoing calls and telemetry batch IDs. The Settings page can override it. |
 | `FAULTBOX_MAX_EVENT_KB` | `256` | Largest event body after decompression. |
-| `FAULTBOX_RATE_LIMIT` / `FAULTBOX_RATE_BURST` | `50` / `200` | Events per second per project, and the burst size. |
+| `FAULTBOX_RATE_LIMIT` / `FAULTBOX_RATE_BURST` | `50` / `200` | Events per second per project, and the burst size. Telemetry batches have a separate limit of the same size. |
 | `FAULTBOX_QUEUE_SIZE` / `FAULTBOX_QUEUE_MAX_MB` | `1000` / `32` | Ingestion queue limits. When either is reached, the API answers `503`. |
 | `FAULTBOX_SHUTDOWN_TIMEOUT` | `10s` | Grace period for in-flight requests on shutdown. |
 | `FAULTBOX_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON on stdout. |
@@ -197,7 +197,7 @@ See the package README for queue options, manual reporting, context and `Faultbo
 | `GET /ready` | none | Readiness: the database answers and the ingestion queue has room. |
 | `POST /api/v1/events` | project API key | Report an exception or a message. Answers `202` right away; the event is stored a moment later. |
 | `POST /api/v1/queue-failures` | project API key | Report a failed queue job. |
-| `POST /api/v1/telemetry` | project API key | Report a batch of Laravel notifications, mail, artisan command runs and cache totals. A retried batch (same `batch_id`) is counted once. Each failed notification is also stored as an issue, grouped by notification class, channel and error type, so it can be opened, resolved and alerted on like an exception. `POST /api/v1/notifications` is the older name for the same endpoint. |
+| `POST /api/v1/telemetry` | project API key | Report a batch of Laravel notifications, mail, artisan command runs, cache totals, queue job runs and outgoing-call totals. A retried batch (same `batch_id`) is counted once. Each failed notification is also stored as an issue, grouped by notification class, channel and error type, so it can be opened, resolved and alerted on like an exception. `POST /api/v1/notifications` is the older name for the same endpoint. |
 | `GET /api/v1/projects/me` | project API key | Shows which project a key belongs to. |
 
 Send the key as `Authorization: Bearer fbx_…` or in the `X-Faultbox-Key` header.
