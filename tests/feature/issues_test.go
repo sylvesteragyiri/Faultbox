@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -278,8 +279,10 @@ func TestIssueToolbarMenusAndBulkSelect(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="issue-filters"`, `id="issue-status-menu"`, `<strong>Open</strong>`, // one status dropdown
-		`aria-current="page">Open`, `>Unassigned</a>`, `>Mine</a>`, `>Resolved</a>`, `>Ignored</a>`, `>All status</a>`,
-		`class="menu filter-menu"`, `name="release"`, `name="sort"`, // filters menu and sort in the same form
+		`aria-current="page">Open`, `>Unassigned</a>`, `>Mine</a>`, `>Resolved</a>`, `>Ignored</a>`, `>All statuses</a>`,
+		`class="menu filter-menu menu-end"`, `name="release"`, `name="sort" value="last_seen"`, // filters menu, and the sort kept by a search
+		`id="issue-sort-menu"`, `<strong>Most recent</strong>`, `href="/issues?sort=count"`, `href="/issues?sort=first_seen"`, // one sort dropdown
+		`data-clear="#issue-search"`,
 		`<select name="operation" required`, `>Bulk action</option>`, `value="assign_me">Assign to me`, // one action dropdown
 	} {
 		if !contains(body, want) {
@@ -329,6 +332,57 @@ func TestIssueToolbarMenusAndBulkSelect(t *testing.T) {
 	}
 }
 
+func TestIssueListCountsAndColumns(t *testing.T) {
+	t.Parallel()
+	a := appWithIssues(t)
+	tab := func(label string, n int) string {
+		return label + ` <span class="tab-count">` + strconv.Itoa(n) + `</span>`
+	}
+
+	// 4 exceptions and 2 failed jobs.
+	body := a.Get("/issues").Body
+	for _, want := range []string{
+		tab("Exceptions", 4), tab("Failed jobs", 2), tab("Notifications", 0), tab("All", 6),
+		"<strong>1–4</strong> of <strong>4</strong> issues",
+		`<th class="last-col" aria-sort="descending">`,
+	} {
+		if !contains(body, want) {
+			t.Errorf("issue list is missing %q", want)
+		}
+	}
+	// Only one project: naming it on every row would be noise.
+	if contains(body, `class="issue-project"`) {
+		t.Error("rows should name the project only when several are listed")
+	}
+
+	// The counts follow the search, so an empty tab points at the matches elsewhere.
+	job := a.Get("/issues?q=SyncInvoiceToXero").Body
+	if !contains(job, tab("Exceptions", 0)) || !contains(job, tab("Failed jobs", 1)) {
+		t.Error("tab counts should follow the search")
+	}
+	if !contains(job, "No matching issues") || !contains(job, `href="/issues?category=all&amp;q=SyncInvoiceToXero">1 in All</a>`) {
+		t.Error("an empty tab should link to the matches in All")
+	}
+	if sorted := a.Get("/issues?sort=count").Body; !contains(sorted, `<th class="num count-col" aria-sort="descending">`) || !contains(sorted, "<strong>Most frequent</strong>") {
+		t.Error("the sorted column and the sort menu should both show the current sort")
+	}
+}
+
+func TestIssueListNamesTheProjectAcrossProjects(t *testing.T) {
+	t.Parallel()
+	a, shop, _ := appWithTwoProjects(t)
+	all := results(a.Get("/issues").Body)
+	for _, name := range []string{"Shop", "Admin"} {
+		if !contains(all, `<span class="issue-project">`+name+`</span>`) {
+			t.Errorf("the all-projects list should name %s on its issue", name)
+		}
+	}
+	setScope(t, a, shop, "", "/issues")
+	if contains(a.Get("/issues").Body, `class="issue-project"`) {
+		t.Error("one selected project is already named in the sidebar")
+	}
+}
+
 func TestIssueFragmentRefreshesMenusOutOfBand(t *testing.T) {
 	t.Parallel()
 	a := appWithIssues(t)
@@ -345,6 +399,8 @@ func TestIssueFragmentRefreshesMenusOutOfBand(t *testing.T) {
 		`id="issue-tabs" class="issue-tabs" aria-label="Issue type" hx-swap-oob="true"`,
 		`id="issue-status-menu" class="menu status-menu" data-menu hx-swap-oob="true"`,
 		`id="issue-filter-count" class="menu-count" hx-swap-oob="true">1<`,
+		`id="issue-sort-menu" class="menu sort-menu menu-end" data-menu hx-swap-oob="true"`,
+		`href="/issues?q=TypeError&amp;range=7d&amp;sort=count"`,      // and so do the sort links
 		`href="/issues?q=TypeError&amp;range=7d&amp;status=resolved"`, // status links keep the new search
 	} {
 		if !contains(body, want) {

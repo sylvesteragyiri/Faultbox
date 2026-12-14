@@ -273,3 +273,40 @@ func TestOverviewAndDetailQueries(t *testing.T) {
 		t.Fatalf("facets = %+v", facets)
 	}
 }
+
+// The tab counts must agree with what each tab lists, for any filter.
+func TestCountIssuesMatchesTheList(t *testing.T) {
+	t.Parallel()
+	st := testutil.OpenStore(t)
+	shop, _, _ := seedIssues(t, st)
+	ctx := context.Background()
+	for name, f := range map[string]store.IssueFilter{
+		"everything":    {},
+		"project":       {ProjectID: shop.ID},
+		"environment":   {Environment: "staging"},
+		"release":       {Release: "1.1"},
+		"type":          {ExceptionType: "TypeError"},
+		"range":         {SeenFrom: time.Now().Add(-24 * time.Hour)},
+		"search":        {Search: "Order"},
+		"short search":  {Search: "zq"},
+		"unassigned":    {Unassigned: true, Status: store.IssueUnresolved},
+		"no match":      {Search: "no-such-issue"},
+		"sort and page": {Sort: store.SortCount, Page: 3, PerPage: 1}, // both ignored
+	} {
+		counts, err := st.CountIssues(ctx, f)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, category := range []string{store.CategoryErrors, store.CategoryQueue, store.CategoryNotification, store.CategoryAll} {
+			list := f
+			list.Category, list.Page, list.PerPage = category, 1, 100
+			page, err := st.ListIssues(ctx, list)
+			if err != nil {
+				t.Fatalf("%s/%s: %v", name, category, err)
+			}
+			if got := counts.For(category); got != int64(len(page.Issues)) {
+				t.Errorf("%s: %s count = %d, but the list has %d", name, category, got, len(page.Issues))
+			}
+		}
+	}
+}

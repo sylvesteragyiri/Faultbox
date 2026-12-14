@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -107,9 +108,23 @@ func (f *IssueFilter) normalize() {
 
 var hexPrefixRe = regexp.MustCompile(`^[0-9a-f]{6,64}$`)
 
-// issueQuery builds the WHERE/ORDER BY for a filter. Every predicate is
-// either on an indexed column or an IN over an indexed rollup table.
+// issueQuery builds the FROM, WHERE and ORDER BY for a filter.
 func issueQuery(f IssueFilter) (string, []any) {
+	q, args := issueWhere(f)
+	switch f.Sort {
+	case SortCount:
+		q += " ORDER BY i.occurrence_count DESC, i.id"
+	case SortFirstSeen:
+		q += " ORDER BY i.first_seen_at DESC, i.id"
+	default:
+		q += " ORDER BY i.last_seen_at DESC, i.id"
+	}
+	return q, args
+}
+
+// issueWhere builds the FROM and WHERE for a filter. Every predicate is
+// either on an indexed column or an IN over an indexed rollup table.
+func issueWhere(f IssueFilter) (string, []any) {
 	var (
 		where []string
 		args  []any
@@ -158,14 +173,6 @@ func issueQuery(f IssueFilter) (string, []any) {
 	q := " FROM issues i"
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
-	}
-	switch f.Sort {
-	case SortCount:
-		q += " ORDER BY i.occurrence_count DESC, i.id"
-	case SortFirstSeen:
-		q += " ORDER BY i.first_seen_at DESC, i.id"
-	default:
-		q += " ORDER BY i.last_seen_at DESC, i.id"
 	}
 	return q, args
 }
@@ -255,6 +262,60 @@ func (s *Store) ListIssues(ctx context.Context, f IssueFilter) (IssuePage, error
 		return IssuePage{}, err
 	}
 	return page, nil
+}
+
+// IssueCounts is how many issues match a filter in each list category.
+type IssueCounts struct {
+	Errors, Queue, Notification, All int64
+}
+
+// For returns the count of one category.
+func (c IssueCounts) For(category string) int64 {
+	switch category {
+	case CategoryQueue:
+		return c.Queue
+	case CategoryNotification:
+		return c.Notification
+	case CategoryAll:
+		return c.All
+	default:
+		return c.Errors
+	}
+}
+
+// CountIssues counts the issues matching the filter in every category at
+// once, for the list's tabs and total. The filter's own category, sort and
+// page are ignored.
+func (s *Store) CountIssues(ctx context.Context, f IssueFilter) (IssueCounts, error) {
+	f.normalize()
+	f.Category = CategoryAll
+	where, args := issueWhere(f)
+	rows, err := s.reader.QueryContext(ctx, "SELECT i.category, COUNT(*)"+where+" GROUP BY i.category", args...) //nolint:gosec // G202: constant fragments, bound values
+	if err != nil {
+		return IssueCounts{}, fmt.Errorf("count issues: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var c IssueCounts
+	for rows.Next() {
+		var (
+			category string
+			n        int64
+		)
+		if err := rows.Scan(&category, &n); err != nil {
+			return IssueCounts{}, fmt.Errorf("count issues: %w", err)
+		}
+		c.All += n
+		switch category {
+		case CategoryQueue:
+			c.Queue += n
+		case CategoryNotification: // also part of the errors list
+			c.Notification += n
+			c.Errors += n
+		default:
+			c.Errors += n
+		}
+	}
+	return c, rows.Err()
 }
 
 // attachTrends loads the last TrendDays of daily counts for the listed

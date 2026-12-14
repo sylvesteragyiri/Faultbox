@@ -811,7 +811,6 @@ fieldset .check input { flex: none; margin-top: .12rem; }
 .issue-stats > div { display: flex; justify-content: space-between; gap: .5rem; min-width: 0; }
 .issue-stats dt { color: var(--muted); flex: none; }
 .issue-stats dd { margin: 0; text-align: right; min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-.issue-results > .pager { border-radius: var(--radius); }
 
 /* ---- project cards ---- */
 .stack-sm { display: grid; gap: .75rem; }
@@ -1150,9 +1149,20 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .job-tabs { margin: 0 0 .75rem; }
 
 /* ---- issue toolbar: search, status and filter menus, sort ---- */
-.issue-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: .8rem 0 .5rem; }
+.issue-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .issue-toolbar .search-field { flex: 1 1 260px; min-width: 0; }
-.toolbar-sort select { height: 34px; border-radius: 9px; }
+.issue-toolbar .search-field input { padding-right: 2.4rem; border-radius: 9px; text-overflow: ellipsis; }
+.search-field input::-webkit-search-cancel-button { display: none; } /* .search-clear replaces it */
+.search-key { position: absolute; right: .55rem; pointer-events: none; }
+.search-clear {
+  display: none; position: absolute; right: .35rem; width: 26px; height: 26px; padding: 0; place-items: center;
+  border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer;
+}
+.search-clear .icon { width: 14px; height: 14px; }
+.search-clear:hover { background: var(--surface-3); color: var(--text); }
+.js .search-field input:not(:placeholder-shown) ~ .search-clear { display: grid; }
+.search-field input:focus ~ .search-key, .search-field input:not(:placeholder-shown) ~ .search-key { display: none; }
+.tab-count { margin-left: .2rem; color: var(--muted); font-size: .7rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 
 /* <details data-menu>: a button that opens a small panel below it. */
 .menu { position: relative; flex: none; }
@@ -1163,6 +1173,8 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 }
 .menu-trigger::-webkit-details-marker { display: none; }
 .menu-trigger:hover, .menu[open] > .menu-trigger { border-color: var(--border-strong); color: var(--text); }
+.menu-trigger > .icon { width: 14px; height: 14px; color: var(--muted); }
+.trigger-label { color: var(--muted); }
 .menu-trigger strong { color: var(--text); font-weight: 600; }
 .menu-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .menu-count {
@@ -1178,6 +1190,9 @@ details[open] > summary .chevron { transform: rotate(180deg); }
   display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .4rem .55rem;
   border-radius: 6px; color: var(--text-2); font-size: .8rem;
 }
+.menu-item small { display: block; color: var(--muted); font-size: .7rem; font-weight: 400; }
+.menu-end .menu-panel { left: auto; right: 0; } /* near the page's right edge */
+.sort-menu .menu-panel { min-width: 200px; }
 .menu-item:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 .menu-item[aria-current="page"] { color: var(--text); font-weight: 600; }
 .menu-item .icon { width: 14px; height: 14px; color: var(--accent); }
@@ -1196,11 +1211,19 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .filter-chip:hover { text-decoration: none; border-color: var(--accent); }
 .filter-chip .muted { color: inherit; opacity: .75; }
 
-.results-bar { margin: .3rem 0; min-height: 34px; }
+/* Count and bulk actions, table and pager in one card. The card doesn't clip,
+   so the last row's tooltip can hang below it. */
+.issue-panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
+.issue-panel .results-bar { min-height: 46px; margin: 0; padding: .45rem .7rem; border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; transition: background .15s var(--ease); }
+.issue-panel .results-bar.has-selection { background: var(--accent-soft); }
+.issue-panel .results-bar strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.issue-panel .bulk-actions select { height: 28px; border-radius: 7px; }
+.issue-panel .bulk-actions .btn { height: 28px; }
+.issue-panel .pager { border-radius: 0 0 var(--radius) var(--radius); }
 .bulk-actions { display: inline-flex; align-items: center; gap: .35rem; }
 .bulk-actions select:disabled, .bulk-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
 .bulk-count { color: var(--text); font-weight: 600; }
-.issue-table-wrap { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.issue-table-wrap { overflow: visible; }
 .data-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .data-table thead th { position: sticky; top: 0; z-index: 1; padding: .55rem .5rem; border-bottom: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: .64rem; font-weight: 550; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
 .data-table thead th a { color: inherit; }
@@ -1212,19 +1235,40 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .table-wrap > table:not(.kv) thead th { background: var(--surface-2); font-size: .65rem; font-weight: 550; text-transform: uppercase; letter-spacing: .055em; }
 .table-wrap > table:not(.kv) tbody tr:hover { background: var(--surface-2); }
 .table-wrap > table:not(.kv) tbody tr:last-child td { border-bottom: 0; }
-.issue-table { min-width: 800px; }
-.issue-table .check-col { width: 34px; padding-inline: .7rem .2rem; }
-.issue-table input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+/* Fixed layout: the issue column takes what the others leave, so a long
+   message is cut short instead of pushing columns off the page. */
+.issue-table { table-layout: fixed; }
+.issue-table .check-col { width: 36px; padding-inline: .7rem .2rem; }
+.issue-table input[type="checkbox"] { display: block; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.issue-table tbody tr:has(input[name="id"]:checked) { background: var(--accent-softer); }
+.issue-table thead th[aria-sort] a { color: var(--text); font-weight: 650; }
+.id-col { width: 52px; }
 .issue-id { color: var(--text-2); font-size: .76rem; }
-.trend-col { width: 68px; }
-.trend-col .spark { width: 60px; height: 20px; }
-.issue-name { color: var(--text); font-size: .83rem; font-weight: 600; }
-.issue-summary { max-width: 540px; margin: .1rem 0 0; overflow: hidden; color: var(--muted); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
+.trend-col { width: 84px; }
+.trend-col .spark { display: block; width: 60px; height: 20px; }
+.count-col { width: 78px; }
+.first-col, .last-col { width: 122px; white-space: nowrap; }
+.assignee-cell { width: 122px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; }
+.assignee-cell form { display: inline; }
+.assignee-cell span:not(.sr-only) + form { margin-left: .4rem; }
+.issue-line { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .5rem; }
+.issue-name { min-width: 0; color: var(--text); font-size: .83rem; font-weight: 600; overflow-wrap: anywhere; }
 .issue-name:focus-visible { outline-offset: 1px; }
+.issue-ns { color: var(--muted); font-weight: 450; }
+.issue-class { display: inline-block; max-width: 100%; } /* wraps after the namespace, not inside the name */
+.issue-summary .mono { font-size: .93em; }
+.issue-summary { margin: .1rem 0 0; overflow: hidden; color: var(--muted); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+.issue-project { margin-right: .5rem; color: var(--text-2); font-weight: 500; }
+.issue-compact { display: none; margin: .2rem 0 0; color: var(--muted); font-size: .74rem; }
 .issue-message-cell { position: relative; }
-.issue-message-cell:focus-within::after, .issue-message-cell:hover::after { content: attr(data-issue-tooltip); position: absolute; z-index: 8; left: .4rem; top: calc(100% - .2rem); width: min(360px, 70vw); max-height: 220px; overflow: auto; padding: .65rem .75rem; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-2); color: var(--text-2); box-shadow: var(--shadow-lg); font: .72rem/1.45 var(--mono); white-space: normal; overflow-wrap: anywhere; }
-.assignee-cell { min-width: 100px; white-space: nowrap; font-size: .74rem; }
-.assignee-cell form { display: inline; margin-left: .25rem; }
+.issue-message-cell:not([data-fits]):focus-within::after, .issue-message-cell:not([data-fits]):hover::after {
+  content: attr(data-issue-tooltip); position: absolute; z-index: 8; left: .4rem; top: calc(100% - .2rem);
+  width: min(460px, 70vw); max-height: 220px; overflow: auto; padding: .65rem .75rem;
+  border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-2); color: var(--text-2);
+  box-shadow: var(--shadow-lg); font: .72rem/1.45 var(--mono); white-space: normal; overflow-wrap: anywhere;
+  animation: tip-in .12s .3s both; /* not while the pointer only passes over */
+}
+@keyframes tip-in { from { opacity: 0; } }
 .assign-btn { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
 .assign-btn:hover { text-decoration: underline; }
 .open-col { width: 42px; text-align: center; }
@@ -1271,6 +1315,15 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .legend .swatch.warning { background: var(--status-client); }
 .legend .swatch.failure { background: var(--status-failure); }
 
+/* The issue table drops its least useful columns first. */
+@media (max-width: 1400px) { .issue-table .open-col { display: none; } }
+@media (max-width: 1160px) { .issue-table .first-col { display: none; } }
+@media (max-width: 1020px) { .issue-table .trend-col { display: none; } }
+@media (max-width: 640px) {
+  .issue-table .id-col, .issue-table .count-col, .issue-table .last-col, .issue-table .assignee-cell, .issue-ns { display: none; }
+  .issue-compact { display: block; }
+}
+
 @media (max-width: 860px) {
   .sidebar { position: sticky; top: 0; z-index: 30; height: auto; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: .2rem .45rem; padding: .3rem .5rem; overflow: visible; }
   .scope-menu { max-width: min(240px, calc(100% - 68px)); }
@@ -1293,12 +1346,16 @@ details[open] > summary .chevron { transform: rotate(180deg); }
   .user-menu > summary { padding: .3rem; }
   .user-popover { left: auto; right: 0; width: 220px; }
   .issue-toolbar .search-field { flex-basis: 100%; }
+  .search-key { display: none; }
+  .menu-end .menu-panel { left: 0; right: auto; } /* the menus now start at the left edge */
 }
 @media (max-width: 520px) {
   .main { padding: 1rem .7rem 2rem; }
   .issue-tabs { width: 100%; }
   .issue-tabs a { padding-inline: .5rem; }
-  .filter-menu .menu-panel { left: auto; right: 0; }
+  .trigger-label { display: none; }
+  .issue-toolbar .menu { position: static; } /* panels span the toolbar */
+  .issue-toolbar .menu-panel { left: 0; right: 0; width: auto; }
   .request-charts { grid-template-columns: minmax(0, 1fr); }
   .metric-chart-head { flex-wrap: wrap; }
   .metric-chart-legend { justify-content: flex-start; }

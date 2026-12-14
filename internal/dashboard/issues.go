@@ -172,7 +172,7 @@ var statusLabels = map[string]string{
 	store.IssueUnresolved: "Open",
 	store.IssueResolved:   "Resolved",
 	store.IssueIgnored:    "Ignored",
-	"all":                 "All status",
+	"all":                 "All statuses",
 }
 
 // StatusLabel names the list's status and assignee view for the menu button.
@@ -203,8 +203,38 @@ func (f issueForm) StatusOptions() []statusOption {
 		{Label: "Mine", URL: f.AssignedURL("mine"), Current: f.Assigned == "mine"},
 		{Label: "Resolved", URL: f.StatusURL(store.IssueResolved), Current: status(store.IssueResolved), Divider: true},
 		{Label: "Ignored", URL: f.StatusURL(store.IssueIgnored), Current: status(store.IssueIgnored)},
-		{Label: "All status", URL: f.StatusURL("all"), Current: status("all")},
+		{Label: "All statuses", URL: f.StatusURL("all"), Current: status("all")},
 	}
+}
+
+// sortOption is one entry in the issue list's sort menu.
+type sortOption struct {
+	Label   string
+	Hint    string
+	URL     string
+	Current bool
+}
+
+// SortOptions lists the sort menu.
+func (f issueForm) SortOptions() []sortOption {
+	option := func(sort, label, hint string) sortOption {
+		return sortOption{Label: label, Hint: hint, URL: f.SortURL(sort), Current: f.Sort == sort}
+	}
+	return []sortOption{
+		option(store.SortLastSeen, "Most recent", "Last seen first"),
+		option(store.SortCount, "Most frequent", "Highest count first"),
+		option(store.SortFirstSeen, "Newest", "First seen most recently"),
+	}
+}
+
+// SortLabel names the current sort for the menu button.
+func (f issueForm) SortLabel() string {
+	for _, o := range f.SortOptions() {
+		if o.Current {
+			return o.Label
+		}
+	}
+	return ""
 }
 
 // filterChip is one applied filter, shown with a link that removes it.
@@ -298,6 +328,11 @@ func (h *Handler) issueList(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	counts, err := h.store.CountIssues(r.Context(), f)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
 	names, projects, err := h.projectNames(r)
 	if err != nil {
 		h.serverError(w, err)
@@ -313,6 +348,9 @@ func (h *Handler) issueList(w http.ResponseWriter, r *http.Request) {
 		"Form":          form,
 		"Rows":          h.issueRows(names, page.Issues),
 		"Page":          page,
+		"Counts":        counts,
+		"Total":         counts.For(form.Category),
+		"ShowProject":   f.ProjectID == 0 && len(projects) > 1,
 		"Projects":      projects,
 		"Facets":        facets,
 		"First":         (page.Page-1)*page.PerPage + 1,
@@ -320,7 +358,7 @@ func (h *Handler) issueList(w http.ResponseWriter, r *http.Request) {
 		"CurrentUserID": h.userID(r),
 	}
 	// Filter changes swap only the results; the browser URL follows (hx-push-url).
-	// The partial also refreshes the tabs, status menu and filter count
+	// The partial also refreshes the tabs, status and sort menus and filter count
 	// out of band, so their links keep the new search and filters.
 	partial := isHTMX(r) && r.Header.Get("HX-Target") == "issue-results"
 	data["Partial"] = partial

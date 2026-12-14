@@ -15,7 +15,7 @@ func TestIssueStatusLabel(t *testing.T) {
 		"":                               "Open",
 		"status=resolved":                "Resolved",
 		"status=ignored":                 "Ignored",
-		"status=all":                     "All status",
+		"status=all":                     "All statuses",
 		"assigned=mine":                  "Mine",
 		"assigned=unassigned":            "Unassigned",
 		"status=resolved&assigned=mine":  "Mine · Resolved",

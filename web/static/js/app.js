@@ -18,6 +18,26 @@
     });
   });
 
+  // <button data-clear="#field"> empties a search field; its form reacts to
+  // the input event as if the text had been deleted by hand.
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-clear]");
+    var field = btn && document.querySelector(btn.getAttribute("data-clear"));
+    if (!field) return;
+    field.value = "";
+    field.focus();
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // The issue list shows the full message on hover only where it is cut off.
+  function markFit(e) {
+    var cell = e.target.closest && e.target.closest(".issue-message-cell");
+    var line = cell && cell.querySelector(".issue-summary");
+    if (line) cell.toggleAttribute("data-fits", line.scrollWidth <= line.clientWidth && !/…$/.test(line.textContent));
+  }
+  document.addEventListener("pointerover", markFit);
+  document.addEventListener("focusin", markFit);
+
   // Chart tooltips: hover or focus a day column to see its values.
   function showTip(bar) {
     var fig = bar.closest("[data-chart]");
@@ -133,6 +153,7 @@
         count.textContent = " · " + n + " selected";
         count.hidden = n === 0;
       }
+      form.classList.toggle("has-selection", n > 0);
       form.querySelectorAll("[data-bulk-control]").forEach(function (el) { el.disabled = n === 0; });
       var master = document.querySelector('[data-select-all="' + CSS.escape(form.getAttribute("id")) + '"]');
       if (master) {
