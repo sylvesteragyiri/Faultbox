@@ -378,6 +378,7 @@ img, svg { max-width: 100%; }
 .crumbs { margin: 0 0 .3rem; color: var(--muted); font-size: .78rem; font-weight: 450; }
 .crumbs a { color: var(--muted); }
 .crumbs a:hover { color: var(--text); }
+.host-title { overflow-wrap: anywhere; }
 
 /* ---- cards and grids ---- */
 .card {

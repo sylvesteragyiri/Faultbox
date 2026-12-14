@@ -152,7 +152,7 @@ func main() {
 	total := flag.Int("events", 1500, "number of events to add")
 	days := flag.Int("days", 28, "spread events over this many days (keep under the retention period)")
 	fixtures := flag.String("fixtures", "tests/fixtures/laravel", "directory of Laravel event fixtures")
-	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache and job runs")
+	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache, job runs and outgoing calls")
 	scale := flag.Float64("telemetry-scale", 1, "multiply the telemetry volume")
 	jobsOnly := flag.Bool("jobs-only", false, "seed only queue job runs: no events and no other telemetry")
 	flag.Parse()

@@ -1,0 +1,100 @@
+{{define "content"}}
+{{with .Data}}{{$f := .Form}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="{{$f.ListURL}}">Outgoing</a> /</p>
+    <h1 class="mono host-title">{{$f.Host}}</h1>
+    <p class="page-sub">{{if eq $f.Host .OtherHost}}Calls to hosts past the first {{.HostCap}} of a day{{else}}Calls your app made to this host{{end}}{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}.</p>
+  </div>
+  {{if or .Summary.Calls (not $f.Longest)}}{{template "outgoing_range" $f}}{{end}}
+</header>
+
+{{if .Summary.Calls}}
+{{template "outgoing_top" .}}
+
+<section class="card table-wrap">
+  <div class="section-head table-title"><h2>How calls ended</h2></div>
+  <table>
+    <thead><tr><th class="num">OK</th><th class="num">4xx</th><th class="num">429</th><th class="num">Server error</th><th class="num">Timed out</th><th class="num">No connection</th><th class="num hide-sm">p50</th><th class="num hide-sm">Slowest</th></tr></thead>
+    <tbody><tr>
+      <td class="num">{{compact .Summary.OK}}</td><td class="num">{{compact .Summary.ClientError}}</td><td class="num">{{compact .Summary.RateLimited}}</td>
+      <td class="num">{{if .Summary.ServerError}}<strong class="error-text">{{compact .Summary.ServerError}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+      <td class="num">{{if .Summary.TimedOut}}<strong class="error-text">{{compact .Summary.TimedOut}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+      <td class="num">{{if .Summary.ConnectionFailed}}<strong class="error-text">{{compact .Summary.ConnectionFailed}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+      <td class="num nowrap hide-sm">{{duration .Summary.P50Ms}}</td><td class="num nowrap hide-sm">{{duration .Summary.MaxMs}}</td>
+    </tr></tbody>
+  </table>
+</section>
+
+<form class="filter-bar" method="get" action="{{$f.Path}}"
+      hx-get="{{$f.Path}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit">
+  {{range $name, $value := $f.Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+  <div class="filter-row">
+    <fieldset class="seg seg-radio">
+      <legend class="sr-only">Kind</legend>
+      <label><input type="radio" name="kind" value="" {{if eq $f.Kind ""}}checked{{end}}><span>All</span></label>
+      <label><input type="radio" name="kind" value="failed" {{if eq $f.Kind "failed"}}checked{{end}}><span>Failed</span></label>
+      <label><input type="radio" name="kind" value="slow" {{if eq $f.Kind "slow"}}checked{{end}}><span>Slow</span></label>
+    </fieldset>
+    <label class="pill{{if $f.Outcome}} is-set{{end}}"><span class="sr-only">Result</span>
+      <select name="outcome">
+        <option value="">Any result</option>
+        {{range .Outcomes}}<option value="{{.}}" {{if eq $f.Outcome .}}selected{{end}}>{{outcome .}}</option>{{end}}
+      </select>
+    </label>
+    <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
+  </div>
+</form>
+
+{{template "sample_results" $}}
+{{else}}
+<section class="card empty">
+  <h2>No calls to this host in the last {{$f.Range.Text}}</h2>
+  <p class="muted">{{if $f.Longest}}Check the project and environment selected at the top left, or <a href="{{$f.ListURL}}">see every host</a>.{{else}}There may be older ones. <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>
+</section>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "sample_results"}}
+{{with .Data}}{{$f := .Form}}
+<section id="sample-results" class="card table-wrap" aria-live="polite">
+  <div class="section-head table-title"><h2>Slow and failed calls</h2><span class="muted small">Examples: the first {{.SampleCap}} of each kind a day. Slow ones are kept for {{.ShortHours}} hours, failed ones as long as issues.</span></div>
+  {{if .Samples}}
+  <table class="jobs-table">
+    <thead><tr><th class="wide-col">When</th><th>Call</th><th>Result</th><th class="num">Duration</th></tr></thead>
+    <tbody>
+    {{range .Samples}}
+      <tr>
+        <td class="nowrap muted wide-col"><time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time></td>
+        <td class="issue-cell"><span class="issue-title mono" title="{{.Method}} {{.Path}}">{{.Method}} {{.Path}}</span>
+          <div class="muted small truncate">{{.ProjectName}} · {{.Environment}}{{with .Release}} · {{.}}{{end}}{{with .CorrelationID}} · <span class="mono">{{.}}</span>{{end}}</div>
+          <div class="muted small only-sm">{{timeago .At}}</div>
+          {{if .IssueID}}<div class="small"><a href="/issues/{{.IssueID}}">Issue from the same request</a></div>{{end}}</td>
+        <td class="nowrap">{{template "outgoing_result" (dict "Outcome" .Outcome "Status" .Status)}}</td>
+        <td class="num nowrap">{{duration .DurationMs}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <nav class="pager" aria-label="Pages">
+    <span class="muted small">{{.First}}–{{.Last}}</span>
+    <span class="row">
+      {{if gt .Page.Page 1}}<a class="btn" href="{{$f.PageURL (sub .Page.Page 1)}}" hx-get="{{$f.PageURL (sub .Page.Page 1)}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{end}}
+      {{if .Page.HasNext}}<a class="btn" href="{{$f.PageURL (add .Page.Page 1)}}" hx-get="{{$f.PageURL (add .Page.Page 1)}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true">Next</a>{{end}}
+    </span>
+  </nav>
+  {{else}}
+  <div class="empty">
+    {{if $f.Filtered}}
+      <h2>No matching calls</h2>
+      <p class="muted">Nothing matches these filters in the last {{$f.Range.Text}}. <a href="{{$f.ClearURL}}">Clear filters</a></p>
+    {{else}}
+      <h2>No examples stored</h2>
+      <p class="muted">No call failed or was slow in the last {{$f.Range.Text}}, or the slow ones are older than {{.ShortHours}} hours. They're still counted above.</p>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{end}}

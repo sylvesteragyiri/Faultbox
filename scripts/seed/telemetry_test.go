@@ -43,3 +43,25 @@ func TestSeededJobRunsAreValid(t *testing.T) {
 		}
 	}
 }
+
+// Seeded outgoing calls must pass the API's validation too: the buckets add
+// up, and the samples match their outcome.
+func TestSeededOutgoingCallsAreValid(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: deterministic demo data, not security
+	now := time.Now().UTC()
+	hour := now.Add(-time.Hour).Truncate(time.Hour) // overlaps the outage in progress
+	for pi, hosts := range outgoingFor {
+		for _, h := range hosts {
+			h.perHour *= 20
+			items, samples := h.outgoing(rng, hour, now, 1, 0.3)
+			if len(items) == 0 || len(items) > 12 || len(samples) == 0 {
+				t.Fatalf("%s: %d totals and %d samples", h.host, len(items), len(samples))
+			}
+			b := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production", Outgoing: items, OutgoingSamples: samples}
+			if _, err := ingest.ValidateTelemetry(b, projects[pi].envs, hour.Add(2*time.Hour)); err != nil {
+				t.Fatalf("%s: %v", h.host, err)
+			}
+		}
+	}
+}

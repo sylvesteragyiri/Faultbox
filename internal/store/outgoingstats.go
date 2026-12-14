@@ -1,0 +1,377 @@
+package store
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// What the Outgoing page reads. Recent ranges come from the 5-minute totals
+// and longer ones from the daily totals, so no range reads a row per call.
+
+// OutgoingWindow is a time range of outgoing calls: either the last Days
+// days, today included, or the last Recent. A recent range covers whole
+// steps of the chart, so the totals always add up to the bars.
+type OutgoingWindow struct {
+	Days   int
+	Recent time.Duration // at most 24 hours; 0 for a range of days
+}
+
+// Step is the width of one point of the window's trend.
+func (w OutgoingWindow) Step() time.Duration {
+	switch {
+	case w.Recent == 0:
+		return 24 * time.Hour
+	case w.Recent <= 2*time.Hour:
+		return OutgoingPeriod
+	}
+	return time.Hour
+}
+
+// steps is the number of points in the window's trend.
+func (w OutgoingWindow) steps() int {
+	if w.Recent == 0 {
+		return w.Days
+	}
+	return int(w.Recent / w.Step())
+}
+
+// from is the start of the window's first step.
+func (w OutgoingWindow) from(now time.Time) time.Time {
+	return now.UTC().Truncate(w.Step()).Add(-time.Duration(w.steps()-1) * w.Step())
+}
+
+// source returns the table that answers the window, its time column, and
+// that column's first value.
+func (w OutgoingWindow) source(now time.Time) (table, column string, first int64) {
+	from := w.from(now).UnixMilli()
+	if w.Recent == 0 {
+		return "app_outgoing_daily_counts", "day", from / dayMs
+	}
+	return "app_outgoing_counts", "period", from
+}
+
+// OutgoingTotals are counters summed over a window.
+type OutgoingTotals struct {
+	Calls            int64
+	OK               int64
+	ClientError      int64
+	RateLimited      int64
+	ServerError      int64
+	TimedOut         int64
+	ConnectionFailed int64
+	TotalMs          int64
+	MaxMs            int64
+	D                [jobBuckets]int64
+}
+
+// Failures counts the calls where the host failed: a 5xx, a timeout or no
+// connection. A 4xx is an answer, so it isn't one.
+func (t OutgoingTotals) Failures() int64 { return t.ServerError + t.TimedOut + t.ConnectionFailed }
+
+// FailurePercent is Failures as a percentage of all calls, to one decimal.
+func (t OutgoingTotals) FailurePercent() float64 { return percent1(t.Failures(), t.Calls) }
+
+// AvgMs is the mean duration.
+func (t OutgoingTotals) AvgMs() int64 {
+	if t.Calls == 0 {
+		return 0
+	}
+	return t.TotalMs / t.Calls
+}
+
+// P50Ms is the approximate median duration (see JobBucketBounds).
+func (t OutgoingTotals) P50Ms() int64 { return bucketPercentile(t.D, t.Calls, 50, t.MaxMs) }
+
+// P95Ms is the approximate 95th percentile duration.
+func (t OutgoingTotals) P95Ms() int64 { return bucketPercentile(t.D, t.Calls, 95, t.MaxMs) }
+
+// add merges o into t.
+func (t *OutgoingTotals) add(o OutgoingTotals) {
+	t.Calls += o.Calls
+	t.OK += o.OK
+	t.ClientError += o.ClientError
+	t.RateLimited += o.RateLimited
+	t.ServerError += o.ServerError
+	t.TimedOut += o.TimedOut
+	t.ConnectionFailed += o.ConnectionFailed
+	t.TotalMs += o.TotalMs
+	t.MaxMs = max(t.MaxMs, o.MaxMs)
+	for i, n := range o.D {
+		t.D[i] += n
+	}
+}
+
+// outgoingTotalsSelect sums every counter, in OutgoingTotals.dest order.
+var outgoingTotalsSelect = func() string {
+	var cols []string
+	for _, c := range []string{"calls", "ok", "client_error", "rate_limited", "server_error", "timed_out", "connection_failed", "total_ms"} {
+		cols = append(cols, "COALESCE(SUM("+c+"), 0)")
+	}
+	cols = append(cols, "COALESCE(MAX(max_ms), 0)")
+	for i := range jobBuckets {
+		cols = append(cols, "COALESCE(SUM(d"+strconv.Itoa(i)+"), 0)")
+	}
+	return strings.Join(cols, ", ")
+}()
+
+func (t *OutgoingTotals) dest() []any {
+	d := []any{&t.Calls, &t.OK, &t.ClientError, &t.RateLimited, &t.ServerError, &t.TimedOut, &t.ConnectionFailed, &t.TotalMs, &t.MaxMs}
+	for i := range t.D {
+		d = append(d, &t.D[i])
+	}
+	return d
+}
+
+// outgoingWhere scopes a query on a totals table, to one host if host is set.
+func (s *Store) outgoingWhere(sc TelemetryScope, w OutgoingWindow, host string) (table, column, where string, args []any) {
+	table, column, first := w.source(s.now())
+	where, args = sc.where(column, first)
+	if host != "" {
+		where += ` AND host = ?`
+		args = append(args, host)
+	}
+	return table, column, where, args
+}
+
+// OutgoingOverview totals a window, for one host or, when host is empty, all
+// of them. The trend has every call (Errors) and the failed ones
+// (QueueFailures) per step, oldest first. One query answers both, because a
+// day of 5-minute totals can be tens of thousands of rows.
+func (s *Store) OutgoingOverview(ctx context.Context, sc TelemetryScope, w OutgoingWindow, host string) (OutgoingTotals, []DayCount, error) {
+	var sum OutgoingTotals
+	table, column, where, args := s.outgoingWhere(sc, w, host)
+	from, step := w.from(s.now()), w.Step()
+	// Grouped by the stored time, which the index is sorted by. Grouping by
+	// step instead would make SQLite sort every row first.
+	query := `SELECT ` + column + `, ` + outgoingTotalsSelect + ` FROM ` + table + where + ` GROUP BY ` + column //nolint:gosec // G202: built from constants
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return sum, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	trend := make([]DayCount, w.steps())
+	for i := range trend {
+		trend[i].Day = from.Add(time.Duration(i) * step)
+	}
+	for rows.Next() {
+		var (
+			at int64
+			t  OutgoingTotals
+		)
+		if err := rows.Scan(append([]any{&at}, t.dest()...)...); err != nil {
+			return sum, nil, err
+		}
+		if w.Recent == 0 {
+			at *= dayMs
+		}
+		i := (at - from.UnixMilli()) / step.Milliseconds()
+		// An app whose clock is ahead can report a step that hasn't started.
+		if i = min(i, int64(len(trend)-1)); i >= 0 {
+			trend[i].Errors += t.Calls
+			trend[i].QueueFailures += t.Failures()
+			sum.add(t)
+		}
+	}
+	return sum, trend, rows.Err()
+}
+
+// OutgoingHostStat is one host over a window.
+type OutgoingHostStat struct {
+	OutgoingTotals
+	Host string
+}
+
+// OutgoingHosts lists the hosts called in a window, by default the ones
+// failing most first.
+//
+// A day of 5-minute totals is read an hour at a time and added up here.
+// Grouping all of it by host in one query sorts more rows than SQLite keeps
+// in memory, and the temporary file it then writes can stall the page.
+func (s *Store) OutgoingHosts(ctx context.Context, sc TelemetryScope, w OutgoingWindow, q StatsQuery) ([]OutgoingHostStat, error) {
+	table, column, first := w.source(s.now())
+	// One read for days or an hour; "end" is past every row of the last one,
+	// however far ahead the app's clock is.
+	reads, width, end := 1, int64(0), int64(math.MaxInt64)
+	if w.Recent > time.Hour {
+		reads, width = int(w.Recent/time.Hour), time.Hour.Milliseconds()
+	}
+	byHost := map[string]*OutgoingHostStat{}
+	for i := range reads {
+		from, to := first+int64(i)*width, end
+		if i < reads-1 {
+			to = from + width
+		}
+		where, args := sc.where(column, from)
+		where, args = where+` AND `+column+` < ?`, append(args, to)
+		match, args := q.search(args, "host")
+		query := `SELECT host, ` + outgoingTotalsSelect + ` FROM ` + table + where + match + ` GROUP BY host` //nolint:gosec // G202: built from constants
+		if err := s.addOutgoingHosts(ctx, byHost, query, args); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]OutgoingHostStat, 0, len(byHost))
+	for _, h := range byHost {
+		out = append(out, *h)
+	}
+	slices.SortFunc(out, func(a, b OutgoingHostStat) int { return compareOutgoingHosts(a, b, q.Sort) })
+	return out[:min(len(out), q.Limit)], nil
+}
+
+func (s *Store) addOutgoingHosts(ctx context.Context, byHost map[string]*OutgoingHostStat, query string, args []any) error {
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var h OutgoingHostStat
+		if err := rows.Scan(append([]any{&h.Host}, h.dest()...)...); err != nil {
+			return err
+		}
+		if sum := byHost[h.Host]; sum != nil {
+			sum.add(h.OutgoingTotals)
+		} else {
+			byHost[h.Host] = &h
+		}
+	}
+	return rows.Err()
+}
+
+// compareOutgoingHosts puts the host to look at first first. Ties go to the
+// busier one, then by name, so the order is stable.
+func compareOutgoingHosts(a, b OutgoingHostStat, sort StatsSort) int {
+	var by int
+	switch sort {
+	case SortBusiest:
+	case SortRate:
+		// Compared as fractions: FailurePercent is rounded.
+		by = cmp.Compare(b.Failures()*a.Calls, a.Failures()*b.Calls)
+	case SortSlowest:
+		by = cmp.Or(cmp.Compare(b.P95Ms(), a.P95Ms()), cmp.Compare(b.AvgMs(), a.AvgMs()))
+	default:
+		by = cmp.Compare(b.Failures(), a.Failures())
+	}
+	return cmp.Or(by, cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Host, b.Host))
+}
+
+// ---- samples ----
+
+// The two kinds of sample.
+const (
+	OutgoingKindFailed = "failed"
+	OutgoingKindSlow   = "slow"
+)
+
+// OutgoingSampleFilter selects one host's sampled calls. Zero values mean
+// "any".
+type OutgoingSampleFilter struct {
+	TelemetryScope
+	Window  OutgoingWindow
+	Host    string
+	Kind    string // OutgoingKindFailed or OutgoingKindSlow
+	Outcome string
+	Page    int
+	PerPage int
+}
+
+func (f *OutgoingSampleFilter) normalize() {
+	if f.PerPage <= 0 || f.PerPage > 100 {
+		f.PerPage = 25
+	}
+	f.Page = max(1, min(f.Page, MaxIssuePage))
+}
+
+// OutgoingSample is one stored slow or failed call.
+type OutgoingSample struct {
+	NewOutgoingSample
+	ID        int64
+	ProjectID int64
+	// IssueID is the issue reported by the same request, job or command, or
+	// 0 when Faultbox has none.
+	IssueID int64
+}
+
+// OutgoingSamplePage is one page of sampled calls.
+type OutgoingSamplePage struct {
+	Samples []OutgoingSample
+	Page    int
+	PerPage int
+	HasNext bool
+}
+
+// The issue is a lookup per listed call (at most a page). The unary pluses
+// keep SQLite on idx_events_correlation, which finds a handful of events;
+// left alone it reads the project's whole history in time order.
+const outgoingSampleColumns = `s.id, s.project_id, s.environment, COALESCE(s.release, ''), s.method, s.host, s.path, s.status, s.outcome,
+	s.duration_ms, COALESCE(s.correlation_id, ''), s.occurred_at,
+	(SELECT e.issue_id FROM events e
+	  WHERE e.correlation_id = s.correlation_id AND +e.project_id = s.project_id
+	  ORDER BY +e.occurred_at DESC LIMIT 1)`
+
+func (s *Store) outgoingSampleQuery(f OutgoingSampleFilter) (string, []any) {
+	where, args := f.whereOn("s.", "occurred_at", f.Window.from(s.now()).UnixMilli())
+	add := func(clause string, a any) { where += " AND " + clause; args = append(args, a) }
+	add("s.host = ?", f.Host)
+	if f.Kind != "" {
+		column := "s.failed"
+		if f.ProjectID == 0 {
+			column = "+s.failed" // search by host, not through every host's failures
+		}
+		add(column+" = ?", f.Kind == OutgoingKindFailed)
+	}
+	if f.Outcome != "" {
+		add("s.outcome = ?", f.Outcome)
+	}
+	return `SELECT ` + outgoingSampleColumns + ` FROM app_outgoing_samples s` + where +
+		` ORDER BY s.occurred_at DESC, s.id DESC LIMIT ? OFFSET ?`, append(args, f.PerPage+1, (f.Page-1)*f.PerPage)
+}
+
+// OutgoingSamples returns one page of a host's slow and failed calls,
+// newest first.
+func (s *Store) OutgoingSamples(ctx context.Context, f OutgoingSampleFilter) (OutgoingSamplePage, error) {
+	f.normalize()
+	query, args := s.outgoingSampleQuery(f)
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return OutgoingSamplePage{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	page := OutgoingSamplePage{Page: f.Page, PerPage: f.PerPage}
+	for rows.Next() {
+		var (
+			c             OutgoingSample
+			status, issue sql.NullInt64
+			at            int64
+		)
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Environment, &c.Release, &c.Method, &c.Host, &c.Path, &status, &c.Outcome,
+			&c.DurationMs, &c.CorrelationID, &at, &issue); err != nil {
+			return OutgoingSamplePage{}, err
+		}
+		if status.Valid {
+			n := int(status.Int64)
+			c.Status = &n
+		}
+		c.At, c.IssueID = fromMs(at), issue.Int64
+		page.Samples = append(page.Samples, c)
+	}
+	if err := rows.Err(); err != nil {
+		return OutgoingSamplePage{}, err
+	}
+	if len(page.Samples) > f.PerPage {
+		page.Samples, page.HasNext = page.Samples[:f.PerPage], true
+	}
+	return page, nil
+}
+
+// ExplainOutgoingSamples returns SQLite's query plan for a filter, for tests.
+func (s *Store) ExplainOutgoingSamples(ctx context.Context, f OutgoingSampleFilter) ([]string, error) {
+	f.normalize()
+	query, args := s.outgoingSampleQuery(f)
+	return s.explain(ctx, query, args...)
+}

@@ -16,6 +16,7 @@ import (
 // legend for two series, a hover tooltip, and a table view.
 type BarChart struct {
 	Label       string // accessible name
+	Unit        string // header of the table view's first column
 	Width       float64
 	Height      float64
 	PlotLeft    float64
@@ -39,7 +40,7 @@ type Series struct {
 	Class string // CSS class carrying the series color
 }
 
-// Bar is one day's column.
+// Bar is one step's column, a day unless the chart says otherwise.
 type Bar struct {
 	HitX, HitW float64
 	Segments   []Segment
@@ -86,6 +87,19 @@ const (
 	topRadius   = 4.0
 )
 
+// chartScale is how a chart names the steps of its time axis.
+type chartScale struct {
+	tip, row, label string // time layouts: tooltip, table row, axis
+	unit            string // what a table row is
+	every           int    // steps between axis labels, so they never crowd
+}
+
+var (
+	dayScale    = chartScale{tip: "Mon 2 Jan", row: "2006-01-02", label: "2 Jan", unit: "Day", every: 7}
+	hourScale   = chartScale{tip: "Mon 15:04 UTC", row: "2006-01-02 15:04", label: "15:04", unit: "Hour (UTC)", every: 6}
+	minuteScale = chartScale{tip: "15:04 UTC", row: "2006-01-02 15:04", label: "15:04", unit: "From (UTC)", every: 3}
+)
+
 // newBarChart builds a chart from daily counts. With names of length 2 the
 // columns stack Errors (bottom) and QueueFailures (top).
 func newBarChart(label string, days []store.DayCount, names []string) BarChart {
@@ -103,19 +117,23 @@ func newSideChart(label string, days []store.DayCount, names []string) BarChart 
 // successes is too thin to see. Each count keeps the color it has in a
 // stacked chart.
 func newPairCharts(label string, days []store.DayCount, good, bad string) [2]BarChart {
+	return newScaledPairCharts(label, days, good, bad, dayScale)
+}
+
+func newScaledPairCharts(label string, days []store.DayCount, good, bad string, scale chartScale) [2]BarChart {
 	ok, failed := make([]store.DayCount, len(days)), make([]store.DayCount, len(days))
 	for i, d := range days {
 		ok[i] = store.DayCount{Day: d.Day, Errors: d.Errors}
 		failed[i] = store.DayCount{Day: d.Day, Errors: d.QueueFailures}
 	}
-	second := newSizedBarChart(label+": "+strings.ToLower(bad), failed, []string{bad}, pairChartW, pairChartH)
+	second := newScaledBarChart(label+": "+strings.ToLower(bad), failed, []string{bad}, pairChartW, pairChartH, scale)
 	second.Series[0].Class = "series-2"
 	for i := range second.Bars {
 		for j := range second.Bars[i].Segments {
 			second.Bars[i].Segments[j].Class = "series-2"
 		}
 	}
-	return [2]BarChart{newSizedBarChart(label+": "+strings.ToLower(good), ok, []string{good}, pairChartW, pairChartH), second}
+	return [2]BarChart{newScaledBarChart(label+": "+strings.ToLower(good), ok, []string{good}, pairChartW, pairChartH, scale), second}
 }
 
 // newHitRateChart draws the share of cache reads that were hits per day, in
@@ -144,8 +162,12 @@ func newHitRateChart(label string, days []store.DayCount) BarChart {
 }
 
 func newSizedBarChart(label string, days []store.DayCount, names []string, width, height float64) BarChart {
+	return newScaledBarChart(label, days, names, width, height, dayScale)
+}
+
+func newScaledBarChart(label string, days []store.DayCount, names []string, width, height float64, axis chartScale) BarChart {
 	c := BarChart{
-		Label: label, Width: width, Height: height,
+		Label: label, Unit: axis.unit, Width: width, Height: height,
 		PlotLeft: padLeft, PlotTop: padTop, PlotBottom: height - padBottom, PlotRight: width - padRight,
 	}
 	classes := []string{"series-1", "series-2"}
@@ -208,8 +230,8 @@ func newSizedBarChart(label string, days []store.DayCount, names []string, width
 			base = y
 		}
 
-		tip := []string{d.Day.Format("Mon 2 Jan")}
-		row := TableRow{Day: d.Day.Format("2006-01-02")}
+		tip := []string{d.Day.Format(axis.tip)}
+		row := TableRow{Day: d.Day.Format(axis.row)}
 		for j, v := range values {
 			name := "Events"
 			if j < len(names) {
@@ -222,9 +244,9 @@ func newSizedBarChart(label string, days []store.DayCount, names []string, width
 		c.Bars = append(c.Bars, bar)
 		c.Rows = append(c.Rows, row)
 
-		// Weekly labels counted back from the latest day, so they never crowd.
-		if (len(days)-1-i)%7 == 0 {
-			c.XLabels = append(c.XLabels, XLabel{X: round1(x + barW/2), Label: d.Day.Format("2 Jan")})
+		// Labels are counted back from the latest step, so it always has one.
+		if (len(days)-1-i)%axis.every == 0 {
+			c.XLabels = append(c.XLabels, XLabel{X: round1(x + barW/2), Label: d.Day.Format(axis.label)})
 		}
 	}
 	if n := len(days); n > 0 {

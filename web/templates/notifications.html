@@ -3,7 +3,7 @@
 <header class="page-head">
   <div>
     <h1>Alerts</h1>
-    <p class="page-sub">Where Faultbox tells you about new issues, regressions, failed jobs and spikes: email and webhooks.</p>
+    <p class="page-sub">Where Faultbox tells you about new issues, regressions, failed jobs, spikes and failing services: email and webhooks.</p>
   </div>
   <div class="row">
     <a class="btn" href="/notifications/channels/new?kind=email">{{template "icon" "plus"}}<span>Email channel</span></a>
@@ -39,7 +39,9 @@
           {{if .OnRegression}}<span class="tag">regression</span>{{end}}
           {{if .OnQueueFailure}}<span class="tag">failed job</span>{{end}}
           {{if .ThresholdCount}}<span class="tag">{{.ThresholdCount}}+ in {{.ThresholdWindow}}m</span>{{end}}
-          <div class="muted small">At most one alert per issue every {{.Cooldown}} min</div>
+          {{if .OutgoingFailurePercent}}<span class="tag">host failing {{.OutgoingFailurePercent}}%+</span>{{end}}
+          {{if .OutgoingP95Ms}}<span class="tag">host p95 over {{duration .OutgoingP95Ms}}</span>{{end}}
+          <div class="muted small">At most one alert per issue or host every {{.Cooldown}} min</div>
         </td>
         <td>{{if .Enabled}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</td>
         <td class="num">

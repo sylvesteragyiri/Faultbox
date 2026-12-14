@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -69,12 +70,26 @@ type Channel struct {
 	OnQueueFailure  bool
 	ThresholdCount  int // 0 = off
 	ThresholdWindow int // minutes
+	// A host the app calls, over one OutgoingPeriod: alert when at least
+	// this share of its calls fails, or when its p95 duration is longer than
+	// this. 0 = off. Periods with fewer than OutgoingMinCalls calls are skipped.
+	OutgoingFailurePercent int
+	OutgoingP95Ms          int64 // one of OutgoingP95Limits
+	OutgoingMinCalls       int
 	// Cooldown is the minimum gap, in minutes, between alerts for the same
-	// issue and trigger on this channel.
+	// issue and trigger, or the same host and rule, on this channel.
 	Cooldown  int
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+// WatchesOutgoing reports whether the channel alerts about hosts at all.
+func (c Channel) WatchesOutgoing() bool { return c.OutgoingFailurePercent > 0 || c.OutgoingP95Ms > 0 }
+
+// OutgoingP95Limits are the p95 durations a channel can alert on, in
+// milliseconds. Each is a bound of JobBucketBounds: durations are stored in
+// those buckets, so only these can be checked exactly.
+var OutgoingP95Limits = []int64{250, 500, 1000, 2500, 5000, 10_000, 30_000, 60_000}
 
 // HasSecret reports whether a sealed secret is stored.
 func (c Channel) HasSecret() bool { return len(c.Secret) > 0 }
@@ -103,6 +118,9 @@ const (
 	MaxCooldownMinutes = 7 * 24 * 60
 	MaxThresholdWindow = 24 * 60
 	MaxThresholdCount  = 1_000_000
+
+	DefaultOutgoingMinCalls = 20
+	MaxOutgoingMinCalls     = 1_000_000
 )
 
 // NormalizeChannel trims and checks a channel's settings. It doesn't look
@@ -180,15 +198,27 @@ func NormalizeChannel(c *Channel) error {
 	if c.ThresholdWindow < 1 {
 		c.ThresholdWindow = 60
 	}
-	if !c.OnNewIssue && !c.OnRegression && !c.OnQueueFailure && c.ThresholdCount == 0 {
+	if c.OutgoingFailurePercent < 0 || c.OutgoingFailurePercent > 100 {
+		return invalid("The outgoing failure rate must be between 0 (off) and 100 percent.")
+	}
+	if c.OutgoingP95Ms != 0 && !slices.Contains(OutgoingP95Limits, c.OutgoingP95Ms) {
+		return invalid("Choose the outgoing p95 limit from the list.")
+	}
+	if c.OutgoingMinCalls < 0 || c.OutgoingMinCalls > MaxOutgoingMinCalls || (c.WatchesOutgoing() && c.OutgoingMinCalls == 0) {
+		return invalid("The minimum number of outgoing calls must be between 1 and %d.", MaxOutgoingMinCalls)
+	}
+	if c.OutgoingMinCalls == 0 {
+		c.OutgoingMinCalls = DefaultOutgoingMinCalls
+	}
+	if !c.OnNewIssue && !c.OnRegression && !c.OnQueueFailure && c.ThresholdCount == 0 && !c.WatchesOutgoing() {
 		return invalid("Turn on at least one trigger.")
 	}
 	return nil
 }
 
 const channelColumns = `id, name, kind, enabled, config, secret, COALESCE(project_id, 0), environments,
-	on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes, cooldown_minutes,
-	created_at, updated_at`
+	on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes,
+	outgoing_failure_percent, outgoing_p95_ms, outgoing_min_calls, cooldown_minutes, created_at, updated_at`
 
 func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	var (
@@ -197,8 +227,8 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 		created, updated int64
 	)
 	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Enabled, &config, &c.Secret, &c.ProjectID, &envs,
-		&c.OnNewIssue, &c.OnRegression, &c.OnQueueFailure, &c.ThresholdCount, &c.ThresholdWindow, &c.Cooldown,
-		&created, &updated)
+		&c.OnNewIssue, &c.OnRegression, &c.OnQueueFailure, &c.ThresholdCount, &c.ThresholdWindow,
+		&c.OutgoingFailurePercent, &c.OutgoingP95Ms, &c.OutgoingMinCalls, &c.Cooldown, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Channel{}, ErrNotFound
 	}
@@ -235,11 +265,12 @@ func (s *Store) CreateChannel(ctx context.Context, c Channel) (int64, error) {
 	now := s.nowMs()
 	res, err := s.writer.ExecContext(ctx,
 		`INSERT INTO notification_channels (name, kind, enabled, config, secret, project_id, environments,
-		   on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes, cooldown_minutes,
-		   created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		   on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes,
+		   outgoing_failure_percent, outgoing_p95_ms, outgoing_min_calls, cooldown_minutes, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.Name, c.Kind, c.Enabled, config, c.Secret, project, envs,
-		c.OnNewIssue, c.OnRegression, c.OnQueueFailure, c.ThresholdCount, c.ThresholdWindow, c.Cooldown, now, now)
+		c.OnNewIssue, c.OnRegression, c.OnQueueFailure, c.ThresholdCount, c.ThresholdWindow,
+		c.OutgoingFailurePercent, c.OutgoingP95Ms, c.OutgoingMinCalls, c.Cooldown, now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -255,9 +286,10 @@ func (s *Store) UpdateChannel(ctx context.Context, c Channel, replaceSecret bool
 	}
 	query := `UPDATE notification_channels SET name = ?, enabled = ?, config = ?, project_id = ?, environments = ?,
 	            on_new_issue = ?, on_regression = ?, on_queue_failure = ?, threshold_count = ?,
-	            threshold_window_minutes = ?, cooldown_minutes = ?, updated_at = ?`
+	            threshold_window_minutes = ?, outgoing_failure_percent = ?, outgoing_p95_ms = ?, outgoing_min_calls = ?,
+	            cooldown_minutes = ?, updated_at = ?`
 	args := []any{c.Name, c.Enabled, config, project, envs, c.OnNewIssue, c.OnRegression, c.OnQueueFailure,
-		c.ThresholdCount, c.ThresholdWindow, c.Cooldown, s.nowMs()}
+		c.ThresholdCount, c.ThresholdWindow, c.OutgoingFailurePercent, c.OutgoingP95Ms, c.OutgoingMinCalls, c.Cooldown, s.nowMs()}
 	if replaceSecret {
 		query += `, secret = ?`
 		args = append(args, c.Secret)
@@ -305,7 +337,7 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 type Notification struct {
 	ID            int64
 	ChannelID     int64
-	IssueID       int64 // 0 for test notifications
+	IssueID       int64 // 0 when the alert isn't about an issue
 	ProjectID     int64
 	Trigger       string
 	Status        string

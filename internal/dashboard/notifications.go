@@ -26,6 +26,9 @@ type channelForm struct {
 	OnQueueFailure  bool
 	ThresholdCount  string
 	ThresholdWindow string
+	OutgoingPercent string
+	OutgoingP95     string // milliseconds; "0" is off
+	OutgoingCalls   string
 	Cooldown        string
 	// Email
 	Host     string
@@ -45,6 +48,7 @@ func newChannelForm(kind string) channelForm {
 	f := channelForm{
 		Kind: kind, Enabled: true, OnNewIssue: true, OnRegression: true, OnQueueFailure: true,
 		ThresholdCount: "0", ThresholdWindow: "60", Cooldown: "30",
+		OutgoingPercent: "0", OutgoingP95: "0", OutgoingCalls: strconv.Itoa(store.DefaultOutgoingMinCalls),
 	}
 	if kind == store.ChannelEmail {
 		f.Port, f.Security = "587", store.SMTPStartTLS
@@ -58,8 +62,10 @@ func formFromChannel(c store.Channel) channelForm {
 		Environments: strings.Join(c.Environments, ", "),
 		OnNewIssue:   c.OnNewIssue, OnRegression: c.OnRegression, OnQueueFailure: c.OnQueueFailure,
 		ThresholdCount: strconv.Itoa(c.ThresholdCount), ThresholdWindow: strconv.Itoa(c.ThresholdWindow),
-		Cooldown: strconv.Itoa(c.Cooldown),
-		Host:     c.Config.Host, Security: c.Config.Security, Username: c.Config.Username,
+		OutgoingPercent: strconv.Itoa(c.OutgoingFailurePercent), OutgoingP95: strconv.FormatInt(c.OutgoingP95Ms, 10),
+		OutgoingCalls: strconv.Itoa(c.OutgoingMinCalls),
+		Cooldown:      strconv.Itoa(c.Cooldown),
+		Host:          c.Config.Host, Security: c.Config.Security, Username: c.Config.Username,
 		From: c.Config.From, To: strings.Join(c.Config.To, ", "), URL: c.Config.URL,
 		HasSecret: c.HasSecret(),
 	}
@@ -80,8 +86,10 @@ func parseChannelForm(r *http.Request, kind string) channelForm {
 		OnNewIssue: v("on_new_issue") == "1", OnRegression: v("on_regression") == "1",
 		OnQueueFailure: v("on_queue_failure") == "1",
 		ThresholdCount: strings.TrimSpace(v("threshold_count")), ThresholdWindow: strings.TrimSpace(v("threshold_window")),
-		Cooldown: strings.TrimSpace(v("cooldown")),
-		Host:     v("host"), Port: strings.TrimSpace(v("port")), Security: v("security"), Username: v("username"),
+		OutgoingPercent: strings.TrimSpace(v("outgoing_failure_percent")), OutgoingP95: strings.TrimSpace(v("outgoing_p95_ms")),
+		OutgoingCalls: strings.TrimSpace(v("outgoing_min_calls")),
+		Cooldown:      strings.TrimSpace(v("cooldown")),
+		Host:          v("host"), Port: strings.TrimSpace(v("port")), Security: v("security"), Username: v("username"),
 		From: v("from"), To: v("to"), URL: v("url"),
 	}
 }
@@ -107,6 +115,17 @@ func (f channelForm) channel() (store.Channel, error) {
 		return c, err
 	}
 	if c.ThresholdWindow, err = num(f.ThresholdWindow, "The threshold window"); err != nil {
+		return c, err
+	}
+	if c.OutgoingFailurePercent, err = num(f.OutgoingPercent, "The outgoing failure rate"); err != nil {
+		return c, err
+	}
+	p95, err := num(f.OutgoingP95, "The outgoing p95 limit")
+	if err != nil {
+		return c, err
+	}
+	c.OutgoingP95Ms = int64(p95)
+	if c.OutgoingMinCalls, err = num(f.OutgoingCalls, "The minimum number of outgoing calls"); err != nil {
 		return c, err
 	}
 	if c.Cooldown, err = num(f.Cooldown, "The cooldown"); err != nil {
@@ -212,7 +231,7 @@ func (h *Handler) renderChannelForm(w http.ResponseWriter, r *http.Request, stat
 		}
 	}
 	pg := h.newPage(r, title, "notifications", map[string]any{
-		"Form": form, "Projects": projects, "History": history,
+		"Form": form, "Projects": projects, "History": history, "P95Limits": store.OutgoingP95Limits,
 	})
 	pg.Flash = notificationFlash(r.URL.Query().Get("done"))
 	h.render(w, status, "notification_channel", "", pg)

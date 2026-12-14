@@ -3,6 +3,8 @@ package notify
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +26,7 @@ type Message struct {
 	Issue       *IssueRef    `json:"issue,omitempty"`
 	Threshold   *ThresholdOf `json:"threshold,omitempty"`
 	RedisMemory *RedisMemory `json:"redis_memory,omitempty"`
+	Outgoing    *Outgoing    `json:"outgoing,omitempty"`
 	SentAt      time.Time    `json:"sent_at"` // set when sent
 }
 
@@ -34,6 +37,26 @@ type RedisMemory struct {
 	MaxBytes  int64  `json:"max_bytes"`
 	Percent   int64  `json:"percent"`
 	Threshold int64  `json:"threshold"`
+}
+
+// Outgoing describes a host the app calls that failed too often or was too
+// slow over one 5-minute period.
+type Outgoing struct {
+	Host             string    `json:"host"`
+	Rule             string    `json:"rule"` // failures or slow
+	Calls            int64     `json:"calls"`
+	Failed           int64     `json:"failed"`
+	ServerErrors     int64     `json:"server_errors"`
+	TimedOut         int64     `json:"timed_out"`
+	ConnectionFailed int64     `json:"connection_failed"`
+	FailurePercent   float64   `json:"failure_percent"`
+	P95Ms            int64     `json:"p95_ms"` // approximate
+	MaxMs            int64     `json:"max_ms"`
+	LimitPercent     int       `json:"limit_percent,omitempty"`
+	LimitMs          int64     `json:"limit_ms,omitempty"`
+	From             time.Time `json:"from"`
+	To               time.Time `json:"to"`
+	URL              string    `json:"url,omitempty"`
 }
 
 // ProjectRef names the project an alert is about.
@@ -145,6 +168,64 @@ func buildMessage(trigger string, c store.Channel, is store.Issue, project, env 
 	return m
 }
 
+func outgoingMessage(c store.Channel, rule store.OutgoingRule, p store.OutgoingPeriodStat, project string, from time.Time, publicURL string) Message {
+	o := &Outgoing{
+		Host: p.Host, Rule: string(rule), Calls: p.Calls, Failed: p.Failures(),
+		ServerErrors: p.ServerError, TimedOut: p.TimedOut, ConnectionFailed: p.ConnectionFailed,
+		FailurePercent: p.FailurePercent(), P95Ms: p.P95Ms(), MaxMs: p.MaxMs,
+		From: from.UTC(), To: from.Add(store.OutgoingPeriod).UTC(),
+	}
+	if publicURL != "" {
+		o.URL = strings.TrimRight(publicURL, "/") + "/outgoing/" + url.PathEscape(p.Host) + "?range=1h"
+	}
+	where := project + " (" + p.Environment + ")"
+	var title, detail string
+	if rule == store.OutgoingRuleSlow {
+		o.LimitMs = c.OutgoingP95Ms
+		title = p.Host + " is slow"
+		detail = "p95 over " + msText(o.LimitMs)
+	} else {
+		o.LimitPercent = c.OutgoingFailurePercent
+		title = p.Host + " is failing"
+		detail = fmt.Sprintf("%g%% of %s", o.FailurePercent, plural(int(p.Calls), "call"))
+	}
+	return Message{
+		Trigger: store.TriggerThreshold, Title: oneLine(title, 120), Channel: c.Name, Environment: p.Environment,
+		Project: &ProjectRef{ID: p.ProjectID, Name: project}, Outgoing: o,
+		Subject: oneLine("[Faultbox] "+title+" in "+where+": "+detail, 200),
+	}
+}
+
+// text renders the body of a host alert's email, up to the signature.
+func (o Outgoing) text(where string) string {
+	var b strings.Builder
+	if o.LimitMs > 0 {
+		fmt.Fprintf(&b, "Calls to %s are slow in %s.\n\n", o.Host, where)
+		fmt.Fprintf(&b, "p95:           about %s (alert over %s)\n", msText(o.P95Ms), msText(o.LimitMs))
+		fmt.Fprintf(&b, "Slowest:       %s\n", msText(o.MaxMs))
+		fmt.Fprintf(&b, "Calls:         %d, of which %d failed\n", o.Calls, o.Failed)
+	} else {
+		fmt.Fprintf(&b, "Calls to %s are failing in %s.\n\n", o.Host, where)
+		fmt.Fprintf(&b, "Failed:        %d of %d calls, %g%% (alert from %d%%)\n", o.Failed, o.Calls, o.FailurePercent, o.LimitPercent)
+		fmt.Fprintf(&b, "Server errors: %d\n", o.ServerErrors)
+		fmt.Fprintf(&b, "Timed out:     %d\n", o.TimedOut)
+		fmt.Fprintf(&b, "No connection: %d\n", o.ConnectionFailed)
+	}
+	fmt.Fprintf(&b, "Period:        %s to %s\n", o.From.Format("2006-01-02 15:04"), o.To.Format("15:04 UTC"))
+	if o.URL != "" {
+		b.WriteString("\nOpen in Faultbox: " + o.URL + "\n")
+	}
+	b.WriteString("\nThis is sent once. You'll hear about this host again if it recovers and then goes over the limit again.\n")
+	return b.String()
+}
+
+func msText(ms int64) string {
+	if ms < 1000 {
+		return strconv.FormatInt(ms, 10) + " ms"
+	}
+	return strconv.FormatFloat(math.Round(float64(ms)/100)/10, 'f', -1, 64) + " s"
+}
+
 func testMessage(c store.Channel) Message {
 	return Message{
 		Trigger: store.TriggerTest, Title: "Test notification", Channel: c.Name,
@@ -165,6 +246,13 @@ func (m Message) text() string {
 	if m.RedisMemory != nil {
 		return fmt.Sprintf("Redis server %q is using %d%% of its configured maxmemory (%s of %s). It crossed the %d%% alert threshold.\n\n--\nSent by the %q channel in Faultbox.\n",
 			m.RedisMemory.Server, m.RedisMemory.Percent, byteText(m.RedisMemory.UsedBytes), byteText(m.RedisMemory.MaxBytes), m.RedisMemory.Threshold, m.Channel)
+	}
+	if m.Outgoing != nil {
+		where := m.Environment
+		if m.Project != nil {
+			where = m.Project.Name + " (" + m.Environment + ")"
+		}
+		return m.Outgoing.text(where) + "\n--\nSent by the \"" + m.Channel + "\" channel in Faultbox.\n"
 	}
 	var b strings.Builder
 	b.WriteString(triggerHeadline[m.Trigger])

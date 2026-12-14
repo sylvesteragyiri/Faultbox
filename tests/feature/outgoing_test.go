@@ -1,10 +1,15 @@
 package feature
 
 import (
+	"context"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sylvesteragyiri/faultbox/internal/store"
 	"github.com/sylvesteragyiri/faultbox/tests/testutil"
 )
 
@@ -61,4 +66,169 @@ func TestTelemetryHasItsOwnRateLimit(t *testing.T) {
 	}
 	// A project that used up its telemetry allowance can still report errors.
 	a.PostEvent(eventsPath, key, testutil.Stamp(testutil.Fixture(t, "model_not_found")))
+}
+
+// sendOutgoing posts a batch through the API.
+func sendOutgoing(t *testing.T, a *testutil.App, key string, payload map[string]any) {
+	t.Helper()
+	if resp := a.Post(telemetryPath, key, testutil.MustJSON(t, payload)); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("send outgoing calls: %d %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestOutgoingPageBeforeAnyCalls(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	if resp := a.Get("/outgoing"); contains(resp.Body, "Outgoing") {
+		t.Error("the page should need a login")
+	}
+	a.LoginAdmin()
+	body := a.Get("/outgoing").Body
+	for _, want := range []string{"<h1>Outgoing</h1>", "Nothing yet", "Not covered:", "Stripe", "FAULTBOX_OUTGOING_ENABLED", `href="/outgoing" aria-current="page"`} {
+		if !contains(body, want) {
+			t.Errorf("empty page is missing %q", want)
+		}
+	}
+	// No invented numbers before calls arrive.
+	for _, unwanted := range []string{"Failure rate", "p95 duration", "stats-rows", "range-nav"} {
+		if contains(body, unwanted) {
+			t.Errorf("empty page shows %q", unwanted)
+		}
+	}
+	if body := a.Get("/outgoing?range=1h").Body; !contains(body, "No calls in the last hour") || !contains(body, `href="/outgoing">Show the last 30 days`) {
+		t.Error("an empty short range should offer the longest one")
+	}
+	if resp := a.Get("/outgoing/api.example.com"); resp.StatusCode != http.StatusOK || !contains(resp.Body, "No calls to this host in the last 30 days") {
+		t.Errorf("unknown host: %d", resp.StatusCode)
+	}
+	if resp := a.Get("/outgoing/" + strings.Repeat("a", 300)); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("overlong host: %d", resp.StatusCode)
+	}
+}
+
+func TestOutgoingCallsAppearOnTheirPages(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	shop, key := testutil.NewProjectKey(t, a.Store(), "Shop")
+	billing, billingKey := testutil.NewProjectKey(t, a.Store(), "Billing")
+	sendOutgoing(t, a, key, outgoingPayload("api.example.com")) // 4 calls, 1 failed
+	sendOutgoing(t, a, key, outgoingPayload("erp.internal:8443"))
+	sendOutgoing(t, a, billingKey, outgoingPayload("rates.example.com"))
+	// An error from the same request as the failed sample.
+	event := testutil.Stamp(testutil.Fixture(t, "model_not_found"))
+	event["correlation_id"] = "req-42"
+	a.PostEvent(eventsPath, key, event)
+	a.WaitProcessed()
+	a.LoginAdmin()
+
+	for _, rg := range []string{"", "?range=1h", "?range=24h", "?range=7d", "?range=nonsense"} {
+		body := a.Get("/outgoing" + rg).Body
+		for _, want := range []string{"api.example.com", "erp.internal:8443", "rates.example.com", "25%", `<span class="stat-value">12</span>`} {
+			if !contains(body, want) {
+				t.Errorf("/outgoing%s is missing %q", rg, want)
+			}
+		}
+	}
+	body := a.Get("/outgoing?range=1h").Body
+	if !contains(body, "Failed per 5 minutes") || !contains(body, `href="/outgoing/erp.internal:8443?range=1h"`) {
+		t.Error("the hour should chart 5-minute steps and keep its range in host links")
+	}
+	if body := a.Get("/outgoing?q=RATES").Body; contains(body, "erp.internal") || !contains(body, "rates.example.com") {
+		t.Error("the search should narrow the host table")
+	}
+	if body := a.Get("/outgoing?q=%3Cscript%3E").Body; !contains(body, "Nothing matches") || contains(body, "<script>”") {
+		t.Error("an unmatched search should say so, escaped")
+	}
+
+	// One host: its totals, its sample and the issue from the same request.
+	body = a.Get("/outgoing/api.example.com").Body
+	for _, want := range []string{"api.example.com</h1>", "How calls ended", "POST /v1/charges/*", "503 Server error", "1.8 s", "req-42", "Issue from the same request"} {
+		if !contains(body, want) {
+			t.Errorf("host page is missing %q", want)
+		}
+	}
+	if contains(body, "erp.internal") || contains(body, "rates.example.com") {
+		t.Error("the host page shows other hosts")
+	}
+	issues, err := a.Store().ListIssues(context.Background(), store.IssueFilter{})
+	if err != nil || len(issues.Issues) != 1 || !contains(body, `href="/issues/`+strconv.FormatInt(issues.Issues[0].ID, 10)+`"`) {
+		t.Errorf("the sample should link to the issue: %v", err)
+	}
+
+	// Filters, as a page and as the fragment HTMX swaps in.
+	if body := a.Get("/outgoing/api.example.com?kind=slow").Body; !contains(body, "No matching calls") || contains(body, "/v1/charges") {
+		t.Error("the failed call isn't a slow one")
+	}
+	if body := a.Get("/outgoing/api.example.com?kind=failed&outcome=server_error").Body; !contains(body, "/v1/charges/*") {
+		t.Error("the failed call should match its own outcome")
+	}
+	if body := a.Get("/outgoing/api.example.com?kind=bogus&outcome=bogus&page=-3").Body; !contains(body, "/v1/charges/*") {
+		t.Error("unknown filters should be ignored")
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, a.Server.URL+"/outgoing/api.example.com?kind=failed", nil)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "sample-results")
+	if frag := testutil.Do(t, a.Client, req).Body; contains(frag, "<html") || !contains(frag, `id="sample-results"`) {
+		t.Error("a filter change should return only the results")
+	}
+
+	// The project switcher applies to both pages.
+	a.PostForm("/scope", url.Values{"project": {strconv.FormatInt(billing.ID, 10)}, "next": {"/outgoing"}}, a.CSRF("/outgoing"))
+	if body := a.Get("/outgoing").Body; contains(body, "erp.internal") || !contains(body, "rates.example.com") || !contains(body, "in Billing") {
+		t.Error("the page should follow the selected project")
+	}
+	if body := a.Get("/outgoing/api.example.com").Body; !contains(body, "No calls to this host") || contains(body, "/v1/charges") {
+		t.Errorf("the host page should follow the selected project (%s)", shop.Name)
+	}
+}
+
+func TestHostAlertSettings(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	a.LoginAdmin()
+
+	// Off unless someone turns them on.
+	path, _ := createWebhook(t, a, "Ops", "https://hooks.example.com/ops", nil)
+	if c := onlyChannel(t, a); c.WatchesOutgoing() || c.OutgoingMinCalls != store.DefaultOutgoingMinCalls {
+		t.Fatalf("new channel = %+v", c)
+	}
+	if body := a.Get("/notifications").Body; contains(body, "host failing") {
+		t.Error("host alerts are off, so the channel list shouldn't mention them")
+	}
+
+	form := url.Values{
+		"name": {"Ops"}, "enabled": {"1"}, "url": {"https://hooks.example.com/ops"}, "cooldown": {"30"},
+		"outgoing_failure_percent": {"25"}, "outgoing_p95_ms": {"2500"}, "outgoing_min_calls": {"10"},
+	}
+	a.PostForm(path, form, a.CSRF(path))
+	if c := onlyChannel(t, a); c.OutgoingFailurePercent != 25 || c.OutgoingP95Ms != 2500 || c.OutgoingMinCalls != 10 || c.OnNewIssue {
+		t.Fatalf("saved channel = %+v", c)
+	}
+	if body := a.Get(path).Body; !contains(body, `name="outgoing_failure_percent" value="25"`) || !contains(body, `<option value="2500" selected>2.5 s</option>`) {
+		t.Error("the form should show the saved limits")
+	}
+	if body := a.Get("/notifications").Body; !contains(body, "host failing 25%+") || !contains(body, "host p95 over 2.5 s") {
+		t.Error("the channel list should name the host alerts")
+	}
+
+	form.Set("outgoing_failure_percent", "250")
+	if page := a.PostForm(path, form, a.CSRF(path)); page.StatusCode != http.StatusUnprocessableEntity || !contains(page.Body, "between 0 (off) and 100 percent") {
+		t.Errorf("an impossible rate: %d", page.StatusCode)
+	}
+	form.Set("outgoing_failure_percent", "lots")
+	if page := a.PostForm(path, form, a.CSRF(path)); !contains(page.Body, "must be a whole number") {
+		t.Error("text isn't a rate")
+	}
+	if c := onlyChannel(t, a); c.OutgoingFailurePercent != 25 {
+		t.Error("a rejected form shouldn't change the channel")
+	}
+}
+
+func onlyChannel(t *testing.T, a *testutil.App) store.Channel {
+	t.Helper()
+	channels, err := a.Store().Channels(context.Background())
+	if err != nil || len(channels) != 1 {
+		t.Fatalf("channels = %v, %v", channels, err)
+	}
+	return channels[0]
 }

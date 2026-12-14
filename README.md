@@ -232,7 +232,7 @@ go test ./...                # see tests/README.md for the suites
 golangci-lint run ./...
 ```
 
-To fill a local database with demo data, run the seeder from the repo root. It adds issues and queue failures, plus app notifications, mail, artisan command runs and cache totals, for three demo projects over 28 days. It can run while the server is up; restart the server first if it has new migrations.
+To fill a local database with demo data, run the seeder from the repo root. It adds issues and queue failures, plus app notifications, mail, artisan command runs, cache totals, job runs and outgoing calls, for three demo projects over 28 days. It can run while the server is up; restart the server first if it has new migrations.
 
 ```bash
 go run ./scripts/seed                        # data/faultbox.db: ~1,500 events, plus telemetry

@@ -1,0 +1,26 @@
+{{/* Shared by the Outgoing page and its per-host page. "Form" is an
+     outgoingForm. */}}
+
+{{define "outgoing_range"}}{{$f := .}}
+<nav class="seg" id="range-nav" aria-label="Time range">
+  {{range $f.Ranges}}<a href="{{$f.RangeURL .}}" {{if eq $f.Range.Value .Value}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+</nav>
+{{end}}
+
+{{/* outgoing_top is the summary and charts. Arg: the page's data. */}}
+{{define "outgoing_top"}}{{$f := .Form}}{{$s := .Summary}}
+<div class="telemetry-top">
+<section class="stats stats-four" aria-label="Summary">
+  <div class="stat card"><span class="stat-icon">{{template "icon" "globe"}}</span><span class="stat-label">Calls</span><span class="stat-value">{{compact $s.Calls}}</span><span class="stat-note">Last {{$f.Range.Text}} · each retry counts</span></div>
+  <div class="stat card"><span class="stat-icon{{if $s.Failures}} tone-danger{{end}}">{{template "icon" "issues"}}</span><span class="stat-label">Failure rate</span><span class="stat-value">{{$s.FailurePercent}}%</span><span class="stat-note">{{compact $s.ServerError}} server errors · {{compact $s.ConnectionFailed}} not connected</span></div>
+  <div class="stat card"><span class="stat-icon{{if $s.TimedOut}} tone-warn{{end}}">{{template "icon" "clock"}}</span><span class="stat-label">Timeouts</span><span class="stat-value">{{compact $s.TimedOut}}</span><span class="stat-note">Counted as failed</span></div>
+  <div class="stat card"><span class="stat-icon">{{template "icon" "activity"}}</span><span class="stat-label">p95 duration</span><span class="stat-value">{{duration $s.P95Ms}}</span><span class="stat-note">Average {{duration $s.AvgMs}} · approximate</span></div>
+</section>
+
+{{template "chart_pair" (dict "First" (index .Charts 0) "FirstTitle" (print "Calls per " $f.Range.Per) "Second" (index .Charts 1) "SecondTitle" (print "Failed per " $f.Range.Per) "SecondNote" "Own scale")}}
+{{if and (eq $f.Range.Value "24h") (lt .ShortHours 24)}}<p class="muted small">Hourly detail is kept for {{.ShortHours}} hours, so earlier hours are empty. You can change this in <a href="/settings">Settings</a>.</p>{{end}}
+</div>
+{{end}}
+
+{{/* outgoing_result is a sampled call's outcome. Args: Outcome, Status. */}}
+{{define "outgoing_result"}}<span class="badge {{if eq .Outcome "ok"}}badge-ok{{else if or (eq .Outcome "client_error") (eq .Outcome "rate_limited")}}badge-warn{{else}}badge-off{{end}}">{{with .Status}}{{.}} {{end}}{{outcome .Outcome}}</span>{{end}}

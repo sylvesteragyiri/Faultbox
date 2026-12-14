@@ -29,7 +29,7 @@
   <details class="chart-table">
     <summary>Show as table</summary>
     <table>
-      <thead><tr><th>Day</th>{{range .Series}}<th class="num">{{.Name}}</th>{{else}}<th class="num">Events</th>{{end}}</tr></thead>
+      <thead><tr><th>{{.Unit}}</th>{{range .Series}}<th class="num">{{.Name}}</th>{{else}}<th class="num">Events</th>{{end}}</tr></thead>
       <tbody>
       {{range .Rows}}<tr><td>{{.Day}}</td>{{range .Values}}<td class="num">{{.}}</td>{{end}}</tr>{{end}}
       </tbody>

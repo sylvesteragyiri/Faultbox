@@ -130,6 +130,8 @@ func New(opts Options) (*Handler, error) {
 	authed.HandleFunc("GET /mail", h.mail)
 	authed.HandleFunc("GET /commands", h.commands)
 	authed.HandleFunc("GET /cache", h.cache)
+	authed.HandleFunc("GET /outgoing", h.outgoingPage)
+	authed.HandleFunc("GET /outgoing/{host}", h.outgoingHost)
 	authed.HandleFunc("GET /redis", h.redisPage)
 	authed.HandleFunc("GET /redis/new", h.redisNew)
 	authed.HandleFunc("POST /redis", h.redisSave)
@@ -176,6 +178,7 @@ var pageNames = []string{
 	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
 	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "jobs",
+	"outgoing", "outgoing_host",
 }
 
 // assetURL returns a function mapping a static path to its URL with a

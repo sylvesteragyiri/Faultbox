@@ -83,6 +83,7 @@ func TestDashboardPerformance(t *testing.T) {
 	}
 	seeded := time.Since(start)
 	seedTelemetry(t, st, projectIDs, now, events/10)
+	seedOutgoing(t, st, projectIDs[0], now)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +131,12 @@ func TestDashboardPerformance(t *testing.T) {
 		"/mail",
 		"/mail?runs=failed&sort=rate&q=mail1",
 		"/redis",
+		"/outgoing",
+		"/outgoing?range=1h",
+		"/outgoing?range=24h",
+		"/outgoing?range=24h&sort=slowest&q=host1",
+		"/outgoing/host1.example.com",
+		"/outgoing/host1.example.com?range=24h&kind=failed",
 	}
 	var failed []string
 	for _, path := range pages {
@@ -152,6 +159,39 @@ func TestDashboardPerformance(t *testing.T) {
 	}
 	if len(failed) > 0 {
 		t.Fatalf("pages over the %v p95 target: %v", target, failed)
+	}
+}
+
+// seedOutgoing stores outgoing calls at the host cap: every host busy in
+// every 5 minutes of the last 48 hours and on every one of 30 days, with a
+// day's worth of samples each.
+func seedOutgoing(t *testing.T, st *store.Store, projectID int64, now time.Time) {
+	t.Helper()
+	post := func(at time.Time, samples int) {
+		b := store.TelemetryBatch{BatchID: testutil.NewEventID()}
+		for h := range store.OutgoingHostCap {
+			host := fmt.Sprintf("host%d.example.com", h)
+			c := outgoingCount(host, int64(20+h), int64(40+h), at)
+			c.ServerError = int64(h % 5)
+			c.Buckets[9] += c.ServerError
+			b.Outgoing = append(b.Outgoing, c)
+			for i := range samples {
+				outcome := store.OutgoingOK
+				if i%2 == 0 {
+					outcome = store.OutgoingServerError
+				}
+				b.OutgoingSamples = append(b.OutgoingSamples, outgoingCall(host, outcome, at))
+			}
+		}
+		if _, _, err := st.IngestTelemetry(context.Background(), projectID, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for at := now.Add(-48 * time.Hour); at.Before(now); at = at.Add(store.OutgoingPeriod) {
+		post(at, 0)
+	}
+	for d := range 30 {
+		post(now.AddDate(0, 0, -d), 2*store.OutgoingSampleCap)
 	}
 }
 

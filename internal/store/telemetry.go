@@ -829,6 +829,7 @@ func (s *Store) KnownEnvironments(ctx context.Context, projectID int64) ([]strin
 	            UNION SELECT environment FROM app_command_daily_counts WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT environment FROM app_cache_daily_counts WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT environment FROM queue_job_daily_counts WHERE ?1 = 0 OR project_id = ?1
+	            UNION SELECT environment FROM app_outgoing_daily_counts WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT name FROM project_environments WHERE ?1 = 0 OR project_id = ?1
 	          ) ORDER BY 1 LIMIT 50`
 	return s.strings(ctx, query, projectID)

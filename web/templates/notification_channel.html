@@ -104,10 +104,32 @@
     </fieldset>
 
     <fieldset>
+      <legend>Alert when a service your app calls is in trouble</legend>
+      <div class="form-grid">
+        <label>Failure rate (%)
+          <input type="number" name="outgoing_failure_percent" value="{{$f.OutgoingPercent}}" min="0" max="100">
+          <span class="hint">Alert when at least this share of the calls to one host fails. 0 turns it off.</span>
+        </label>
+        <label>p95 duration over
+          <select name="outgoing_p95_ms">
+            <option value="0">Off</option>
+            {{range .Data.P95Limits}}<option value="{{.}}" {{if eq $f.OutgoingP95 (printf "%d" .)}}selected{{end}}>{{duration .}}</option>{{end}}
+          </select>
+          <span class="hint">Alert when more than 1 call in 20 to one host takes longer.</span>
+        </label>
+        <label>Minimum calls
+          <input type="number" name="outgoing_min_calls" value="{{$f.OutgoingCalls}}" min="1" max="1000000">
+          <span class="hint">With fewer calls in 5 minutes, a host isn't judged.</span>
+        </label>
+      </div>
+      <span class="hint">Each host is checked every 5 minutes, per project and environment, using the calls on the <a href="/outgoing">Outgoing</a> page. Failures are server errors, timeouts and failed connections.</span>
+    </fieldset>
+
+    <fieldset>
       <legend>Noise control</legend>
       <label>Cooldown (minutes)
         <input type="number" name="cooldown" value="{{$f.Cooldown}}" min="1" max="10080" required>
-        <span class="hint">After an alert, the same issue and trigger stay quiet on this channel for this long, so a burst of 1,000 events sends one alert.</span>
+        <span class="hint">After an alert, the same issue and trigger stay quiet on this channel for this long, so a burst of 1,000 events sends one alert. A host is reported once until it recovers, then at most once per cooldown.</span>
       </label>
     </fieldset>
 

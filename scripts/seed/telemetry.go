@@ -13,7 +13,7 @@ import (
 )
 
 // Telemetry demo data: the Laravel notifications, mail, artisan commands,
-// cache use and queue job runs of the demo projects. One batch per project and hour, built the
+// cache use, queue job runs and outgoing calls of the demo projects. One batch per project and hour, built the
 // way the SDK builds them and stored through the real validation and ingest
 // code (ValidateTelemetry, IngestTelemetry), each against its own backdated
 // clock.
@@ -76,8 +76,9 @@ type projectTelemetry struct {
 	commands      []commandSpec
 	cache         []cacheSpec
 	jobs          []jobSpec
+	outgoing      []outgoingSpec // from outgoingFor
 	incident      incident
-	// which specs the incident hits, by name: a class, mailable, command, key or job
+	// which specs the incident hits, by name: a class, mailable, command, key, job or host
 	hit map[string]bool
 }
 
@@ -131,7 +132,7 @@ var telemetryFor = []projectTelemetry{
 			{job: "Closure", kind: "job", queue: "default", connection: "redis", perHour: 2, durationMs: 60, waitMs: 100, tries: 1},
 		},
 		incident: incident{startAgo: 80, hours: 5, failRate: 0.35},
-		hit: map[string]bool{`App\Notifications\OrderOtp`: true, `App\Mail\Auth\EmailOTP`: true, "cart:*": true,
+		hit: map[string]bool{`App\Notifications\OrderOtp`: true, `App\Mail\Auth\EmailOTP`: true, "cart:*": true, failingNow: true,
 			`App\Jobs\SyncInventoryItem`: true},
 	},
 	{ // Billing Worker
@@ -204,10 +205,12 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 	first := now.Add(-period).Truncate(time.Hour)
 	for pi, p := range projects {
 		spec := telemetryFor[pi]
+		spec.outgoing = outgoingFor[pi]
 		for hour := first; !hour.After(now); hour = hour.Add(time.Hour) {
 			b := spec.batch(rng, p, hour, now, period, scale)
 			if jobsOnly {
 				b.Notifications, b.Mails, b.Commands, b.Cache = nil, nil, nil, nil
+				b.Outgoing, b.OutgoingSamples = nil, nil
 			}
 			// The API takes at most 500 job runs a batch, as the SDK sends them.
 			list := []*ingest.TelemetryBatch{b}
@@ -217,7 +220,7 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 				list, b = append(list, extra), extra
 			}
 			for _, b := range list {
-				if len(b.Notifications)+len(b.Mails)+len(b.Commands)+len(b.Cache)+len(b.Jobs) == 0 {
+				if b.Len() == 0 {
 					continue
 				}
 				// Retries can finish a little after the hour, so validate as of later.
@@ -229,7 +232,7 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 					return batches, items, err
 				}
 				batches++
-				items += len(valid.Notifications) + len(valid.Mails) + len(valid.Commands) + len(valid.Cache) + len(valid.Jobs)
+				items += len(valid.Notifications) + len(valid.Mails) + len(valid.Commands) + len(valid.Cache) + len(valid.Jobs) + len(valid.Outgoing)
 			}
 		}
 		fmt.Fprintf(os.Stderr, "  telemetry for %s stored\n", p.name)
@@ -312,6 +315,10 @@ func (s projectTelemetry) batch(rng *rand.Rand, p *project, hour, now time.Time,
 		for range poisson(rng, j.perHour*load) {
 			b.Jobs = append(b.Jobs, j.runs(rng, hour, now, failRate(j.job, j.failRate))...)
 		}
+	}
+	for _, o := range s.outgoing {
+		items, samples := o.outgoing(rng, hour, now, load, failRate(o.host, o.failRate))
+		b.Outgoing, b.OutgoingSamples = append(b.Outgoing, items...), append(b.OutgoingSamples, samples...)
 	}
 	for _, c := range s.cache {
 		reads := int64(math.Round(c.readsPerHour * load * (0.8 + 0.4*rng.Float64())))
