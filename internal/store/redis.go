@@ -230,6 +230,39 @@ func (s *Store) RedisHistory(ctx context.Context, targetID int64, since time.Tim
 	return out, rows.Err()
 }
 
+// RedisTrends returns the memory used by every target over the last `hours`
+// hours as one peak per half hour, oldest first. A half hour without a
+// sample repeats the one before it; targets with no samples are absent.
+func (s *Store) RedisTrends(ctx context.Context, hours int) (map[int64][]int64, error) {
+	const bucket = int64(30 * 60 * 1000)
+	last := s.nowMs() / bucket
+	first := last - int64(hours)*2 + 1
+	rows, err := s.reader.QueryContext(ctx, `SELECT p.target_id, p.sampled_at / ?1 AS slot, MAX(p.used_memory)
+		  FROM redis_targets t JOIN redis_samples p ON p.target_id = t.id AND p.sampled_at >= ?2
+		 GROUP BY 1, 2 ORDER BY 1, 2`, bucket, first*bucket)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64][]int64{}
+	next := map[int64]int64{} // the slot each target's next value belongs to
+	for rows.Next() {
+		var target, slot, used int64
+		if err := rows.Scan(&target, &slot, &used); err != nil {
+			return nil, err
+		}
+		if slot > last {
+			continue
+		}
+		values := out[target]
+		for at := next[target]; len(values) > 0 && at < slot; at++ {
+			values = append(values, values[len(values)-1])
+		}
+		out[target], next[target] = append(values, used), slot+1
+	}
+	return out, rows.Err()
+}
+
 // SetRedisTargetEnabled toggles polling without deleting its history.
 func (s *Store) SetRedisTargetEnabled(ctx context.Context, id int64, enabled bool) error {
 	res, err := s.writer.ExecContext(ctx, `UPDATE redis_targets SET enabled = ?, updated_at = ? WHERE id = ?`, enabled, s.nowMs(), id)

@@ -87,7 +87,7 @@ func TestJobRunsAreStoredAndRolledUp(t *testing.T) {
 		t.Errorf("trend should stack 4 succeeded and 2 unsuccessful runs: %+v", trend[5:])
 	}
 
-	stats, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30, 10)
+	stats, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30, store.StatsQuery{Limit: 10})
 	if err != nil || len(stats) != 2 {
 		t.Fatalf("stats = %+v, %v", stats, err)
 	}
@@ -161,7 +161,7 @@ func TestJobNamesAreCappedPerDay(t *testing.T) {
 	ingestRuns(t, st, p.ID, jobRun(`App\Jobs\Extra1`, store.JobSucceeded, 1, start),
 		jobRun(`App\Jobs\Extra2`, store.JobFailed, 1, start), jobRun(`App\Jobs\Job7`, store.JobSucceeded, 1, start))
 
-	stats, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: p.ID}, 1, 2000)
+	stats, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: p.ID}, 1, store.StatsQuery{Limit: 2000})
 	if err != nil {
 		t.Fatal(err)
 	}

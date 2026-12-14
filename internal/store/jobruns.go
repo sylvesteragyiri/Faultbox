@@ -390,18 +390,26 @@ type JobRunStat struct {
 	LastOutcome string
 }
 
-// JobRunStats lists job classes per queue over the last `days` days:
-// those failing most first, then the busiest.
-func (s *Store) JobRunStats(ctx context.Context, sc TelemetryScope, days, limit int) ([]JobRunStat, error) {
+// JobRunStats lists job classes per queue over the last `days` days, by
+// default the ones failing most first.
+func (s *Store) JobRunStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]JobRunStat, error) {
 	where, args := sc.whereOn("d.", "day", s.firstDay(days))
-	args = append(args, limit)
+	match, args := q.search(args, "d.job_name", "d.queue_name")
+	args = append(args, q.Limit)
+	order := `SUM(d.failed + d.timed_out) DESC, SUM(d.released) DESC, SUM(d.runs) DESC`
+	switch q.Sort {
+	case SortBusiest:
+		order = `SUM(d.runs) DESC`
+	case SortSlowest:
+		order = `SUM(d.total_ms) / MAX(SUM(d.runs), 1) DESC`
+	}
 	// The last outcome and kind come from the row with the latest run: the
 	// zero-padded time sorts as text, so MAX picks that row's suffix.
 	query := `SELECT d.job_name, d.queue_name, d.connection_name, MAX(d.last_run_at), ` + jobTotalsSelect + `, ` + //nolint:gosec // G202: built from constants
 		`SUBSTR(MAX(printf('%015d', d.last_run_at) || d.last_outcome || ' ' || d.kind), 16)
-	  FROM queue_job_daily_counts d` + where +
+	  FROM queue_job_daily_counts d` + where + match +
 		` GROUP BY d.job_name, d.queue_name, d.connection_name
-	   ORDER BY SUM(d.failed + d.timed_out) DESC, SUM(d.released) DESC, SUM(d.runs) DESC, 1, 2, 3 LIMIT ?`
+	   ORDER BY ` + order + `, 1, 2, 3 LIMIT ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

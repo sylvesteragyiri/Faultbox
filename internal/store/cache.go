@@ -125,9 +125,11 @@ const (
 	CacheByFailures   CacheSort = "failures"
 )
 
-// CacheStats lists key patterns over the last `days` days.
-func (s *Store) CacheStats(ctx context.Context, sc TelemetryScope, days int, sort CacheSort, limit int) ([]CacheStat, error) {
+// CacheStats lists key patterns over the last `days` days. search matches
+// part of a pattern or store name.
+func (s *Store) CacheStats(ctx context.Context, sc TelemetryScope, days int, sort CacheSort, search string, limit int) ([]CacheStat, error) {
 	where, args := sc.where("day", s.firstDay(days))
+	match, args := StatsQuery{Search: search}.search(args, "key", "store")
 	args = append(args, limit)
 	order := ` ORDER BY SUM(hits + misses + writes + deletes + failures) DESC`
 	switch sort {
@@ -137,7 +139,7 @@ func (s *Store) CacheStats(ctx context.Context, sc TelemetryScope, days int, sor
 		order = ` ORDER BY SUM(failures) DESC, SUM(writes + deletes) DESC`
 	}
 	const statsSelect = `SELECT store, key, SUM(hits), SUM(misses), SUM(writes), SUM(deletes), SUM(failures), MAX(last_at) FROM app_cache_daily_counts`
-	query := statsSelect + where + ` GROUP BY store, key` + order + `, store, key LIMIT ?` //nolint:gosec // G202: where and order are built from constants
+	query := statsSelect + where + match + ` GROUP BY store, key` + order + `, store, key LIMIT ?` //nolint:gosec // G202: where and order are built from constants
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

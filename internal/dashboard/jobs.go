@@ -42,6 +42,8 @@ type jobRunForm struct {
 	Outcome string
 	Since   string // a runRanges key, or "" for any time
 	Page    int
+	Q       string // the per-class table's search
+	Sort    string // and order, one of runSorts
 }
 
 func parseJobRunForm(r *http.Request, days int) jobRunForm {
@@ -53,6 +55,8 @@ func parseJobRunForm(r *http.Request, days int) jobRunForm {
 		Kind:    q.Get("kind"),
 		Outcome: q.Get("outcome"),
 		Since:   q.Get("since"),
+		Q:       searchText(q.Get("q")),
+		Sort:    sortValue(q.Get("sort"), runSorts),
 	}
 	if len(f.Job) > 255 {
 		f.Job = f.Job[:255]
@@ -111,6 +115,11 @@ func (f jobRunForm) values() url.Values {
 	}
 	if f.View == jobsViewAttempts {
 		v.Set("view", jobsViewAttempts)
+	} else {
+		set("q", f.Q)
+		if f.Sort != runSorts[0].Value { // an unset order is left out by set
+			set("sort", f.Sort)
+		}
 	}
 	set("job", f.Job)
 	set("queue", f.Queue)
@@ -153,6 +162,21 @@ func (f jobRunForm) TabURL(view string) string {
 	}
 	f.View, f.Page = jobsViewAttempts, 1
 	return f.url() + "#job-tables"
+}
+
+// Path, Sorts and Hidden serve the search form shared with the other
+// telemetry pages (statsForm).
+func (f jobRunForm) Path() string { return "/jobs" }
+
+// Sorts lists the per-class table's orders.
+func (f jobRunForm) Sorts() []choice { return runSorts }
+
+// Hidden lists the state the search form must carry along.
+func (f jobRunForm) Hidden() map[string]string {
+	if f.Days != 30 {
+		return map[string]string{"range": strconv.Itoa(f.Days) + "d"}
+	}
+	return nil
 }
 
 // Filtered reports whether any recent-runs filter is applied.
@@ -242,7 +266,7 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 	if form.Attempts() {
 		facets, err = h.store.JobRunFacets(ctx, sc, days)
 	} else {
-		stats, err = h.store.JobRunStats(ctx, sc, days, 50)
+		stats, err = h.store.JobRunStats(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: store.StatsSort(form.Sort), Limit: statsLimit})
 	}
 	if err != nil {
 		h.serverError(w, err)
@@ -254,7 +278,8 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data["Summary"] = summary
-	data["Chart"] = newBarChart(fmt.Sprintf("Job runs per day, last %d days", days), trend, []string{"Succeeded", "Failed or retried"})
+	data["Charts"] = newPairCharts(fmt.Sprintf("Job runs per day, last %d days", days), trend, "Succeeded", "Failed or retried")
+	data["Limit"] = statsLimit
 	data["Stats"] = stats
 	data["Facets"] = facets
 	data["Failed"] = failed

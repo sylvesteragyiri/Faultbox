@@ -1,0 +1,53 @@
+{{/* Shared by the Jobs, Commands, Notifications, Mail and Cache pages.
+     "Form" is a statsForm or jobRunForm. */}}
+
+{{/* range_nav sets the time range of the whole page, so it sits in the header. */}}
+{{define "range_nav"}}
+<nav class="seg" id="range-nav" aria-label="Time range">
+  <a href="{{.RangeURL 7}}" {{if eq .Days 7}}aria-current="true"{{end}}>7 days</a>
+  <a href="{{.RangeURL 14}}" {{if eq .Days 14}}aria-current="true"{{end}}>14 days</a>
+  <a href="{{.RangeURL 30}}" {{if eq .Days 30}}aria-current="true"{{end}}>30 days</a>
+</nav>
+{{end}}
+
+{{/* stats_tools searches and orders the table with id="stats-rows". Typing
+     replaces only that table and the links that carry the search along.
+     Expects dict "Form" and "Search" (what the box looks for). */}}
+{{define "stats_tools"}}{{$f := .Form}}
+<form class="table-tools" method="get" action="{{$f.Path}}" role="search"
+      hx-get="{{$f.Path}}" hx-target="#stats-rows" hx-select="#stats-rows" hx-select-oob="#range-nav,#runs-nav" hx-swap="outerHTML" hx-push-url="true"
+      hx-trigger="submit, change, input changed delay:300ms from:find input[name=q]">
+  {{range $name, $value := $f.Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+  <div class="search-field">
+    {{template "icon" "search"}}
+    <input id="stats-search" type="search" name="q" value="{{$f.Q}}" placeholder="{{.Search}}" aria-label="{{.Search}}" maxlength="200" autocomplete="off" data-hotkey="/">
+    <button class="search-clear" type="button" data-clear="#stats-search" aria-label="Clear search">{{template "icon" "close"}}</button>
+  </div>
+  <fieldset class="seg-radio">
+    <legend class="sr-only">Order by</legend>
+    {{range $f.Sorts}}<label><input type="radio" name="sort" value="{{.Value}}" {{if eq $f.Sort .Value}}checked{{end}}><span>{{.Label}}</span></label>{{end}}
+  </fieldset>
+  <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
+</form>
+{{end}}
+
+{{/* stats_none replaces the table when the search matches nothing. Arg: the search. */}}
+{{define "stats_none"}}<p id="stats-rows" class="muted table-empty">Nothing matches “{{.}}” in this period.</p>{{end}}
+
+{{/* chart_pair shows two charts side by side. Expects "First" and "Second"
+     (BarChart), "FirstTitle", "SecondTitle" and "SecondNote". */}}
+{{define "chart_pair"}}
+<div class="chart-pair">
+  <section class="card"><div class="section-head"><h2>{{.FirstTitle}}</h2></div>{{template "bar_chart" .First}}</section>
+  <section class="card"><div class="section-head"><h2>{{.SecondTitle}}</h2><span class="muted small">{{.SecondNote}}</span></div>{{template "bar_chart" .Second}}</section>
+</div>
+{{end}}
+
+{{/* range_empty is the card of a page whose shorter range is empty: there
+     may be data further back. Arg: the form. */}}
+{{define "range_empty"}}
+<section class="card empty">
+  <h2>Nothing in the last {{.Days}} days</h2>
+  <p class="muted">There may be older data. <a href="{{.RangeURL 30}}">Show the last 30 days</a></p>
+</section>
+{{end}}

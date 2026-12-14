@@ -1,11 +1,14 @@
 package dashboard
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +49,21 @@ func redisStateOf(t store.RedisTarget) redisState {
 type redisRow struct {
 	store.RedisStatus
 	State redisState
+	Spark string // memory used over the last 24 hours
+}
+
+// urgency orders the server list: failing checks first, then the fullest
+// servers, and paused ones last.
+func (r redisRow) urgency() int64 {
+	switch {
+	case !r.Target.Enabled:
+		return -1
+	case r.Target.LastError != "":
+		return math.MaxInt64
+	case r.Latest == nil || r.Latest.MaxMemory <= 0:
+		return 0
+	}
+	return r.Latest.UsedMemory * 1000 / r.Latest.MaxMemory
 }
 
 type redisSummary struct {
@@ -59,10 +77,18 @@ func (h *Handler) redisPage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	trends, err := h.store.RedisTrends(r.Context(), 24)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
 	rows := make([]redisRow, 0, len(statuses))
 	var sum redisSummary
 	for _, s := range statuses {
 		row := redisRow{RedisStatus: s, State: redisStateOf(s.Target)}
+		if trend := trends[s.Target.ID]; len(trend) > 1 {
+			row.Spark = sparkline(trend)
+		}
 		rows = append(rows, row)
 		sum.Total++
 		switch row.State.Label {
@@ -77,6 +103,7 @@ func (h *Handler) redisPage(w http.ResponseWriter, r *http.Request) {
 			sum.UsedMemory += s.Latest.UsedMemory
 		}
 	}
+	slices.SortStableFunc(rows, func(a, b redisRow) int { return cmp.Compare(b.urgency(), a.urgency()) })
 	pg := h.newPage(r, "Redis", "redis", map[string]any{
 		"Rows": rows, "Summary": sum, "Thresholds": redismon.AlertThresholds,
 	})

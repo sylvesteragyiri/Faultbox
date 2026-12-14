@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -356,6 +357,39 @@ func (sc TelemetryScope) whereOn(alias, column string, first int64) (string, []a
 	return clause, args
 }
 
+// StatsSort orders the per-name telemetry tables.
+type StatsSort string
+
+// The orders the Jobs, Commands, Notifications and Mail tables offer. Not
+// every table has every order; an unknown one falls back to SortFailing.
+const (
+	SortFailing StatsSort = "failing" // the most failures first
+	SortBusiest StatsSort = "busiest"
+	SortSlowest StatsSort = "slowest" // the longest average run
+	SortRate    StatsSort = "rate"    // the highest share of failures
+)
+
+// StatsQuery narrows and orders a per-name telemetry table.
+type StatsQuery struct {
+	Search string // matches part of any name column, ignoring case
+	Sort   StatsSort
+	Limit  int
+}
+
+// search returns a clause matching q.Search in any of the columns.
+func (q StatsQuery) search(args []any, columns ...string) (string, []any) {
+	if q.Search == "" {
+		return "", args
+	}
+	pattern := "%" + escapeLike(q.Search) + "%"
+	ors := make([]string, len(columns))
+	for i, c := range columns {
+		ors[i] = c + ` LIKE ? ESCAPE '\'`
+		args = append(args, pattern)
+	}
+	return ` AND (` + strings.Join(ors, " OR ") + `)`, args
+}
+
 func (s *Store) firstDay(days int) int64 { return s.now().UTC().UnixMilli()/dayMs - int64(days) + 1 }
 
 // DeliverySummary counts deliveries over a window.
@@ -427,13 +461,21 @@ type DeliveryStat struct {
 // FailurePercent is Failed as a percentage of all attempts, to one decimal.
 func (d DeliveryStat) FailurePercent() float64 { return percent1(d.Failed, d.Sent+d.Failed) }
 
-// DeliveryStats lists names per channel over the last `days` days: the ones
-// failing most first, then the busiest.
-func (s *Store) DeliveryStats(ctx context.Context, k DeliveryKind, sc TelemetryScope, days, limit int) ([]DeliveryStat, error) {
+// DeliveryStats lists names per channel over the last `days` days, by
+// default the ones failing most first.
+func (s *Store) DeliveryStats(ctx context.Context, k DeliveryKind, sc TelemetryScope, days int, q StatsQuery) ([]DeliveryStat, error) {
 	where, args := sc.where("day", s.firstDay(days))
-	args = append(args, limit)
-	query := `SELECT ` + k.name + `, ` + k.channel + `, SUM(sent), SUM(failed), MAX(last_at) FROM ` + k.counts + where + //nolint:gosec // G202: constant identifiers
-		` GROUP BY 1, 2 ORDER BY SUM(failed) DESC, SUM(sent) DESC, 1, 2 LIMIT ?`
+	match, args := q.search(args, k.name, k.channel)
+	args = append(args, q.Limit)
+	order := `SUM(failed) DESC, SUM(sent) DESC`
+	switch q.Sort {
+	case SortBusiest:
+		order = `SUM(sent + failed) DESC`
+	case SortRate:
+		order = `SUM(failed) * 1.0 / MAX(SUM(sent + failed), 1) DESC, SUM(sent + failed) DESC`
+	}
+	query := `SELECT ` + k.name + `, ` + k.channel + `, SUM(sent), SUM(failed), MAX(last_at) FROM ` + k.counts + where + match + //nolint:gosec // G202: constant identifiers
+		` GROUP BY 1, 2 ORDER BY ` + order + `, 1, 2 LIMIT ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -501,6 +543,58 @@ func (s *Store) DeliveryFailures(ctx context.Context, k DeliveryKind, sc Telemet
 		}
 		f.OccurredAt = fromMs(at)
 		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// FailureScanLimit bounds how many recent failures the reason lists group,
+// so a burst of failures can't slow the page down.
+const FailureScanLimit = 5000
+
+// DeliveryFailureGroup is one reason a notification or mailable failed,
+// with its latest failure.
+type DeliveryFailureGroup struct {
+	DeliveryFailure
+	Count int64
+}
+
+// DeliveryFailureGroups groups the last `days` days of failures, up to the
+// latest FailureScanLimit, by name, channel and error: most frequent first.
+func (s *Store) DeliveryFailureGroups(ctx context.Context, k DeliveryKind, sc TelemetryScope, days, limit int) ([]DeliveryFailureGroup, error) {
+	where, args := sc.where("occurred_at", s.firstDay(days)*dayMs)
+	args = append(args, FailureScanLimit, limit)
+	issueID, issue, join := `0 AS issue_id`, `0, ''`, ``
+	if k.issues {
+		issueID, issue, join = `issue_id`, `COALESCE(g.issue_id, 0), COALESCE(i.status, '')`, ` LEFT JOIN issues i ON i.id = g.issue_id`
+	}
+	// With a single MAX, SQLite takes the other columns from the row holding
+	// the maximum: the group's latest failure.
+	query := `SELECT g.uuid, g.project_id, g.environment, COALESCE(g.release, ''), g.name, g.channel, CAST(g.extra AS TEXT), ` + //nolint:gosec // G202: constant identifiers
+		`g.error_type, g.error_message, COALESCE(g.correlation_id, ''), g.latest, g.failures, ` + issue + ` FROM (
+		  SELECT uuid, project_id, environment, release, name, channel, extra, error_type, error_message, correlation_id, issue_id,
+		         MAX(occurred_at) AS latest, COUNT(*) AS failures
+		    FROM (SELECT uuid, project_id, environment, release, ` + k.name + ` AS name, ` + k.channel + ` AS channel, ` + k.extra + ` AS extra,
+		                 error_type, error_message, correlation_id, occurred_at, ` + issueID + `
+		            FROM ` + k.failures + where + ` ORDER BY occurred_at DESC LIMIT ?)
+		   GROUP BY name, channel, error_type, error_message
+		   ORDER BY failures DESC, latest DESC LIMIT ?) g` + join + ` ORDER BY g.failures DESC, g.latest DESC`
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []DeliveryFailureGroup
+	for rows.Next() {
+		var (
+			g  DeliveryFailureGroup
+			at int64
+		)
+		if err := rows.Scan(&g.UUID, &g.ProjectID, &g.Environment, &g.Release, &g.Name, &g.Channel, &g.Extra,
+			&g.ErrorType, &g.ErrorMessage, &g.CorrelationID, &at, &g.Count, &g.IssueID, &g.IssueStatus); err != nil {
+			return nil, err
+		}
+		g.OccurredAt = fromMs(at)
+		out = append(out, g)
 	}
 	return out, rows.Err()
 }
@@ -596,17 +690,25 @@ func (c CommandStat) AvgMs() int64 {
 // FailurePercent is Failed as a percentage of Runs, to one decimal.
 func (c CommandStat) FailurePercent() float64 { return percent1(c.Failed, c.Runs) }
 
-// CommandStats lists commands over the last `days` days: failing first,
-// then the most run.
-func (s *Store) CommandStats(ctx context.Context, sc TelemetryScope, days, limit int) ([]CommandStat, error) {
+// CommandStats lists commands over the last `days` days, by default the
+// ones failing most first.
+func (s *Store) CommandStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]CommandStat, error) {
 	where, args := sc.where("day", s.firstDay(days))
-	args = append(args, limit)
+	match, args := q.search(args, "command")
+	args = append(args, q.Limit)
+	order := `SUM(failed) DESC, SUM(runs) DESC`
+	switch q.Sort {
+	case SortBusiest:
+		order = `SUM(runs) DESC`
+	case SortSlowest:
+		order = `SUM(total_ms) / MAX(SUM(runs), 1) DESC`
+	}
 	// The last exit code is the one from the latest day with runs.
 	const statsSelect = `SELECT command, SUM(runs), SUM(failed), SUM(total_ms), MAX(max_ms), MAX(last_at),
 	       (SELECT d2.last_exit FROM app_command_daily_counts d2 WHERE d2.command = d.command AND d2.project_id = d.project_id
 	         ORDER BY d2.last_at DESC LIMIT 1)
 	  FROM app_command_daily_counts d`
-	query := statsSelect + where + ` GROUP BY command ORDER BY SUM(failed) DESC, SUM(runs) DESC, command LIMIT ?` //nolint:gosec // G202: where is built from constants
+	query := statsSelect + where + match + ` GROUP BY command ORDER BY ` + order + `, command LIMIT ?` //nolint:gosec // G202: where is built from constants
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -669,6 +771,43 @@ func (s *Store) RecentCommandRuns(ctx context.Context, sc TelemetryScope, failed
 		}
 		c.StartedAt = fromMs(at)
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// CommandFailureGroup is one reason a command failed, with its latest run.
+type CommandFailureGroup struct {
+	CommandRun
+	Count int64
+}
+
+// CommandFailureGroups groups the last `days` days of failed runs, up to the
+// latest FailureScanLimit, by command, exit code and error: most frequent
+// first.
+func (s *Store) CommandFailureGroups(ctx context.Context, sc TelemetryScope, days, limit int) ([]CommandFailureGroup, error) {
+	where, args := sc.where("started_at", s.firstDay(days)*dayMs)
+	args = append(args, FailureScanLimit, limit)
+	// With a single MAX, SQLite takes the other columns from the latest run.
+	query := `SELECT project_id, environment, COALESCE(release, ''), command, exit_code, duration_ms, ` + //nolint:gosec // G202: where is built from constants
+		`COALESCE(error_type, ''), COALESCE(error_message, ''), MAX(started_at) AS latest, COUNT(*) AS failures
+	            FROM (SELECT * FROM app_command_runs` + where + ` AND failed = 1 ORDER BY started_at DESC LIMIT ?)
+	           GROUP BY command, exit_code, error_type, error_message
+	           ORDER BY failures DESC, latest DESC LIMIT ?`
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []CommandFailureGroup
+	for rows.Next() {
+		g := CommandFailureGroup{CommandRun: CommandRun{Failed: true}}
+		var at int64
+		if err := rows.Scan(&g.ProjectID, &g.Environment, &g.Release, &g.Command, &g.ExitCode, &g.DurationMs,
+			&g.ErrorType, &g.ErrorMessage, &at, &g.Count); err != nil {
+			return nil, err
+		}
+		g.StartedAt = fromMs(at)
+		out = append(out, g)
 	}
 	return out, rows.Err()
 }

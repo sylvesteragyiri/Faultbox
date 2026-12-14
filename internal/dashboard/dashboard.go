@@ -217,7 +217,7 @@ func (h *Handler) parseTemplates() error {
 		"isoTime": func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"join":    strings.Join,
 		"bytes":   humanBytes,
-		"uptime":  func(seconds int64) string { return durationText(seconds * 1000) },
+		"uptime":  uptimeText,
 		"compact": compact,
 		"add":     func(a, b int) int { return a + b },
 		"sub":     func(a, b int) int { return a - b },
@@ -460,7 +460,8 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
-// durationText formats milliseconds for people: 340 ms, 1.2 s, 2 min 5 s, 1 h 3 min.
+// durationText formats milliseconds for people: 340 ms, 1.2 s, 2 min 5 s,
+// 3 min, 1 h 3 min.
 func durationText(ms int64) string {
 	switch {
 	case ms < 1000:
@@ -468,9 +469,17 @@ func durationText(ms int64) string {
 	case ms < 60_000:
 		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(ms)/1000), ".0") + " s"
 	case ms < 3_600_000:
-		return fmt.Sprintf("%d min %d s", ms/60_000, ms%60_000/1000)
+		return strings.TrimSuffix(fmt.Sprintf("%d min %d s", ms/60_000, ms%60_000/1000), " 0 s")
 	}
-	return fmt.Sprintf("%d h %d min", ms/3_600_000, ms%3_600_000/60_000)
+	return strings.TrimSuffix(fmt.Sprintf("%d h %d min", ms/3_600_000, ms%3_600_000/60_000), " 0 min")
+}
+
+// uptimeText shows whole days once a server has been up for two of them.
+func uptimeText(seconds int64) string {
+	if days := seconds / 86_400; days >= 2 {
+		return fmt.Sprintf("%d days", days)
+	}
+	return durationText(seconds * 1000)
 }
 
 // heatmapWeeks is how many weeks the overview's activity heatmap shows.

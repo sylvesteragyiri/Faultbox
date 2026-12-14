@@ -1118,13 +1118,13 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .main { width: 100%; max-width: 1680px; margin-inline: auto; padding-top: 1.6rem; }
 .page-head { align-items: center; margin-bottom: .9rem; }
 .page-head h1 { font-size: 1.35rem; }
+.page-head > div:first-child { flex: 1 1 320px; min-width: 0; } /* long subtitles wrap beside the buttons, not above them */
 .app-footer { display: flex; align-items: center; gap: .4rem; }
 .app-footer img { opacity: .72; }
 .issue-tabs { display: flex; align-items: center; gap: .15rem; overflow-x: auto; scrollbar-width: thin; }
 .issue-tabs { width: fit-content; max-width: 100%; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .issue-tabs a { flex: none; padding: .36rem .65rem; border-radius: 6px; color: var(--text-2); font-size: .78rem; }
 .issue-tabs a[aria-current="page"] { background: var(--surface-3); color: var(--text); font-weight: 600; }
-.job-tabs { margin: 0 0 .75rem; }
 
 /* ---- issue page: summary strip, event beside trend and breakdowns ---- */
 .page-head.issue-head { align-items: flex-start; margin-bottom: 0; }
@@ -1167,6 +1167,26 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .issue-events { container-type: inline-size; }
 @container (max-width: 690px) { .issue-events .extra-col { display: none; } }
 @container (max-width: 400px) { .issue-events > table:not(.kv) :is(th, td):not(:first-child) { padding-inline: .45rem; } }
+
+/* ---- telemetry pages: Jobs, Commands, Notifications, Mail, Cache ---- */
+.telemetry-top { display: grid; gap: .85rem; }
+.chart-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.chart-pair:has(details[open]) { align-items: start; } /* an open table must not stretch the other card */
+.table-title .table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; flex: 1 1 320px; }
+.table-tools .search-field { flex: 0 1 250px; min-width: 0; }
+.table-tools .search-field input { height: 30px; padding-right: 2.2rem; border-radius: 8px; font-size: .8rem; text-overflow: ellipsis; }
+.reason-cell { width: 100%; overflow-wrap: anywhere; }
+.reason-cell p { margin: .15rem 0 0; }
+.reason-cell .reason { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-2); font-size: .82rem; overflow-wrap: anywhere; }
+tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: var(--surface-2); }
+.redis-table .spark { width: 110px; height: 26px; }
+.redis-name { width: 34%; }
+/* Charts scale with their width. On wide screens the figures move beside
+   them, so they stay the size they were drawn for. */
+@media (min-width: 1500px) {
+  .telemetry-top { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .telemetry-top .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* ---- issue toolbar: search, status and filter menus, sort ---- */
 .issue-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
@@ -1342,6 +1362,38 @@ details[open] > summary .chevron { transform: rotate(180deg); }
   .issue-layout { grid-template: "event" auto "side" auto "events" auto / minmax(0, 1fr); }
   .issue-side { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); align-items: start; }
 }
+/* On the Jobs tables the name gives way first, then the least useful columns. */
+#run-results .issue-cell { width: 45%; max-width: 0; overflow-wrap: anywhere; }
+#run-results .issue-cell .truncate { white-space: normal; } /* it names the project and environment */
+@media (max-width: 1270px) {
+  #stats-rows .extra-col { display: none; }
+  .jobs-table .issue-cell, #run-results .issue-cell { width: 100%; max-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-width: 1080px) {
+  .jobs-table .more-col, .redis-table .extra-col { display: none; }
+  #stats-rows .issue-cell { width: 100%; max-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-width: 940px) { .narrow-col { display: none; } }
+@media (min-width: 761px) and (max-width: 1080px) {
+  /* Four figures stay on one line instead of leaving the last on its own. */
+  .stats-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stats-four .stat-icon { display: none; }
+  .stats-four .stat-label { padding-right: 0; }
+}
+@media (max-width: 760px) {
+  .chart-pair { grid-template-columns: minmax(0, 1fr); }
+  .table-tools .search-field { flex: 1 1 100%; }
+  .table-title .table-tools { justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  .table-wrap .wide-col { display: none; }
+  /* The name takes what the figures leave, so no figure is pushed out of view. */
+  .redis-table .redis-name { width: 100%; max-width: 0; }
+  .redis-table .redis-name { overflow-wrap: anywhere; }
+  .reason-cell ~ .nowrap { white-space: normal; }
+  .reason-cell .reason { -webkit-line-clamp: 4; }
+}
+@media (min-width: 641px) { .only-sm { display: none; } }
 @media (max-width: 640px) { .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1rem; } }
 @media (max-width: 1400px) { .issue-table .open-col { display: none; } }
 @media (max-width: 1160px) { .issue-table .first-col { display: none; } }

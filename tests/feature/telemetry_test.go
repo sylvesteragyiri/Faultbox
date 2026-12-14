@@ -96,7 +96,7 @@ func TestTelemetryMailAndCommands(t *testing.T) {
 	cmds := a.Get("/commands").Body
 	for _, want := range []string{
 		"<h1>Commands</h1>", "app:sync-orders", "migrate", "exit 1", "exit 0",
-		"Base table or view already exists", "Recent failed runs",
+		"Base table or view already exists", "Why commands failed",
 		"1 s", "340 ms", // average 1,000 ms for sync-orders; migrate took 340 ms
 		`href="/commands" aria-current="page"`,
 	} {
@@ -106,6 +106,10 @@ func TestTelemetryMailAndCommands(t *testing.T) {
 	}
 	if strings.Index(cmds, "migrate") > strings.Index(cmds, "app:sync-orders") {
 		t.Error("the failing command should come first")
+	}
+	failed := a.Get("/commands?runs=failed").Body
+	if !contains(failed, "Recent failed runs") || contains(failed, `<span class="mono">app:sync-orders</span>`) || !contains(failed, `<span class="mono">migrate</span>`) {
+		t.Error("the failed-runs list should show migrate only")
 	}
 	all := a.Get("/commands?runs=all").Body
 	if strings.Count(all, `<span class="mono">app:sync-orders</span>`) != 2 {

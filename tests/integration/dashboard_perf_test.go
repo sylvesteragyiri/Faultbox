@@ -82,6 +82,7 @@ func TestDashboardPerformance(t *testing.T) {
 		}
 	}
 	seeded := time.Since(start)
+	seedTelemetry(t, st, projectIDs, now, events/10)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +120,16 @@ func TestDashboardPerformance(t *testing.T) {
 		"/queue-failures/jobs?kind=all&page=40",
 		"/queue-failures/jobs?queue=default",
 		"/queue-failures/jobs?job=" + url.QueryEscape(`App\Jobs\Job7`),
+		"/jobs",
+		"/jobs?sort=slowest&q=job1",
+		"/jobs?view=runs",
+		"/commands",
+		"/commands?runs=failed",
+		"/app-notifications",
+		"/app-notifications?project=" + strconv.FormatInt(projectIDs[0], 10),
+		"/mail",
+		"/mail?runs=failed&sort=rate&q=mail1",
+		"/redis",
 	}
 	var failed []string
 	for _, path := range pages {
@@ -145,3 +156,45 @@ func TestDashboardPerformance(t *testing.T) {
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+
+// seedTelemetry stores n each of job runs, commands, notifications and mail
+// over 30 days, a quarter of them failed, and a day of checks for 10 Redis
+// servers.
+func seedTelemetry(t *testing.T, st *store.Store, projectIDs []int64, now time.Time, n int) {
+	t.Helper()
+	ctx := context.Background()
+	const size = 500
+	for from := 0; from < n; from += size {
+		b := store.TelemetryBatch{BatchID: testutil.NewEventID()}
+		for i := from; i < min(from+size, n); i++ {
+			at := now.Add(-time.Duration(i) * 29 * 24 * time.Hour / time.Duration(n))
+			failed, message := i%4 == 0, fmt.Sprintf("Connection %d refused", i%97)
+			job := jobRun(fmt.Sprintf(`App\Jobs\Job%d`, i%200), store.JobSucceeded, int64(i%5000), at)
+			cmd := store.NewCommandRun{UUID: testutil.NewEventID(), Environment: "production", Command: fmt.Sprintf("app:task-%d", i%80), DurationMs: int64(i % 9000), StartedAt: at}
+			note := store.NewAppNotification{UUID: testutil.NewEventID(), Environment: "production", Notification: fmt.Sprintf(`App\Notifications\Note%d`, i%60), Channel: "slack", Notifiable: "User", OccurredAt: at}
+			mail := store.NewAppMail{UUID: testutil.NewEventID(), Environment: "production", Mailable: fmt.Sprintf(`App\Mail\Mail%d`, i%60), Mailer: "smtp", Recipients: 1, OccurredAt: at}
+			if failed {
+				job.Outcome = store.JobFailed
+				cmd.ExitCode, cmd.ErrorType, cmd.ErrorMessage = 1, "Exception", message
+				note.Failed, note.ErrorType, note.ErrorMessage = true, "Exception", message
+				mail.Failed, mail.ErrorType, mail.ErrorMessage = true, "Exception", message
+			}
+			b.Jobs, b.Commands = append(b.Jobs, job), append(b.Commands, cmd)
+			b.Notifications, b.Mails = append(b.Notifications, note), append(b.Mails, mail)
+		}
+		if _, _, err := st.IngestTelemetry(ctx, projectIDs[from/size%len(projectIDs)], b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 10 {
+		id, err := st.SaveRedisTarget(ctx, store.RedisTarget{Name: fmt.Sprintf("redis-%d", i), Endpoint: []byte("sealed"), Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for m := 24 * 60; m >= 0; m -= 5 {
+			if err := st.RecordRedisCheck(ctx, store.RedisSample{TargetID: id, SampledAt: now.Add(-time.Duration(m) * time.Minute), UsedMemory: int64(m), MaxMemory: 2000}, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
