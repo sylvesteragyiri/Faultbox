@@ -73,6 +73,8 @@ type TableRow struct {
 const (
 	chartW      = 720.0
 	chartH      = 200.0
+	sideChartW  = 270.0
+	sideChartH  = 140.0
 	padLeft     = 40.0
 	padRight    = 8.0
 	padTop      = 10.0
@@ -85,9 +87,19 @@ const (
 // newBarChart builds a chart from daily counts. With names of length 2 the
 // columns stack Errors (bottom) and QueueFailures (top).
 func newBarChart(label string, days []store.DayCount, names []string) BarChart {
+	return newSizedBarChart(label, days, names, chartW, chartH)
+}
+
+// newSideChart is a bar chart for a narrow column. The text scales with the
+// drawing, so a wide chart squeezed into a small space would be unreadable.
+func newSideChart(label string, days []store.DayCount, names []string) BarChart {
+	return newSizedBarChart(label, days, names, sideChartW, sideChartH)
+}
+
+func newSizedBarChart(label string, days []store.DayCount, names []string, width, height float64) BarChart {
 	c := BarChart{
-		Label: label, Width: chartW, Height: chartH,
-		PlotLeft: padLeft, PlotTop: padTop, PlotBottom: chartH - padBottom, PlotRight: chartW - padRight,
+		Label: label, Width: width, Height: height,
+		PlotLeft: padLeft, PlotTop: padTop, PlotBottom: height - padBottom, PlotRight: width - padRight,
 	}
 	classes := []string{"series-1", "series-2"}
 	for i, n := range names {

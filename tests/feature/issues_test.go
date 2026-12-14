@@ -184,13 +184,69 @@ func TestEventSelection(t *testing.T) {
 	id := issueIDFor(t, a, "ModelNotFoundException")
 
 	body := a.Get("/issues/" + id).Body
-	m := regexp.MustCompile(`\?event=([0-9a-f-]{36})#event`).FindAllStringSubmatch(body, -1)
+	m := regexp.MustCompile(`<td class="nowrap"><a href="[^"]*\?event=([0-9a-f-]{36})#event"`).FindAllStringSubmatch(body, -1)
 	if len(m) != 2 {
 		t.Fatalf("%d event links, want 2", len(m))
 	}
-	older := a.Get("/issues/" + id + "?event=" + m[1][1])
+	latest, oldest := m[0][1], m[1][1]
+	older := a.Get("/issues/" + id + "?event=" + oldest)
 	if older.StatusCode != http.StatusOK || !contains(older.Body, `class="selected"`) {
 		t.Fatalf("selecting an event: status %d", older.StatusCode)
+	}
+
+	// Newer and Older step through the events and stop at either end.
+	link := func(rel, uuid string) string {
+		return `rel="` + rel + `" href="/issues/` + id + `?event=` + uuid + `#event"`
+	}
+	if !contains(body, "Latest event") || !contains(body, link("next", oldest)) || contains(body, `rel="prev"`) {
+		t.Error("the latest event should link only to the older one")
+	}
+	if contains(older.Body, "Latest event") || !contains(older.Body, link("prev", latest)) || contains(older.Body, `rel="next"`) {
+		t.Error("the oldest event should link only to the newer one")
+	}
+}
+
+// Each event shows the job it came from, not the issue's first one.
+func TestQueueIssueShowsTheSelectedEventsJob(t *testing.T) {
+	t.Parallel()
+	a := appWithIssues(t)
+	id := issueIDFor(t, a, "SyncInvoiceToXero")
+	body := a.Get("/issues/" + id).Body
+	uuid := regexp.MustCompile(`class="selected">\s*<td class="nowrap"><a href="[^"]*\?event=([0-9a-f-]{36})`).FindStringSubmatch(body)
+	job := regexp.MustCompile(`href="(/queue-failures/\d+)">Open failed job`).FindStringSubmatch(body)
+	if uuid == nil || job == nil {
+		t.Fatalf("the selected event and its job should be linked: %v, %v", uuid, job)
+	}
+	if !contains(a.Get(job[1]).Body, uuid[1]) {
+		t.Error("the job link opens a different event's job")
+	}
+	if strings.Count(body, "<table") != 3 { // job fields, failed jobs, chart data
+		t.Errorf("%d tables; failed jobs and events should share one", strings.Count(body, "<table"))
+	}
+}
+
+func TestAssignFromIssuePage(t *testing.T) {
+	t.Parallel()
+	a := appWithIssues(t)
+	path := "/issues/" + issueIDFor(t, a, "ModelNotFoundException")
+	for _, step := range []struct{ assigned, want, button string }{
+		{"me", "You", "Unassign"},
+		{"none", "Nobody", "Assign to me"},
+	} {
+		resp := a.PostForm(path+"/assign", url.Values{"assigned": {step.assigned}, "next": {path}}, a.CSRF(path))
+		if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != path {
+			t.Fatalf("assign %s: %d at %s", step.assigned, resp.StatusCode, resp.Request.URL)
+		}
+		if !contains(resp.Body, step.want) || !contains(resp.Body, ">"+step.button+"</button>") {
+			t.Errorf("after assigning %s the page should say %q and offer %q", step.assigned, step.want, step.button)
+		}
+	}
+	// Anything but this issue or the list falls back to the list.
+	for _, next := range []string{"https://evil.example/issues", "//evil.example", "/settings", path + "/../../settings"} {
+		resp := a.PostForm(path+"/assign", url.Values{"assigned": {"me"}, "next": {next}}, a.CSRF(path))
+		if resp.Request.URL.Path != "/issues" || resp.Request.URL.Host != strings.TrimPrefix(a.Server.URL, "http://") {
+			t.Errorf("next=%q went to %s", next, resp.Request.URL)
+		}
 	}
 }
 

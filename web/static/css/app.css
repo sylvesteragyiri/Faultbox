@@ -652,19 +652,15 @@ fieldset > legend { font-weight: 500; font-size: .84rem; padding: 0 .35rem; }
 .list .muted.small { margin-top: .1rem; }
 
 /* ---- issue detail ---- */
-.issue-head { align-items: flex-start; }
-.issue-head-main { min-width: 0; flex: 1; }
+.issue-head-main { min-width: 0; flex: 1 1 420px; }
 .issue-heading { overflow-wrap: anywhere; margin-bottom: .4rem; }
 .issue-heading .badge { font-size: .72rem; vertical-align: .3em; letter-spacing: 0; }
 .issue-lead { font-size: 1rem; color: var(--text-2); overflow-wrap: anywhere; margin-bottom: .4rem; }
-.issue-status {
-  display: grid; gap: .6rem; justify-items: end;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: .85rem 1rem; box-shadow: var(--shadow-sm);
-}
+.issue-status { display: grid; gap: .35rem; justify-items: end; }
 .issue-status p { margin: 0; }
+.issue-status .badge { margin-right: .25rem; }
 .exception-line { margin-bottom: .4rem; overflow-wrap: anywhere; color: var(--danger); }
-.exception-message { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--danger); }
+.exception-message { max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--danger); }
 .request-line { overflow-wrap: anywhere; }
 .trace { list-style: none; margin: 0 0 .75rem; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .trace ol { list-style: none; margin: 0; padding: 0; }
@@ -853,24 +849,7 @@ fieldset .check input { flex: none; margin-top: .12rem; }
 .link-button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .link-button.issue-title { color: var(--text); }
 .link-button.issue-title:hover { color: var(--accent); }
-.link-button.insight { padding: .4rem .75rem .4rem .45rem; border: 1px solid var(--border); background: var(--surface); }
-.link-button.insight:hover { border-color: var(--accent-2); }
 .push-right { margin-left: auto; }
-
-/* ---- insight chips ---- */
-.insights { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.insights-label { font-size: .8rem; font-weight: 500; color: var(--muted); margin-right: .25rem; }
-.insight {
-  display: inline-flex; align-items: center; gap: .65rem;
-  padding: .55rem .9rem .55rem .6rem; border-radius: 12px;
-  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--text);
-}
-a.insight:hover { border-color: var(--accent-2); color: var(--text); }
-.insight > span:last-child { display: grid; line-height: 1.3; }
-.insight strong { font-size: .84rem; }
-.insight small { font-size: .74rem; color: var(--muted); }
-.insight-icon { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
-.insight-icon .icon { width: 16px; height: 16px; }
 
 /* ---- heatmap ---- */
 .heat-svg { width: 100%; max-width: 440px; margin: 0 auto; }
@@ -958,6 +937,9 @@ h3 { margin: 1.1rem 0 .5rem; }
 .card > .section-head:first-child { margin: -1rem -1.1rem .85rem; padding: .5rem 1.1rem; min-height: 42px; }
 .table-title, .table-wrap > .section-head.table-title { padding: .55rem 1.1rem; min-height: 42px; }
 .table-empty { padding: 1rem 1.1rem; }
+/* Tables run edge to edge; their cells and title bring the padding. */
+.card.table-wrap { padding: 0; }
+.card.table-wrap > .section-head.table-title { margin: 0; }
 .section-head { margin-bottom: .75rem; }
 .stats, .grid-2, .grid-3 { gap: .85rem; }
 .stat { padding: .8rem 1rem .85rem; }
@@ -994,10 +976,6 @@ label { font-size: .82rem; gap: .3rem; }
 .project-spark { padding: 0 1rem .5rem; }
 .spark-line { height: 34px; }
 .project-card-foot { padding: .45rem 1rem; }
-.insights { gap: .5rem; }
-.insight { padding: .4rem .75rem .4rem .45rem; border-radius: 10px; gap: .55rem; }
-.insight-icon { width: 26px; height: 26px; border-radius: 7px; }
-.issue-status { padding: .7rem .85rem; }
 .frame { padding: .4rem .8rem; }
 .login { padding: 1.9rem 1.75rem; }
 
@@ -1148,6 +1126,48 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .issue-tabs a[aria-current="page"] { background: var(--surface-3); color: var(--text); font-weight: 600; }
 .job-tabs { margin: 0 0 .75rem; }
 
+/* ---- issue page: summary strip, event beside trend and breakdowns ---- */
+.page-head.issue-head { align-items: flex-start; margin-bottom: 0; }
+.issue-head h1.issue-heading { margin: 0 0 .5rem; line-height: 1.35; }
+.issue-head h1.issue-heading .badge { margin-left: 0; }
+.issue-head .exception-message { margin: 0; }
+.issue-where { margin: .5rem 0 0; overflow-wrap: anywhere; }
+.crumb-link { color: var(--muted); }
+.crumb-link:hover { color: var(--text); }
+
+.facts { display: flex; flex-wrap: wrap; gap: .85rem 2.5rem; margin: 0; padding: .8rem 1.1rem; }
+.facts > div { min-width: 0; }
+.facts dt { color: var(--muted); font-size: .74rem; }
+.facts dd { margin: .1rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.facts small { display: block; color: var(--muted); font-size: .72rem; font-weight: 400; }
+.facts form { font-size: .72rem; font-weight: 400; }
+
+/* The event comes first on every screen; its list goes last on small ones. */
+.issue-layout {
+  display: grid; gap: 1rem; align-items: start;
+  grid-template: "event side" auto "events side" 1fr / minmax(0, 1fr) clamp(280px, 27%, 380px);
+}
+.issue-event { grid-area: event; min-width: 0; scroll-margin-top: 4.5rem; }
+.issue-events { grid-area: events; min-width: 0; scroll-margin-top: 4.5rem; }
+.issue-side { grid-area: side; min-width: 0; display: grid; gap: 1rem; }
+.issue-side .breakdown li { grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .75rem; }
+.issue-side .breakdown-bar { display: block; order: 3; grid-column: 1 / -1; height: 5px; }
+
+.event-meta { display: flex; flex-wrap: wrap; gap: .6rem 1.75rem; margin: 0; font-size: .8rem; }
+.event-meta dt { color: var(--muted); font-size: .72rem; }
+.event-meta dd { margin: 0; overflow-wrap: anywhere; }
+.select-all { -webkit-user-select: all; user-select: all; }
+.issue-event .card-part { margin-top: 1rem; padding-top: 1rem; }
+.issue-event .card-part > :last-child { margin-bottom: 0; }
+.part-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .5rem; }
+.card-part .part-head h3 { margin: 0; }
+.kv td > pre { margin: 0; padding: 0; border: 0; background: none; font-size: inherit; white-space: pre-wrap; }
+.event-request { overflow-wrap: anywhere; }
+/* The list's room depends on the column it is in, not only on the window. */
+.issue-events { container-type: inline-size; }
+@container (max-width: 690px) { .issue-events .extra-col { display: none; } }
+@container (max-width: 400px) { .issue-events > table:not(.kv) :is(th, td):not(:first-child) { padding-inline: .45rem; } }
+
 /* ---- issue toolbar: search, status and filter menus, sort ---- */
 .issue-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .issue-toolbar .search-field { flex: 1 1 260px; min-width: 0; }
@@ -1232,6 +1252,8 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .data-table tbody tr:last-child td { border-bottom: 0; }
 .data-table tbody tr:hover { background: var(--surface-2); }
 .table-wrap > table:not(.kv) th, .table-wrap > table:not(.kv) td { padding: .5rem .7rem; vertical-align: middle; }
+.table-wrap > table:not(.kv) :is(th, td):first-child { padding-left: 1.1rem; }
+.table-wrap > table:not(.kv) :is(th, td):last-child { padding-right: 1.1rem; }
 .table-wrap > table:not(.kv) thead th { background: var(--surface-2); font-size: .65rem; font-weight: 550; text-transform: uppercase; letter-spacing: .055em; }
 .table-wrap > table:not(.kv) tbody tr:hover { background: var(--surface-2); }
 .table-wrap > table:not(.kv) tbody tr:last-child td { border-bottom: 0; }
@@ -1316,6 +1338,11 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .legend .swatch.failure { background: var(--status-failure); }
 
 /* The issue table drops its least useful columns first. */
+@media (max-width: 1120px) {
+  .issue-layout { grid-template: "event" auto "side" auto "events" auto / minmax(0, 1fr); }
+  .issue-side { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); align-items: start; }
+}
+@media (max-width: 640px) { .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1rem; } }
 @media (max-width: 1400px) { .issue-table .open-col { display: none; } }
 @media (max-width: 1160px) { .issue-table .first-col { display: none; } }
 @media (max-width: 1020px) { .issue-table .trend-col { display: none; } }

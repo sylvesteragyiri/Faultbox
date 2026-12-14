@@ -620,21 +620,40 @@ func (s *Store) IssueEventDetail(ctx context.Context, issueID int64, uuid string
 		`SELECT `+eventDetailColumns+` FROM events WHERE issue_id = ? AND event_uuid = ?`, issueID, uuid))
 }
 
-// EventListItem is a row in an issue's event list.
+// IssueEventNeighbors returns the UUIDs of the events just after and just
+// before e in its issue, or "" at either end. The order matches
+// IssueEventList.
+func (s *Store) IssueEventNeighbors(ctx context.Context, issueID int64, e EventDetail) (newer, older string, err error) {
+	at := e.OccurredAt.UnixMilli()
+	err = s.reader.QueryRowContext(ctx, `SELECT
+		COALESCE((SELECT event_uuid FROM events WHERE issue_id = ? AND (occurred_at, id) > (?, ?) ORDER BY occurred_at, id LIMIT 1), ''),
+		COALESCE((SELECT event_uuid FROM events WHERE issue_id = ? AND (occurred_at, id) < (?, ?) ORDER BY occurred_at DESC, id DESC LIMIT 1), '')`,
+		issueID, at, e.ID, issueID, at, e.ID).Scan(&newer, &older)
+	return newer, older, err
+}
+
+// EventListItem is a row in an issue's event list. The job fields are set
+// only for failed-job events.
 type EventListItem struct {
+	ID          int64
 	UUID        string
 	Environment string
 	Release     string
 	RequestURL  string
 	HTTPStatus  int
 	OccurredAt  time.Time
+	JobKind     string
+	JobAttempts int
+	JobQueue    string
 }
 
 // IssueEventList returns an issue's events, newest first, one page at a time.
 func (s *Store) IssueEventList(ctx context.Context, issueID int64, limit, offset int) ([]EventListItem, bool, error) {
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT event_uuid, environment, COALESCE(release, ''), COALESCE(request_url, ''), COALESCE(http_status, 0), occurred_at
-		   FROM events WHERE issue_id = ? ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?`, issueID, limit+1, offset)
+		`SELECT e.id, e.event_uuid, e.environment, COALESCE(e.release, ''), COALESCE(e.request_url, ''), COALESCE(e.http_status, 0), e.occurred_at,
+		        COALESCE(q.kind, ''), COALESCE(q.attempts, 0), COALESCE(q.queue_name, '')
+		   FROM events e LEFT JOIN queue_failures q ON q.event_id = e.id
+		  WHERE e.issue_id = ? ORDER BY e.occurred_at DESC, e.id DESC LIMIT ? OFFSET ?`, issueID, limit+1, offset)
 	if err != nil {
 		return nil, false, err
 	}
@@ -645,7 +664,8 @@ func (s *Store) IssueEventList(ctx context.Context, issueID int64, limit, offset
 			e  EventListItem
 			at int64
 		)
-		if err := rows.Scan(&e.UUID, &e.Environment, &e.Release, &e.RequestURL, &e.HTTPStatus, &at); err != nil {
+		if err := rows.Scan(&e.ID, &e.UUID, &e.Environment, &e.Release, &e.RequestURL, &e.HTTPStatus, &at,
+			&e.JobKind, &e.JobAttempts, &e.JobQueue); err != nil {
 			return nil, false, err
 		}
 		e.OccurredAt = fromMs(at)

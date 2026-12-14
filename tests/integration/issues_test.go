@@ -267,6 +267,23 @@ func TestOverviewAndDetailQueries(t *testing.T) {
 	if len(events) != 3 || !more {
 		t.Fatalf("event list: %d, more %v", len(events), more)
 	}
+	// Stepping through neighbours visits events in the list's order.
+	for i, e := range events {
+		detail, err := st.IssueEventDetail(ctx, ids["order"], e.UUID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newer, older, err := st.IssueEventNeighbors(ctx, ids["order"], detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 && newer != "" || i > 0 && newer != events[i-1].UUID || i < 2 && older != events[i+1].UUID {
+			t.Fatalf("neighbours of event %d = %q, %q", i, newer, older)
+		}
+	}
+	if events[0].JobKind != "" {
+		t.Fatalf("exception event has a job: %+v", events[0])
+	}
 	facets, _ := st.IssueFacets(ctx, 0)
 	if !slices.Contains(facets.Environments, "staging") || !slices.Contains(facets.Releases, "1.1-rc.2") ||
 		!slices.Contains(facets.ExceptionTypes, "TypeError") {

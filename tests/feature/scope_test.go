@@ -102,7 +102,7 @@ func TestOverviewProjectLinksSwitchTheScope(t *testing.T) {
 	if !contains(home, `<input type="hidden" name="project" value="`+adminID+`"><input type="hidden" name="env" value=""><input type="hidden" name="next" value="/issues">`) {
 		t.Fatal("the Admin card should switch the scope to Admin and open its issues")
 	}
-	// Following it scopes the issue list, and the issue page's Project insight does the same.
+	// Following it scopes the issue list, and the issue page's project link does the same.
 	resp := setScope(t, a, admin, "", "/issues")
 	if l := results(resp.Body); !contains(l, "ModelNotFoundException") || contains(l, "TypeError") {
 		t.Error("after choosing Admin, the issue list should show only Admin")

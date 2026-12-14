@@ -58,3 +58,15 @@ func TestBulkScriptReadsTheFormIDAttribute(t *testing.T) {
 		}
 	}
 }
+
+// Tables run to the edge of their card: the compact .card padding comes later
+// in the file and once put them back inside it.
+func TestTableCardsHaveNoPadding(t *testing.T) {
+	raw, err := web.FS.ReadFile("static/css/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "\n.card.table-wrap { padding: 0; }") {
+		t.Error("table cards need a rule that outranks .card's padding")
+	}
+}

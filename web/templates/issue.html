@@ -1,142 +1,158 @@
 {{define "content"}}
 {{$i := .Data.Issue}}
 {{$v := .Data.View}}
+{{$name := $i.ExceptionType}}{{if $i.JobName}}{{$name = $i.JobName}}{{end}}
 <header class="page-head issue-head">
   <div class="issue-head-main">
-    <p class="crumbs"><a href="/issues">Issues</a> / {{.Data.Project.Name}}</p>
-    <h1 class="issue-heading">{{if $i.JobName}}{{$i.JobName}}{{else}}{{$i.ExceptionType}}{{end}}</h1>
-    <p class="issue-lead">{{$i.Message}}</p>
-    <p class="muted small mono">{{if $i.JobName}}{{$i.ExceptionType}} · {{end}}{{$i.Culprit}}</p>
+    <div class="crumbs"><a href="/issues">Issues</a> / {{template "scope_link" (dict "CSRF" .CSRF "Project" .Data.Project.ID "Env" .Scope.Env "Next" "/issues?status=all" "Class" "crumb-link" "Icon" "" "Label" .Data.Project.Name)}}</div>
+    <h1 class="issue-heading">{{with classNamespace $name}}<span class="issue-ns">{{.}}\</span>{{end}}<span class="issue-class">{{classShort $name}}</span> <span class="badge">{{if eq $i.Category "queue_failure"}}Failed job{{else if eq $i.Category "notification"}}Failed notification{{else if eq $i.Category "message"}}Message{{else}}Exception{{end}}</span></h1>
+    {{if $i.JobName}}<p class="exception-line mono">{{$i.ExceptionType}}</p>{{end}}
+    <pre class="exception-message">{{$i.Message}}</pre>
+    {{with $i.Culprit}}<p class="issue-where muted small">{{if ne $i.Category "notification"}}in {{end}}<span class="mono">{{.}}</span></p>{{end}}
   </div>
   {{template "issue_status" .}}
 </header>
 
-<section class="insights" aria-label="Insights">
-  <span class="insights-label">Insights</span>
-  <a class="insight" href="#environments"><span class="insight-icon">{{template "icon" "layers"}}</span><span><strong>Environments</strong><small>{{len .Data.Envs}} affected{{if .Data.Envs}}: {{(index .Data.Envs 0).Name}}{{if gt (len .Data.Envs) 1}} and more{{end}}{{end}}</small></span></a>
-  <a class="insight" href="#releases"><span class="insight-icon">{{template "icon" "tag"}}</span><span><strong>Releases</strong><small>{{if .Data.Releases}}{{len .Data.Releases}} affected{{else}}none reported{{end}}</small></span></a>
-  <span class="insight"><span class="insight-icon">{{template "icon" "activity"}}</span><span><strong>Type</strong><small>{{if eq $i.Category "queue_failure"}}Failed job{{else if eq $i.Category "notification"}}Failed notification{{else if eq $i.Category "message"}}Message{{else}}Exception{{end}}</small></span></span>
-  <form class="scope-link-form" method="post" action="/scope">{{template "csrf" .CSRF}}<input type="hidden" name="project" value="{{.Data.Project.ID}}"><input type="hidden" name="env" value="{{.Scope.Env}}"><input type="hidden" name="next" value="/issues?status=all"><button type="submit" class="insight link-button" title="Show this project's issues"><span class="insight-icon">{{template "icon" "folder"}}</span><span><strong>Project</strong><small>{{.Data.Project.Name}}</small></span></button></form>
-</section>
-
-<section class="stats" aria-label="Issue summary">
-  <div class="stat card"><span class="stat-icon tone-info">{{template "icon" "activity"}}</span><span class="stat-label">Events</span><span class="stat-value">{{compact $i.OccurrenceCount}}</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "clock"}}</span><span class="stat-label">First seen</span><span class="stat-value stat-sm">{{timeago $i.FirstSeenAt}}</span><span class="stat-note">{{datetime $i.FirstSeenAt}}</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "clock"}}</span><span class="stat-label">Last seen</span><span class="stat-value stat-sm">{{timeago $i.LastSeenAt}}</span><span class="stat-note">{{datetime $i.LastSeenAt}}</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "tag"}}</span><span class="stat-label">Releases</span><span class="stat-value stat-sm mono">{{if $i.FirstRelease}}{{$i.FirstRelease}}{{else}}—{{end}}</span><span class="stat-note">{{if $i.LastRelease}}latest {{$i.LastRelease}}{{else}}no release reported{{end}}</span></div>
-</section>
-
-<section class="card">
-  <h2>Events per day</h2>
-  {{template "bar_chart" .Data.Chart}}
-</section>
-
-<div class="grid-2">
-  <section class="card" id="environments">
-    <h2>Environments</h2>
-    {{template "breakdown" (dict "Rows" .Data.Envs "Total" $i.OccurrenceCount "Empty" "No environment data.")}}
-  </section>
-  <section class="card" id="releases">
-    <h2>Releases</h2>
-    {{template "breakdown" (dict "Rows" .Data.Releases "Total" $i.OccurrenceCount "Empty" "Events didn't include a release. Set FAULTBOX_RELEASE in the app.")}}
-  </section>
-</div>
-
-<section class="card" id="event">
-  <div class="section-head">
-    <h2>{{if $v.IsSample}}Representative event{{else}}Event{{end}}</h2>
-    {{with $v.Event}}
-    <p class="muted small">
-      <span class="mono">{{truncate .UUID 13}}</span> ·
-      <time datetime="{{isoTime .OccurredAt}}" title="{{datetime .OccurredAt}}">{{timeago .OccurredAt}}</time> ·
-      {{.Environment}}{{if .Release}} · {{.Release}}{{end}}{{if .CorrelationID}} · <span class="mono" title="Correlation ID">{{.CorrelationID}}</span>{{end}}
-    </p>
-    {{end}}
+<dl class="facts card" aria-label="Issue summary">
+  <div><dt>Events</dt><dd>{{compact $i.OccurrenceCount}}</dd></div>
+  <div><dt>First seen</dt><dd>{{timeago $i.FirstSeenAt}} <small>{{datetime $i.FirstSeenAt}}</small></dd></div>
+  <div><dt>Last seen</dt><dd>{{timeago $i.LastSeenAt}} <small>{{datetime $i.LastSeenAt}}</small></dd></div>
+  <div><dt>Release</dt><dd>{{if $i.LastRelease}}<span class="mono">{{$i.LastRelease}}</span> <small>{{if eq $i.FirstRelease $i.LastRelease}}first seen in this release{{else if $i.FirstRelease}}first seen in {{$i.FirstRelease}}{{end}}</small>{{else}}— <small>not reported</small>{{end}}</dd></div>
+  <div>
+    <dt>Assigned to</dt>
+    <dd>
+      {{if eq $i.AssignedUserID 0}}Nobody{{else if eq $i.AssignedUserID .Data.CurrentUserID}}You{{else}}{{if $i.AssignedEmail}}{{$i.AssignedEmail}}{{else}}A removed user{{end}}{{end}}
+      <form method="post" action="/issues/{{$i.ID}}/assign">{{template "csrf" .CSRF}}<input type="hidden" name="next" value="/issues/{{$i.ID}}"><input type="hidden" name="assigned" value="{{if eq $i.AssignedUserID .Data.CurrentUserID}}none{{else}}me{{end}}"><button class="assign-btn" type="submit">{{if eq $i.AssignedUserID .Data.CurrentUserID}}Unassign{{else}}Assign to me{{end}}</button></form>
+    </dd>
   </div>
-  {{if $v.IsSample}}<p class="alert alert-warn">The individual events for this issue have passed the retention period. This is the stored representative trace.</p>{{end}}
+</dl>
 
-  <h3>{{if eq $i.Category "notification"}}Error{{else}}Exception{{end}}</h3>
-  <p class="exception-line"><strong class="mono">{{with $v.Event}}{{.ExceptionType}}{{else}}{{$i.ExceptionType}}{{end}}</strong></p>
-  <pre class="exception-message">{{with $v.Event}}{{.Message}}{{else}}{{$i.Message}}{{end}}</pre>
-
-  {{if eq $i.Category "notification"}}
-  <h3>Notification</h3>
-  {{with $v.Notification}}
-  <table class="kv">
-    <tbody>
-      <tr><th>Notification</th><td class="mono">{{.Notification}}</td></tr>
-      <tr><th>Channel</th><td class="mono">{{.Channel}}</td></tr>
-      <tr><th>Sent to</th><td class="mono">{{.Notifiable}}</td></tr>
-    </tbody>
-  </table>
-  {{else}}<p class="muted">No notification details were stored with this event.</p>{{end}}
-  <p class="muted small">The channel reported this failure. Notifications don't carry a stack trace; use the correlation ID to find the request or job that sent it.</p>
-  {{else}}
-  <h3>Stack trace</h3>
-  {{template "trace" $v.Trace}}
-  {{end}}
-
-  {{with $v.Request}}
-  <h3>Request</h3>
-  <p class="mono request-line"><strong>{{.Method}}</strong> {{.URL}}{{if .Status}} <span class="badge {{if ge .Status 500}}badge-off{{end}}">{{.Status}}</span>{{end}}</p>
-  {{if .Route}}<p class="muted small">Route <span class="mono">{{.Route}}</span></p>{{end}}
-  {{if .Headers}}
-  <table class="kv">
-    <tbody>{{range .Headers}}<tr><th class="mono">{{index . 0}}</th><td class="mono">{{index . 1}}</td></tr>{{end}}</tbody>
-  </table>
-  {{end}}
-  {{end}}
-
-  {{if $v.Job}}<h3>Job</h3><pre>{{$v.Job}}</pre>{{end}}
-  {{if $v.User}}<h3>User</h3><pre>{{$v.User}}</pre>{{end}}
-  {{if $v.Context}}<h3>Context</h3><pre>{{$v.Context}}</pre>{{end}}
-</section>
-
-{{if .Data.Failures}}
-<section class="card table-wrap">
-  <h2 class="table-title">Failed jobs</h2>
-  <table>
-    <thead><tr><th>Failed</th><th>Kind</th><th class="num">Attempts</th><th>Queue</th><th class="hide-sm">Connection</th><th class="hide-sm">Job ID</th></tr></thead>
-    <tbody>
-    {{range .Data.Failures}}
-      <tr>
-        <td class="nowrap"><a href="/queue-failures/{{.EventID}}"><time datetime="{{isoTime .FailedAt}}" title="{{datetime .FailedAt}}">{{timeago .FailedAt}}</time></a></td>
-        <td>{{template "job_kind" .Kind}}</td>
-        <td class="num">{{.Attempts}}</td>
-        <td class="mono">{{.Queue}}</td>
-        <td class="hide-sm mono">{{.Connection}}</td>
-        <td class="hide-sm mono small truncate">{{.JobID}}</td>
-      </tr>
+<div class="issue-layout">
+  <section class="card issue-event" id="event">
+    <div class="section-head">
+      <h2>{{if $v.IsSample}}Representative event{{else if $v.Newer}}Event{{else}}Latest event{{end}}</h2>
+      {{if or $v.Newer $v.Older}}
+      <nav class="row" aria-label="Events">
+        {{if $v.Newer}}<a class="btn btn-sm" rel="prev" href="/issues/{{$i.ID}}?event={{$v.Newer}}#event">Newer</a>{{end}}
+        {{if $v.Older}}<a class="btn btn-sm" rel="next" href="/issues/{{$i.ID}}?event={{$v.Older}}#event">Older</a>{{end}}
+      </nav>
+      {{end}}
+    </div>
+    {{if $v.IsSample}}<p class="alert alert-warn">The individual events for this issue have passed the retention period. This is the stored representative trace.</p>{{end}}
+    {{with $v.Event}}
+    <dl class="event-meta">
+      <div><dt>Time</dt><dd><time datetime="{{isoTime .OccurredAt}}">{{datetime .OccurredAt}}</time> <span class="muted">({{timeago .OccurredAt}})</span></dd></div>
+      <div><dt>Environment</dt><dd>{{.Environment}}</dd></div>
+      {{if .Release}}<div><dt>Release</dt><dd class="mono">{{.Release}}</dd></div>{{end}}
+      {{if .CorrelationID}}<div><dt>Correlation ID</dt><dd class="mono select-all">{{.CorrelationID}}</dd></div>{{end}}
+      <div><dt>Event ID</dt><dd class="mono select-all">{{.UUID}}</dd></div>
+    </dl>
+    {{if $v.Differs}}
+    <section class="card-part">
+      <h3>{{if eq $i.Category "notification"}}Error{{else}}Exception{{end}} in this event</h3>
+      <p class="exception-line mono">{{.ExceptionType}}</p>
+      <pre class="exception-message">{{.Message}}</pre>
+    </section>
     {{end}}
-    </tbody>
-  </table>
-</section>
-{{end}}
-
-{{if .Data.Events}}
-<section class="card table-wrap">
-  <h2 class="table-title">Events</h2>
-  <table>
-    <thead><tr><th>Occurred</th><th>Environment</th><th class="hide-sm">Release</th><th>Request</th></tr></thead>
-    <tbody>
-    {{$sel := ""}}{{with $v.Event}}{{$sel = .UUID}}{{end}}
-    {{range .Data.Events}}
-      <tr {{if eq .UUID $sel}}class="selected"{{end}}>
-        <td class="nowrap"><a href="/issues/{{$i.ID}}?event={{.UUID}}#event"><time datetime="{{isoTime .OccurredAt}}" title="{{datetime .OccurredAt}}">{{timeago .OccurredAt}}</time></a></td>
-        <td>{{.Environment}}</td>
-        <td class="hide-sm mono small">{{.Release}}</td>
-        <td class="mono small truncate">{{if .RequestURL}}{{pathOf .RequestURL}}{{if .HTTPStatus}} · {{.HTTPStatus}}{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
-      </tr>
     {{end}}
-    </tbody>
-  </table>
-  <nav class="pager" aria-label="Event pages">
-    <span class="muted small">Newest first</span>
-    <span class="row">
-      {{if gt .Data.EventsAt 0}}<a class="btn" href="/issues/{{$i.ID}}?events={{.Data.EventsPrev}}">Newer</a>{{end}}
-      {{if .Data.MoreEvents}}<a class="btn" href="/issues/{{$i.ID}}?events={{.Data.EventsNext}}">Older</a>{{end}}
-    </span>
-  </nav>
-</section>
-{{end}}
+
+    {{if eq $i.Category "notification"}}
+    <section class="card-part">
+      <h3>Notification</h3>
+      {{with $v.Notification}}
+      <table class="kv">
+        <tbody>
+          <tr><th scope="row">Notification</th><td class="mono">{{.Notification}}</td></tr>
+          <tr><th scope="row">Channel</th><td class="mono">{{.Channel}}</td></tr>
+          <tr><th scope="row">Sent to</th><td class="mono">{{.Notifiable}}</td></tr>
+        </tbody>
+      </table>
+      {{else}}<p class="muted">No notification details were stored with this event.</p>{{end}}
+      <p class="muted small">The channel reported this failure. Notifications don't carry a stack trace; use the correlation ID to find the request or job that sent it.</p>
+    </section>
+    {{else}}
+    <section class="card-part">
+      <div class="part-head">
+        <h3>Stack trace</h3>
+        {{if not $v.Trace.Empty}}<button class="btn btn-sm" type="button" data-copy="#event .trace" data-copy-lines=".frame" aria-label="Copy stack trace">Copy</button>{{end}}
+      </div>
+      {{template "trace" $v.Trace}}
+    </section>
+    {{end}}
+
+    {{with $v.Request}}
+    <section class="card-part">
+      <h3>Request</h3>
+      <p class="mono request-line"><strong>{{.Method}}</strong> {{.URL}}{{if .Status}} <span class="badge {{if ge .Status 500}}badge-off{{end}}">{{.Status}}</span>{{end}}</p>
+      {{if .Route}}<p class="muted small">Route <span class="mono">{{.Route}}</span></p>{{end}}
+      {{if .Headers}}
+      <table class="kv">
+        <tbody>{{range .Headers}}<tr><th scope="row" class="mono">{{index . 0}}</th><td class="mono">{{index . 1}}</td></tr>{{end}}</tbody>
+      </table>
+      {{end}}
+    </section>
+    {{end}}
+
+    {{if $v.Job}}
+    <section class="card-part">
+      <div class="part-head"><h3>Job</h3>{{with $v.JobURL}}<a class="small" href="{{.}}">Open failed job</a>{{end}}</div>
+      {{template "data_fields" $v.Job}}
+    </section>
+    {{end}}
+    {{if $v.User}}<section class="card-part"><h3>User</h3>{{template "data_fields" $v.User}}</section>{{end}}
+    {{if $v.Context}}<section class="card-part"><h3>Context</h3>{{template "data_fields" $v.Context}}</section>{{end}}
+  </section>
+
+  <aside class="issue-side" aria-label="Trend, environments and releases">
+    <section class="card">
+      <h2>Last 30 days</h2>
+      {{template "bar_chart" .Data.Chart}}
+    </section>
+    <section class="card" id="environments">
+      <h2>Environments</h2>
+      {{template "breakdown" (dict "Rows" .Data.Envs "Total" $i.OccurrenceCount "Empty" "No environment data.")}}
+    </section>
+    <section class="card" id="releases">
+      <h2>Releases</h2>
+      {{template "breakdown" (dict "Rows" .Data.Releases "Total" $i.OccurrenceCount "Empty" "Events didn't include a release. Set FAULTBOX_RELEASE in the app.")}}
+    </section>
+  </aside>
+
+  {{if .Data.Events}}
+  {{$queue := eq $i.Category "queue_failure"}}
+  {{$requests := or (eq $i.Category "exception") (eq $i.Category "message")}}
+  {{$sel := ""}}{{with $v.Event}}{{$sel = .UUID}}{{end}}
+  {{$at := .Data.EventsAt}}
+  <section class="card table-wrap issue-events" id="events">
+    <div class="section-head table-title"><h2>{{if $queue}}Failed jobs{{else}}All events{{end}}</h2><span class="muted small">Newest first</span></div>
+    <table>
+      <thead><tr><th>{{if $queue}}Failed{{else}}Occurred{{end}}</th>{{if $queue}}<th>Outcome</th><th class="num hide-sm extra-col">Attempts</th><th class="hide-sm">Queue</th>{{end}}<th>Environment</th><th class="hide-sm{{if $queue}} extra-col{{end}}">Release</th>{{if $requests}}<th class="hide-sm">Request</th>{{end}}</tr></thead>
+      <tbody>
+      {{range .Data.Events}}
+        <tr{{if eq .UUID $sel}} class="selected"{{end}}>
+          <td class="nowrap"><a href="/issues/{{$i.ID}}?event={{.UUID}}{{if $at}}&amp;events={{$at}}{{end}}#event"{{if eq .UUID $sel}} aria-current="true"{{end}}><time datetime="{{isoTime .OccurredAt}}" title="{{timeago .OccurredAt}}">{{datetime .OccurredAt}}</time></a></td>
+          {{if $queue}}
+          <td>{{with .JobKind}}{{template "job_kind" .}}{{end}}</td>
+          <td class="num hide-sm extra-col">{{if .JobAttempts}}{{.JobAttempts}}{{else}}<span class="muted">—</span>{{end}}</td>
+          <td class="hide-sm mono small">{{.JobQueue}}</td>
+          {{end}}
+          <td>{{.Environment}}</td>
+          <td class="hide-sm{{if $queue}} extra-col{{end}} mono small">{{if .Release}}{{.Release}}{{else}}<span class="muted">—</span>{{end}}</td>
+          {{if $requests}}<td class="hide-sm mono small event-request">{{if .RequestURL}}{{pathOf .RequestURL}}{{if .HTTPStatus}} <span class="muted">{{.HTTPStatus}}</span>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{if or .Data.MoreEvents $at}}
+    <nav class="pager" aria-label="Event pages">
+      <span class="muted small">{{add $at 1}}–{{add $at (len .Data.Events)}}</span>
+      <span class="row">
+        {{if $at}}<a class="btn" href="/issues/{{$i.ID}}?events={{.Data.EventsPrev}}{{with $sel}}&amp;event={{.}}{{end}}#events">Newer</a>{{end}}
+        {{if .Data.MoreEvents}}<a class="btn" href="/issues/{{$i.ID}}?events={{.Data.EventsNext}}{{with $sel}}&amp;event={{.}}{{end}}#events">Older</a>{{end}}
+      </span>
+    </nav>
+    {{end}}
+  </section>
+  {{end}}
+</div>
 {{end}}

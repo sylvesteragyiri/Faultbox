@@ -28,11 +28,14 @@ type Issue struct {
 	SampleEventUUID  string
 	SampleStacktrace string
 	SampleContext    string
+	AssignedUserID   int64  // 0 when nobody is assigned
+	AssignedEmail    string // empty when the assigned user was removed
 }
 
 const issueColumns = `id, project_id, fingerprint, category, level, exception_type, message, culprit,
 	COALESCE(job_name, ''), status, occurrence_count, first_seen_at, last_seen_at, resolved_at,
-	COALESCE(first_release, ''), COALESCE(last_release, ''), sample_event_uuid, sample_stacktrace, sample_context`
+	COALESCE(first_release, ''), COALESCE(last_release, ''), sample_event_uuid, sample_stacktrace, sample_context,
+	COALESCE(assigned_user_id, 0), COALESCE((SELECT email FROM users WHERE users.id = issues.assigned_user_id), '')`
 
 func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	var (
@@ -42,7 +45,8 @@ func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	)
 	err := row.Scan(&i.ID, &i.ProjectID, &i.Fingerprint, &i.Category, &i.Level, &i.ExceptionType, &i.Message,
 		&i.Culprit, &i.JobName, &i.Status, &i.OccurrenceCount, &first, &last, &resolved,
-		&i.FirstRelease, &i.LastRelease, &i.SampleEventUUID, &i.SampleStacktrace, &i.SampleContext)
+		&i.FirstRelease, &i.LastRelease, &i.SampleEventUUID, &i.SampleStacktrace, &i.SampleContext,
+		&i.AssignedUserID, &i.AssignedEmail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Issue{}, ErrNotFound
 	}

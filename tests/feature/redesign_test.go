@@ -72,15 +72,20 @@ func TestIssueTableBulkActionsAndAssignment(t *testing.T) {
 	}
 }
 
-func TestIssueDetailInsights(t *testing.T) {
+func TestIssueDetailSummary(t *testing.T) {
 	t.Parallel()
 	a := appWithIssues(t)
 	id := issueIDFor(t, a, "ModelNotFoundException")
 	body := a.Get("/issues/" + id).Body
-	for _, want := range []string{`class="insights"`, "Environments", "Releases", "Type", "Exception", `id="environments"`, `id="releases"`} {
+	for _, want := range []string{`class="facts card"`, "First seen", "Last seen", "Assigned to", "Environments", "Releases", `<span class="badge">Exception</span>`, `id="environments"`, `id="releases"`} {
 		if !contains(body, want) {
 			t.Errorf("issue detail is missing %q", want)
 		}
+	}
+	// What went wrong comes before how often it happened.
+	trace, trend := strings.Index(body, "Stack trace"), strings.Index(body, `class="chart-svg"`)
+	if trace < 0 || trend < 0 || trace > trend {
+		t.Errorf("the stack trace (%d) should come before the trend (%d)", trace, trend)
 	}
 }
 

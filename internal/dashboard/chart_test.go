@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +128,50 @@ func TestPrettyJSONAndRequest(t *testing.T) {
 	rq := buildRequest(`{"url":"https://x.test/a","method":"POST","status_code":500,"headers":{"b":"2","a":"1"}}`)
 	if rq == nil || rq.Status != 500 || rq.Headers[0][0] != "a" {
 		t.Fatalf("request = %+v", rq)
+	}
+}
+
+func TestBuildTraceFoldsTheEntryScript(t *testing.T) {
+	for _, entry := range []string{"/var/www/releases/7/public/index.php", "/var/www/artisan"} {
+		tv := buildTrace(`{"frames":[{"file":"/var/www/app/Jobs/Sync.php","line":4,"function":"handle"},{"file":"` + entry + `","line":13,"function":"handleCommand"}]}`)
+		if len(tv.Groups) != 2 || !tv.Groups[0].InApp || tv.Groups[1].InApp || !tv.Groups[1].Collapsed {
+			t.Errorf("%s: groups = %+v", entry, tv.Groups)
+		}
+	}
+	// With nothing else in the trace it stays visible.
+	if only := buildTrace(`{"frames":[{"file":"/var/www/artisan","function":"main"}]}`); only.Empty || only.Groups[0].Collapsed {
+		t.Errorf("entry-only trace = %+v", only)
+	}
+}
+
+func TestDataFields(t *testing.T) {
+	for _, raw := range []string{"", "null", "{}", "[]", "  "} {
+		if got := dataFields(raw); got != nil {
+			t.Errorf("dataFields(%q) = %+v, want nothing", raw, got)
+		}
+	}
+	got := dataFields(`{"z":"last first","cart":{"id":7,"empty":{}},"ok":true,"none":null,"tags":["a","b"],"note":"one\ntwo"}`)
+	want := []dataField{
+		{Name: "z", Value: "last first"}, {Name: "cart.id", Value: "7"}, {Name: "cart.empty", Value: "{}"},
+		{Name: "ok", Value: "true"}, {Name: "none", Value: "null"}, {Name: "tags", Value: `["a","b"]`},
+		{Name: "note", Value: "one\ntwo", Block: true},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("dataFields = %+v\nwant %+v", got, want)
+	}
+	// Data that isn't an object, or isn't JSON at all, is still shown.
+	for raw, value := range map[string]string{`"text"`: "text", `12`: "12", `{broken`: "{broken"} {
+		if got := dataFields(raw); len(got) != 1 || got[0].Name != "value" || got[0].Value != value {
+			t.Errorf("dataFields(%q) = %+v", raw, got)
+		}
+	}
+}
+
+func TestSideChartLabelsDoNotOverlap(t *testing.T) {
+	c := newSideChart("side", days(30, func(int) (int64, int64) { return 3, 0 }), []string{"Events"})
+	for i := 1; i < len(c.XLabels); i++ {
+		if gap := c.XLabels[i].X - c.XLabels[i-1].X; gap < 42 { // "30 Nov" at 11px is about 36 wide
+			t.Errorf("labels are only %.0f units apart", gap)
+		}
 	}
 }

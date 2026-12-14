@@ -2,6 +2,8 @@ package dashboard
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -390,6 +392,18 @@ type traceView struct {
 	Empty   bool
 }
 
+// isAppFrame reports whether a frame is highlighted as the app's own code.
+// The entry script (public/index.php or artisan) is in nearly every trace and
+// says nothing about the error, so it folds away with the framework. This only
+// affects display: grouping keeps its own rule.
+func isAppFrame(f grouping.Frame) bool {
+	switch file := grouping.NormalizePath(f.File); {
+	case file == "artisan", file == "index.php", strings.HasSuffix(file, "public/index.php"):
+		return false
+	}
+	return grouping.IsInApp(f)
+}
+
 func buildTrace(raw string) traceView {
 	var st struct {
 		Frames        []grouping.Frame `json:"frames"`
@@ -400,13 +414,13 @@ func buildTrace(raw string) traceView {
 
 	anyInApp := false
 	for _, f := range st.Frames {
-		if grouping.IsInApp(f) {
+		if isAppFrame(f) {
 			anyInApp = true
 			break
 		}
 	}
 	for _, f := range st.Frames {
-		inApp := grouping.IsInApp(f)
+		inApp := isAppFrame(f)
 		fv := frameView{InApp: inApp}
 		switch {
 		case f.Class != "" && f.Function != "":
@@ -474,6 +488,59 @@ func prettyJSON(raw string) string {
 	return buf.String()
 }
 
+// dataField is one name and value of an event's extra data. Block values
+// span several lines.
+type dataField struct {
+	Name  string
+	Value string
+	Block bool
+}
+
+// dataFields lists the values of a stored JSON object in their original
+// order. Nested objects become dotted names (cart.id), lists stay as JSON.
+// Empty or null data gives nil.
+func dataFields(raw string) []dataField {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" || raw == "{}" || raw == "[]" {
+		return nil
+	}
+	if !json.Valid([]byte(raw)) {
+		return []dataField{{Name: "value", Value: raw, Block: true}}
+	}
+	return appendFields(nil, "", []byte(raw), 0)
+}
+
+func appendFields(out []dataField, name string, raw []byte, depth int) []dataField {
+	raw = bytes.TrimSpace(raw)
+	if depth < 4 && len(raw) > 0 && raw[0] == '{' {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		if _, err := dec.Token(); err == nil && dec.More() {
+			for dec.More() {
+				key, err := dec.Token()
+				if err != nil {
+					return out
+				}
+				field, _ := key.(string) // object keys are always strings
+				var val json.RawMessage
+				if err := dec.Decode(&val); err != nil {
+					return out
+				}
+				out = appendFields(out, strings.TrimPrefix(name+"."+field, "."), val, depth+1)
+			}
+			return out
+		}
+	}
+	f := dataField{Name: cmp.Or(name, "value"), Value: string(raw)}
+	var text string
+	switch {
+	case json.Unmarshal(raw, &text) == nil && raw[0] == '"':
+		f.Value, f.Block = text, strings.Contains(text, "\n")
+	case len(raw) > 60 && (raw[0] == '[' || raw[0] == '{'):
+		f.Value, f.Block = prettyJSON(string(raw)), true
+	}
+	return append(out, f)
+}
+
 func (h *Handler) loadIssue(w http.ResponseWriter, r *http.Request) (store.Issue, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
@@ -526,79 +593,135 @@ func (h *Handler) issueShow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The selected event, or the latest one. After retention removes every
-	// event, the issue's stored sample still shows a trace (D13).
-	selected := r.URL.Query().Get("event")
-	ev, err := h.store.IssueEventDetail(ctx, is.ID, selected)
-	var sample map[string]json.RawMessage
-	_ = json.Unmarshal([]byte(is.SampleContext), &sample)
-	var view struct {
-		Event    *store.EventDetail
-		Trace    traceView
-		Request  *requestView
-		User     string
-		Context  string
-		Job      string
-		IsSample bool
-		// Notification is set for failed Laravel notifications, which have
-		// no stack trace or request.
-		Notification *notificationView
+	view, err := h.issueEventView(ctx, is, r.URL.Query().Get("event"))
+	if errors.Is(err, store.ErrNotFound) {
+		h.notFound(w, r)
+		return
 	}
-	switch {
-	case err == nil:
-		view.Event = &ev
-		view.Trace = buildTrace(ev.Stacktrace)
-		view.Request = buildRequest(ev.RequestContext)
-		view.User = prettyJSON(ev.UserContext)
-		view.Context = prettyJSON(ev.EventContext)
-	case errors.Is(err, store.ErrNotFound):
-		if selected != "" {
-			h.notFound(w, r)
-			return
-		}
-		view.IsSample = true
-		view.Trace = buildTrace(is.SampleStacktrace)
-		view.Request = buildRequest(string(sample["request"]))
-		view.User = prettyJSON(string(sample["user"]))
-		view.Context = prettyJSON(string(sample["context"]))
-	default:
+	if err != nil {
 		h.serverError(w, err)
 		return
 	}
-	if job, ok := sample["job"]; ok {
-		view.Job = prettyJSON(string(job))
-	}
-	if is.Category == store.CategoryNotification {
-		raw := string(sample["notification"])
-		if view.Event != nil {
-			raw = view.Event.EventContext
-		}
-		view.Notification = parseNotificationView(raw)
-		view.Context = "" // the same details, shown as a table instead
-	}
-
-	var failures []store.QueueFailure
-	if is.Category == store.CategoryQueue {
-		if failures, err = h.store.IssueQueueFailures(ctx, is.ID, 20); err != nil {
-			h.serverError(w, err)
-			return
-		}
-	}
 
 	h.render(w, http.StatusOK, "issue", "", h.newPage(r, is.ExceptionType, "issues", map[string]any{
-		"Issue":      is,
-		"Project":    project,
-		"Envs":       envs,
-		"Releases":   releases,
-		"Chart":      newBarChart("Events per day, last 30 days", trend, []string{"Events"}),
-		"Events":     events,
-		"MoreEvents": moreEvents,
-		"EventsNext": eventsOffset + 20,
-		"EventsPrev": max(0, eventsOffset-20),
-		"EventsAt":   eventsOffset,
-		"View":       view,
-		"Failures":   failures,
+		"Issue":         is,
+		"Project":       project,
+		"Envs":          envs,
+		"Releases":      releases,
+		"Chart":         newSideChart("Events per day, last 30 days", trend, []string{"Events"}),
+		"Events":        events,
+		"MoreEvents":    moreEvents,
+		"EventsNext":    eventsOffset + 20,
+		"EventsPrev":    max(0, eventsOffset-20),
+		"EventsAt":      eventsOffset,
+		"View":          view,
+		"CurrentUserID": h.userID(r),
 	}))
+}
+
+// eventView is the event shown on an issue's page.
+type eventView struct {
+	Event *store.EventDetail // nil when only the stored sample is left
+	// Newer and Older are the neighbouring events' UUIDs, or "".
+	Newer, Older string
+	// Differs is set when the event has another exception or message than
+	// the issue's heading, so the page shows both.
+	Differs  bool
+	Trace    traceView
+	Request  *requestView
+	Job      []dataField
+	JobURL   string
+	User     []dataField
+	Context  []dataField
+	IsSample bool
+	// Notification is set for failed Laravel notifications, which have
+	// no stack trace or request.
+	Notification *notificationView
+}
+
+// issueEventView loads the event with the given UUID, or the latest one when
+// uuid is empty. After retention removes every event, the issue's stored
+// sample still shows a trace (D13).
+func (h *Handler) issueEventView(ctx context.Context, is store.Issue, uuid string) (eventView, error) {
+	var v eventView
+	ev, err := h.store.IssueEventDetail(ctx, is.ID, uuid)
+	if errors.Is(err, store.ErrNotFound) && uuid == "" {
+		var sample map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(is.SampleContext), &sample)
+		v.IsSample = true
+		v.Trace = buildTrace(is.SampleStacktrace)
+		v.Request = buildRequest(string(sample["request"]))
+		v.Job = dataFields(string(sample["job"]))
+		v.User = dataFields(string(sample["user"]))
+		if is.Category == store.CategoryNotification {
+			v.Notification = parseNotificationView(string(sample["notification"]))
+		} else {
+			v.Context = dataFields(string(sample["context"]))
+		}
+		return v, nil
+	}
+	if err != nil {
+		return v, err
+	}
+
+	v.Event = &ev
+	v.Differs = ev.ExceptionType != is.ExceptionType || ev.Message != is.Message
+	v.Trace = buildTrace(ev.Stacktrace)
+	v.Request = buildRequest(ev.RequestContext)
+	v.User = dataFields(ev.UserContext)
+	if is.Category == store.CategoryNotification {
+		v.Notification = parseNotificationView(ev.EventContext)
+	} else {
+		v.Context = dataFields(ev.EventContext)
+	}
+	if v.Newer, v.Older, err = h.store.IssueEventNeighbors(ctx, is.ID, ev); err != nil {
+		return v, err
+	}
+	if is.Category == store.CategoryQueue {
+		job, err := h.store.FailedJob(ctx, ev.ID)
+		switch {
+		case err == nil:
+			v.Job = jobFields(job)
+			v.JobURL = "/queue-failures/" + strconv.FormatInt(ev.ID, 10)
+		case !errors.Is(err, store.ErrNotFound):
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// jobFields lists what is known about the job behind a failed-job event.
+func jobFields(job store.FailedJobDetail) []dataField {
+	outcome := map[string]string{
+		"terminal": "terminal (out of retries)",
+		"attempt":  "retry (the job runs again)",
+		"manual":   "manual (the job called $this->fail())",
+	}[job.Kind]
+	attempts := ""
+	if job.Attempts > 0 {
+		attempts = strconv.Itoa(job.Attempts)
+		if job.MaxTries > 0 {
+			attempts += " of " + strconv.Itoa(job.MaxTries)
+		}
+	}
+	var out []dataField
+	for _, f := range []dataField{
+		{Name: "id", Value: job.JobID},
+		{Name: "outcome", Value: cmp.Or(outcome, job.Kind)},
+		{Name: "attempts", Value: attempts},
+		{Name: "queue", Value: job.Queue},
+		{Name: "connection", Value: job.Connection},
+		{Name: "batch", Value: job.BatchID},
+	} {
+		if f.Value != "" {
+			out = append(out, f)
+		}
+	}
+	for _, f := range dataFields(job.Payload) {
+		f.Name = "payload." + f.Name
+		out = append(out, f)
+	}
+	return out
 }
 
 func (h *Handler) issueSetStatus(w http.ResponseWriter, r *http.Request) {
@@ -643,7 +766,11 @@ func (h *Handler) issueAssign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logger.Info("issue assignment changed", "issue_id", is.ID, "assigned_user_id", userID, "user_id", h.userID(r))
-	http.Redirect(w, r, issueListReturnPath(r.PostFormValue("next")), http.StatusSeeOther) //nolint:gosec // G710: issueListReturnPath only returns a local /issues URL
+	next := issueListReturnPath(r.PostFormValue("next"))
+	if detail := "/issues/" + strconv.FormatInt(is.ID, 10); r.PostFormValue("next") == detail {
+		next = detail
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // G710: this issue's page or a local /issues URL
 }
 
 func (h *Handler) issueBulk(w http.ResponseWriter, r *http.Request) {

@@ -25,12 +25,10 @@
 {{define "issue_status"}}
 {{$i := .Data.Issue}}
 <div class="issue-status" id="issue-status">
-  <p>
-    {{if eq $i.Status "unresolved"}}<span class="badge badge-off">Unresolved</span>
-    {{else if eq $i.Status "resolved"}}<span class="badge badge-ok">Resolved</span> <span class="muted small">{{timeago $i.ResolvedAt}}</span>
-    {{else}}<span class="badge">Ignored</span>{{end}}
-  </p>
   <div class="row">
+    {{if eq $i.Status "unresolved"}}<span class="badge badge-off">Unresolved</span>
+    {{else if eq $i.Status "resolved"}}<span class="muted small">{{timeago $i.ResolvedAt}}</span> <span class="badge badge-ok">Resolved</span>
+    {{else}}<span class="badge">Ignored</span>{{end}}
     {{if ne $i.Status "resolved"}}
     <form method="post" action="/issues/{{$i.ID}}/status" hx-post="/issues/{{$i.ID}}/status" hx-target="#issue-status" hx-swap="outerHTML">
       {{template "csrf" .CSRF}}{{with .Data.Next}}<input type="hidden" name="next" value="{{.}}">{{end}}<input type="hidden" name="status" value="resolved">
@@ -52,6 +50,13 @@
   {{if eq $i.Status "resolved"}}<p class="muted small">Reopens automatically if it happens again.</p>{{end}}
   {{if eq $i.Status "ignored"}}<p class="muted small">New events are still counted.</p>{{end}}
 </div>
+{{end}}
+
+{{/* Names and values of an event's extra data. */}}
+{{define "data_fields"}}
+<table class="kv">
+  <tbody>{{range .}}<tr><th scope="row" class="mono">{{.Name}}</th><td class="mono">{{if .Block}}<pre>{{.Value}}</pre>{{else}}{{.Value}}{{end}}</td></tr>{{end}}</tbody>
+</table>
 {{end}}
 
 {{define "frame"}}

@@ -2,15 +2,35 @@
 (function () {
   "use strict";
 
+  // The clipboard API is missing on plain-HTTP installs; a copy command on a
+  // temporary field still works there.
+  function copyText(text) {
+    if (navigator.clipboard) return navigator.clipboard.writeText(text);
+    var field = document.createElement("textarea");
+    field.value = text;
+    field.className = "sr-only";
+    document.body.appendChild(field);
+    field.select();
+    var ok = document.execCommand("copy");
+    field.remove();
+    return ok ? Promise.resolve() : Promise.reject(new Error("copy failed"));
+  }
+
   // <button data-copy="#selector"> copies the target's value or text.
+  // data-copy-lines=".item" copies one line for each item inside it instead.
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-copy]");
     if (!btn) return;
     var el = document.querySelector(btn.getAttribute("data-copy"));
     if (!el) return;
     var text = "value" in el ? el.value : el.textContent;
+    if (btn.hasAttribute("data-copy-lines")) {
+      text = Array.prototype.map.call(el.querySelectorAll(btn.getAttribute("data-copy-lines")), function (line) {
+        return line.textContent.trim().replace(/\s+/g, " ");
+      }).join("\n");
+    }
     var label = btn.textContent;
-    navigator.clipboard.writeText(text).then(function () {
+    copyText(text).then(function () {
       btn.textContent = "Copied";
       setTimeout(function () { btn.textContent = label; }, 1500);
     }, function () {
