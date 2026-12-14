@@ -118,8 +118,10 @@
 
   // Issue bulk actions use associated checkboxes so the table can remain
   // semantic and the action bar can stay above the horizontally scrollable table.
+  // Read the form's ID with getAttribute: the checkboxes are named "id", so
+  // form.id returns them instead of the ID.
   function bulkBoxes(form) {
-    return document.querySelectorAll('input[type="checkbox"][form="' + CSS.escape(form.id) + '"][name="id"]');
+    return document.querySelectorAll('input[type="checkbox"][form="' + CSS.escape(form.getAttribute("id")) + '"][name="id"]');
   }
   // Show how many issues are selected; the action needs at least one.
   function syncBulk() {
@@ -132,7 +134,7 @@
         count.hidden = n === 0;
       }
       form.querySelectorAll("[data-bulk-control]").forEach(function (el) { el.disabled = n === 0; });
-      var master = document.querySelector('[data-select-all="' + CSS.escape(form.id) + '"]');
+      var master = document.querySelector('[data-select-all="' + CSS.escape(form.getAttribute("id")) + '"]');
       if (master) {
         master.checked = n > 0 && n === boxes.length;
         master.indeterminate = n > 0 && n < boxes.length;
@@ -148,6 +150,7 @@
     if (master || (e.target.name === "id" && e.target.form && e.target.form.hasAttribute("data-bulk"))) syncBulk();
   });
   document.addEventListener("htmx:afterSettle", syncBulk);
+  window.addEventListener("pageshow", syncBulk); // Back can restore ticked boxes
   syncBulk();
 
   // The menu scrolls sideways on small screens and down in short windows:

@@ -41,3 +41,20 @@ func TestSidebarMenusStackAboveThePage(t *testing.T) {
 		t.Error("the desktop .sidebar needs a z-index, or page cards cover its menus")
 	}
 }
+
+// The bulk form's checkboxes are named "id", so in a browser form.id is those
+// checkboxes and not the form's ID. Using it matched no rows: selecting issues
+// did nothing and the bulk actions stayed disabled.
+func TestBulkScriptReadsTheFormIDAttribute(t *testing.T) {
+	t.Parallel()
+	raw, err := web.FS.ReadFile("static/js/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(string(raw), "\n") {
+		code, _, _ := strings.Cut(line, "//")
+		if strings.Contains(code, "form.id") {
+			t.Errorf("app.js:%d uses form.id; use form.getAttribute(\"id\")", i+1)
+		}
+	}
+}
