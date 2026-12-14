@@ -16,7 +16,7 @@ Lightweight, self-hosted error and queue monitoring for Laravel applications.
 
 ## Run with Docker Compose
 
-[compose.yaml](compose.yaml) pulls the image built and published by GitHub Actions (`ghcr.io/sylvesteragyiri/faultbox:edge`) and runs it inside the 128 MB / 0.5 CPU budget, with the database on a named volume. The `edge` tag follows successful builds from `main`.
+[compose.yaml](compose.yaml) pulls the image built by GitHub Actions and published to Docker Hub (`docker.io/sylvesteragyiri/faultbox:edge`) and runs it inside the 128 MB / 0.5 CPU budget, with the database on a named volume. The `edge` tag follows successful builds from `main`.
 
 1. Create a `.env` next to `compose.yaml`:
 
@@ -49,7 +49,7 @@ The data lives in the `faultbox-data` volume. `docker compose down` keeps it; `d
 Without Compose, the same thing as one command:
 
 ```bash
-docker run -d --name faultbox -p 8080:8080   -v faultbox-data:/data   -e FAULTBOX_SECRET="$(openssl rand -base64 48)"   -e FAULTBOX_ADMIN_EMAIL=you@example.com   -e FAULTBOX_ADMIN_PASSWORD='a-long-password'   --memory 128m --cpus 0.5   ghcr.io/sylvesteragyiri/faultbox:edge
+docker run -d --name faultbox -p 8080:8080   -v faultbox-data:/data   -e FAULTBOX_SECRET="$(openssl rand -base64 48)"   -e FAULTBOX_ADMIN_EMAIL=you@example.com   -e FAULTBOX_ADMIN_PASSWORD='a-long-password'   --memory 128m --cpus 0.5   docker.io/sylvesteragyiri/faultbox:edge
 ```
 
 ## Configuration

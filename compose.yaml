@@ -2,7 +2,7 @@
 
 services:
   faultbox:
-    image: ghcr.io/sylvesteragyiri/faultbox:edge
+    image: docker.io/sylvesteragyiri/faultbox:edge
     container_name: faultbox
     restart: unless-stopped
     ports:
