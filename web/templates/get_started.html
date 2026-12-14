@@ -1,0 +1,48 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <h1>Get started</h1>
+    <p class="page-sub">Connect a Laravel app to see its errors and failed jobs here.</p>
+  </div>
+</header>
+<section class="card setup" aria-label="Setup steps">
+  <ol class="steps">
+    <li>
+      <div class="step-body">
+        <h2>Install the package</h2>
+        <p>Run this in your Laravel app's directory. It needs Laravel 12 or 13.</p>
+        <div class="snippet">
+          <pre id="install-snippet">composer config repositories.faultbox vcs https://github.com/sylvesteragyiri/faultbox-laravel
+composer require faultbox/laravel:dev-main</pre>
+          <button class="btn btn-sm" type="button" data-copy="#install-snippet" aria-label="Copy install commands">Copy</button>
+        </div>
+      </div>
+    </li>
+    <li>
+      <div class="step-body">
+        <h2>Create a project</h2>
+        <p>Use one project for each Laravel app. Each project gets its own API key, shown only once.</p>
+        <a class="btn btn-primary" href="/projects/new">Create project</a>
+      </div>
+    </li>
+    <li>
+      <div class="step-body">
+        <h2>Add the key to <code>.env</code></h2>
+        <p>Once the project is created, you can copy these lines with your key filled in.</p>
+        <pre>FAULTBOX_DSN={{.Data.DSN}}
+FAULTBOX_API_KEY=fbx_...</pre>
+      </div>
+    </li>
+    <li>
+      <div class="step-body">
+        <h2>Send a test event</h2>
+        <p>It appears under Issues in a moment.</p>
+        <div class="snippet">
+          <pre id="test-snippet">php artisan faultbox:test</pre>
+          <button class="btn btn-sm" type="button" data-copy="#test-snippet" aria-label="Copy test command">Copy</button>
+        </div>
+      </div>
+    </li>
+  </ol>
+</section>
+{{end}}

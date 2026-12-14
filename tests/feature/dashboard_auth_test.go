@@ -32,7 +32,7 @@ func TestLoginAndLogout(t *testing.T) {
 	a := testutil.NewApp(t)
 
 	resp := a.Login(testutil.AdminEmail, testutil.AdminPassword)
-	if resp.Request.URL.Path != "/" || !contains(resp.Body, "Overview") || !contains(resp.Body, testutil.AdminEmail) {
+	if resp.Request.URL.Path != "/" || !contains(resp.Body, "Get started") || !contains(resp.Body, testutil.AdminEmail) {
 		t.Fatalf("after login: at %s", resp.Request.URL.Path)
 	}
 	if got := a.Get("/settings"); got.StatusCode != http.StatusOK || !contains(got.Body, "Schema version") {

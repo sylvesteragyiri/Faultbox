@@ -30,5 +30,6 @@ FAULTBOX_API_KEY={{.Data.Key}}
 FAULTBOX_ENVIRONMENT={{if $p.Environments}}{{index $p.Environments 0}}{{else}}production{{end}}
 FAULTBOX_RELEASE=</pre>
   <button class="btn" type="button" data-copy="#env-snippet">Copy snippet</button>
+  <p class="muted key-next">Then run <code>php artisan faultbox:test</code> in your app to send a test event.</p>
 </section>
 {{end}}

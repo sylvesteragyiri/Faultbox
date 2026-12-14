@@ -1,0 +1,30 @@
+package dashboard
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/sylvesteragyiri/faultbox/web"
+)
+
+// Names and values in .details lists ran together when a later rule reset the
+// name's right padding. Outside the stacked mobile layout, no rule after the
+// one that sets the gap may use the padding shorthand on .details dt.
+func TestDetailsKeepGapBetweenNameAndValue(t *testing.T) {
+	t.Parallel()
+	raw, err := web.FS.ReadFile("static/css/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	gap := regexp.MustCompile(`(?m)^\.details dt \{[^}]*padding-right: [1-9.]`).FindStringIndex(css)
+	if gap == nil {
+		t.Fatal("no rule sets a gap after .details dt")
+	}
+	for _, rule := range regexp.MustCompile(`(?m)^\.details dt\b[^{]*\{[^}]*\}`).FindAllString(css[gap[1]:], -1) {
+		if strings.Contains(rule, "padding:") {
+			t.Errorf("this rule removes the gap between names and values: %s", rule)
+		}
+	}
+}

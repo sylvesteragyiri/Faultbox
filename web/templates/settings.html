@@ -3,7 +3,7 @@
 {{with .Data}}
 <section class="card">
   <h2>System</h2>
-  <dl class="details">
+  <dl class="details details-aligned">
     <dt>Version</dt><dd class="mono">{{$.Version}}</dd>
     <dt>Schema version</dt><dd class="mono">{{.SchemaVersion}}</dd>
     <dt>Database</dt><dd class="mono">{{.DatabasePath}}</dd>
@@ -33,11 +33,13 @@
         <select name="short_hours">
           {{range $f.ShortOptions $r $.Data.EnvShortHours}}<option value="{{.}}" {{if $f.Selected .}}selected{{end}}>{{.}} hours</option>{{end}}
         </select>
-        <span class="hint">Successful job runs and telemetry batch IDs. {{if $r.ShortSaved}}Saved here{{else}}From <code>FAULTBOX_SHORT_RETENTION_HOURS</code>{{end}}: {{$r.ShortHours}} hours (environment: {{$.Data.EnvShortHours}}).</span>
+        <span class="hint">Successful job runs and telemetry batch IDs.</span>
+        <span class="hint">{{if $r.ShortSaved}}Saved here{{else}}From <code>FAULTBOX_SHORT_RETENTION_HOURS</code>{{end}}: {{$r.ShortHours}} hours{{if $r.ShortSaved}} (environment: {{$.Data.EnvShortHours}}){{end}}.</span>
       </label>
-      <label>Issues and history
+      <label>Issues and history, in days
         <input type="number" name="issue_days" value="{{$f.IssueDays}}" min="1" max="3650" step="1" required inputmode="numeric">
-        <span class="hint">Days. Events, failed jobs, failed and retried job runs, failed notifications and mail, command runs, Redis samples and daily rollups. {{if $r.IssueSaved}}Saved here{{else}}From <code>FAULTBOX_RETENTION_DAYS</code>{{end}}: {{$r.IssueDays}} days (environment: {{$.Data.EnvIssueDays}}).</span>
+        <span class="hint">Events, failed jobs, failed and retried job runs, failed notifications and mail, command runs, Redis samples and daily rollups.</span>
+        <span class="hint">{{if $r.IssueSaved}}Saved here{{else}}From <code>FAULTBOX_RETENTION_DAYS</code>{{end}}: {{$r.IssueDays}} days{{if $r.IssueSaved}} (environment: {{$.Data.EnvIssueDays}}){{end}}.</span>
       </label>
     </div>
     <p class="hint">Short-lived data can't be kept longer than issues and history.</p>
@@ -48,18 +50,21 @@
     </div>
   </form>
   {{if .Sizes}}
+  <div class="card-part">
   <h3>Disk used by pruned data</h3>
-  <dl class="details">
-    {{range .Sizes}}<dt>{{.Label}}</dt><dd>{{bytes .Bytes}}</dd>{{end}}
+  <dl class="size-grid">
+    {{range .Sizes}}<div><dt>{{.Label}}</dt><dd>{{bytes .Bytes}}</dd></div>
+    {{end}}
   </dl>
   <p class="muted small">Table and index sizes. Job runs grow with queue throughput: about 100 MB per job a second at 48 hours. Lower short-lived retention, or set <code>FAULTBOX_JOB_RUNS_ENABLED=false</code> in the Laravel app, to use less.</p>
+  </div>
   {{end}}
 </section>
 {{with .Ingest}}
 <section class="card">
   <h2>Ingestion</h2>
   <p class="muted small">Counters since the server started.</p>
-  <dl class="details">
+  <dl class="details details-aligned">
     <dt>Queue</dt><dd>{{.QueueDepth}} / {{.QueueCapacity}} events · {{bytes .QueueBytes}} / {{bytes .QueueMaxBytes}}</dd>
     <dt>Accepted</dt><dd>{{.Accepted}}</dd>
     <dt>Stored</dt><dd>{{.Processed}}</dd>

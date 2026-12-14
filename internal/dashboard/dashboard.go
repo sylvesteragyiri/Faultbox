@@ -173,7 +173,7 @@ func cacheStatic(next http.Handler) http.Handler {
 // ---- templates ----
 
 var pageNames = []string{
-	"login", "overview", "projects", "project_new", "project", "project_key",
+	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
 	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "jobs",
 }
@@ -381,6 +381,12 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	active, disabled, err := h.store.CountProjects(r.Context())
 	if err != nil {
 		h.serverError(w, err)
+		return
+	}
+	// Nothing to chart before the first project exists: show the setup steps.
+	if active+disabled == 0 {
+		h.render(w, http.StatusOK, "get_started", "", h.newPage(r, "Get started", "overview",
+			map[string]any{"DSN": h.dsnHint(r)}))
 		return
 	}
 	ctx := r.Context()
