@@ -25,6 +25,9 @@ const (
 	ingestTarget  = 50 * time.Millisecond  // p95
 	pageTarget    = 300 * time.Millisecond // p95
 	backlogTarget = 60 * time.Second       // after a burst
+
+	// giveUpAfter is how long no event gets an answer before the run ends.
+	giveUpAfter = 30 * time.Second
 )
 
 type runOptions struct {
@@ -57,6 +60,7 @@ type timing struct {
 type results struct {
 	mu       sync.Mutex
 	state    string
+	answered time.Time          // when the last event got an answer
 	events   map[string]*timing // by state
 	batches  timing
 	pages    map[string]*timing // by label
@@ -118,7 +122,7 @@ func run(ctx context.Context, t target, opt runOptions, out io.Writer) (ok bool,
 	r := &runner{
 		opt: opt, target: t,
 		api: &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 64, MaxIdleConns: 64}},
-		res: &results{state: steady, events: map[string]*timing{steady: {}, burst: {}, drain: {}}, pages: map[string]*timing{}},
+		res: &results{state: steady, answered: time.Now(), events: map[string]*timing{steady: {}, burst: {}, drain: {}}, pages: map[string]*timing{}},
 	}
 	// Log everybody in first: it isn't part of the load.
 	browsers := make([]*http.Client, opt.users+1)
@@ -139,7 +143,9 @@ func run(ctx context.Context, t target, opt runOptions, out io.Writer) (ok bool,
 			wg.Go(func() { r.sendOutgoing(ctx, p, e) })
 		}
 	}
+	r.res.answered = time.Now()
 	r.sendEvents(ctx, browsers[opt.users])
+	stop() // also when the server is gone and sendEvents gave up
 	wg.Wait()
 	return r.res.report(out), nil
 }
@@ -192,8 +198,13 @@ func (r *runner) sendEvents(ctx context.Context, probe *http.Client) {
 			continue
 		}
 		r.res.mu.Lock()
-		state := r.res.state
+		state, answered := r.res.state, r.res.answered
 		r.res.mu.Unlock()
+		if time.Since(answered) > giveUpAfter {
+			<-inFlight
+			r.res.problem("the server stopped answering, so the run ended early")
+			return
+		}
 		wg.Go(func() {
 			defer func() { <-inFlight }()
 			status, took := r.send(ctx, ev)
@@ -203,6 +214,9 @@ func (r *runner) sendEvents(ctx context.Context, probe *http.Client) {
 			r.res.mu.Lock()
 			defer r.res.mu.Unlock()
 			r.res.events[state].add(took, status, status == http.StatusAccepted)
+			if status != 0 {
+				r.res.answered = time.Now()
+			}
 		})
 	}
 }
@@ -309,7 +323,7 @@ func (r *runner) browse(ctx context.Context, c *http.Client, seed uint64) {
 			{"/issues?sort=count", "/issues?sort=count"},
 			{"/issues?range=24h", "/issues?range=24h"},
 			{"/issues?project=N", "/issues?project=" + project},
-			{"/issues?q=…", "/issues?q=Handler" + strconv.Itoa(rng.IntN(fingerprintCount))},
+			{"/issues?q=S", "/issues?q=Handler" + strconv.Itoa(rng.IntN(fingerprintCount))},
 			{"/queue-failures", "/queue-failures"},
 			{"/queue-failures/jobs", "/queue-failures/jobs"},
 		}

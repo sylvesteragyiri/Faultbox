@@ -113,6 +113,23 @@ func TestPrepareAndRun(t *testing.T) {
 	a.WaitProcessed()
 }
 
+// A server that dies overnight mustn't cost the rest of the run.
+func TestReportSaysWhenTheServerStoppedAnswering(t *testing.T) {
+	r := &results{events: map[string]*timing{steady: {}, burst: {}, drain: {}}, pages: map[string]*timing{}}
+	r.events[steady].add(time.Millisecond, 202, true)
+	r.events[steady].add(time.Second, 0, false)
+	r.problem("the server stopped answering, so the run ended early")
+	var out strings.Builder
+	if r.report(&out) {
+		t.Error("the run passed")
+	}
+	for _, want := range []string{"FAIL  events refused at the steady rate: 1", "FAIL  the server stopped answering"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("report lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestRefusesBadFlags(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"other"}, {"prepare"}, {"run"},

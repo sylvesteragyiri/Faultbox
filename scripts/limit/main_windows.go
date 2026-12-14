@@ -1,0 +1,248 @@
+// Command limit runs a server with a hard memory and CPU limit while another
+// program puts load on it, for machines that can't run the container. It uses
+// a Windows job object, which enforces both limits on the real binary.
+//
+//	limit -mem 128 -cpu 0.5 -ready http://127.0.0.1:18090/ready -log server.log faultbox.exe -- load.exe run ...
+//
+// It waits until the server answers at -ready, runs the second program, stops
+// the server as Ctrl+Break would, and prints the memory it used. The exit code
+// is 1 if the second program failed, and 2 if the server didn't survive.
+//
+// The numbers are close to the container's, not the same: the limit here is
+// on committed memory, and Windows hands out CPU time in other slices.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"slices"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var (
+	kernel32              = syscall.NewLazyDLL("kernel32.dll")
+	createJobObject       = kernel32.NewProc("CreateJobObjectW")
+	assignProcess         = kernel32.NewProc("AssignProcessToJobObject")
+	setJobInformation     = kernel32.NewProc("SetInformationJobObject")
+	queryJobInformation   = kernel32.NewProc("QueryInformationJobObject")
+	openProcess           = kernel32.NewProc("OpenProcess")
+	generateConsoleCtrl   = kernel32.NewProc("GenerateConsoleCtrlEvent")
+	setThreadExecution    = kernel32.NewProc("SetThreadExecutionState")
+	errUsage              = errors.New("usage: limit [flags] SERVER [args] -- PROGRAM [args]")
+	errServerDied         = errors.New("the server stopped answering; see its log")
+	createNewProcessGroup = uint32(0x200)
+)
+
+// Names and layouts from winnt.h.
+const (
+	jobAccounting  = 1
+	jobExtended    = 9
+	jobCPURate     = 15
+	limitJobMemory = 0x200
+	limitKillClose = 0x2000
+	cpuRateHardCap = 1 | 4 // enabled, never over it
+	accessForJob   = 0x0001 | 0x0100
+	ctrlBreak      = 1
+	stayAwake      = 0x80000001 // continuous, system required
+)
+
+type basicLimits struct {
+	perProcessTime, perJobTime int64
+	flags                      uint32
+	minWorkingSet              uintptr
+	maxWorkingSet              uintptr
+	activeProcesses            uint32
+	affinity                   uintptr
+	priority, scheduling       uint32
+}
+
+type extendedLimits struct {
+	basic                            basicLimits
+	io                               [6]uint64
+	processMemory, jobMemory         uintptr
+	peakProcessMemory, peakJobMemory uintptr
+}
+
+type cpuRate struct{ flags, rate uint32 }
+
+type accounting struct {
+	user, kernel, periodUser, periodKernel int64
+	faults, total, active, terminated      uint32
+}
+
+// call runs a Windows function that returns 0 when it fails.
+func call(p *syscall.LazyProc, args ...uintptr) (uintptr, error) {
+	r, _, err := p.Call(args...)
+	if r == 0 {
+		return 0, fmt.Errorf("%s: %w", p.Name, err)
+	}
+	return r, nil
+}
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "limit:", err)
+		if errors.Is(err, errServerDied) {
+			os.Exit(2)
+		}
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("limit", flag.ContinueOnError)
+	mem := fs.Int("mem", 128, "memory limit in MB; 0 for none")
+	cpu := fs.Float64("cpu", 0.5, "CPU limit in cores; 0 for none")
+	ready := fs.String("ready", "", "URL that answers 200 once the server is up")
+	logPath := fs.String("log", "server.log", "file for the server's output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	split := slices.Index(fs.Args(), "--")
+	if split < 1 || split == fs.NArg()-1 || *mem < 0 || *cpu < 0 || *cpu > float64(runtime.NumCPU()) || *ready == "" {
+		return errUsage
+	}
+	server, program := fs.Args()[:split], fs.Args()[split+1:]
+
+	// Keep the machine awake while this runs. Windows forgets it on exit.
+	runtime.LockOSThread()
+	_, _ = call(setThreadExecution, stayAwake)
+
+	job, err := newJob(*mem, *cpu)
+	if err != nil {
+		return err
+	}
+	log, err := os.Create(*logPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = log.Close() }()
+	srv := exec.CommandContext(context.Background(), server[0], server[1:]...) //nolint:gosec // G204: running its arguments is the point
+	srv.Stdout, srv.Stderr = log, log
+	// Its own group, so that Ctrl+Break reaches the server alone.
+	srv.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
+	if err := srv.Start(); err != nil {
+		return err
+	}
+	stopped := make(chan error, 1)
+	if err := assign(job, srv.Process.Pid); err != nil {
+		_ = srv.Process.Kill()
+		return err
+	}
+	go func() { stopped <- srv.Wait() }()
+	if err := waitReady(*ready, stopped, 2*time.Minute); err != nil {
+		_ = srv.Process.Kill()
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "server limited to %d MB and %g cores\n", *mem, *cpu)
+
+	started, before := time.Now(), usage(job)
+	prog := exec.CommandContext(context.Background(), program[0], program[1:]...) //nolint:gosec // G204: as above
+	prog.Stdout, prog.Stderr = out, os.Stderr
+	runErr := prog.Run()
+	after := usage(job)
+	select {
+	case err := <-stopped:
+		stopped <- err // for the check below
+	default:
+	}
+	var limits extendedLimits
+	_, _ = call(queryJobInformation, job, jobExtended, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits), 0) //nolint:gosec // G103: Windows API
+	_, _ = fmt.Fprintf(out, "server used at most %.0f MB of memory and %.2f cores on average\n",
+		float64(limits.peakJobMemory)/(1<<20), (after-before).Seconds()/time.Since(started).Seconds())
+
+	// A server that ran out of memory can hang instead of exiting.
+	if err := waitReady(*ready, stopped, 10*time.Second); err != nil {
+		_ = srv.Process.Kill()
+		return errServerDied
+	}
+	_, _ = call(generateConsoleCtrl, ctrlBreak, uintptr(srv.Process.Pid)) //nolint:gosec // G115: a PID is never negative
+	select {
+	case err := <-stopped:
+		if err != nil {
+			return fmt.Errorf("the server didn't shut down cleanly: %w", err)
+		}
+	case <-time.After(30 * time.Second):
+		_ = srv.Process.Kill()
+		return errors.New("the server didn't shut down within 30 seconds")
+	}
+	if runErr != nil {
+		return fmt.Errorf("%s: %w", program[0], runErr)
+	}
+	return nil
+}
+
+func newJob(memMB int, cores float64) (uintptr, error) {
+	job, err := call(createJobObject, 0, 0)
+	if err != nil {
+		return 0, err
+	}
+	var l extendedLimits
+	l.basic.flags = limitKillClose
+	if memMB > 0 {
+		l.basic.flags |= limitJobMemory
+		l.jobMemory = uintptr(memMB) << 20
+	}
+	if _, err := call(setJobInformation, job, jobExtended, uintptr(unsafe.Pointer(&l)), unsafe.Sizeof(l)); err != nil { //nolint:gosec // G103: Windows API
+		return 0, err
+	}
+	if cores > 0 {
+		// In hundredths of a percent of all the machine's CPUs.
+		c := cpuRate{cpuRateHardCap, uint32(max(1, math.Round(cores/float64(runtime.NumCPU())*10_000)))}
+		if _, err := call(setJobInformation, job, jobCPURate, uintptr(unsafe.Pointer(&c)), unsafe.Sizeof(c)); err != nil { //nolint:gosec // G103: Windows API
+			return 0, err
+		}
+	}
+	return job, nil
+}
+
+func assign(job uintptr, pid int) error {
+	h, err := call(openProcess, accessForJob, 0, uintptr(pid)) //nolint:gosec // G115: a PID is never negative
+	if err != nil {
+		return err
+	}
+	defer func() { _ = syscall.CloseHandle(syscall.Handle(h)) }()
+	_, err = call(assignProcess, job, h)
+	return err
+}
+
+// usage is the CPU time the job has used.
+func usage(job uintptr) time.Duration {
+	var a accounting
+	_, _ = call(queryJobInformation, job, jobAccounting, uintptr(unsafe.Pointer(&a)), unsafe.Sizeof(a), 0) //nolint:gosec // G103: Windows API
+	return time.Duration(a.user+a.kernel) * 100
+}
+
+func waitReady(url string, stopped chan error, patience time.Duration) error {
+	client := &http.Client{Timeout: 2 * time.Second}
+	for deadline := time.Now().Add(patience); time.Now().Before(deadline); {
+		select {
+		case err := <-stopped:
+			return fmt.Errorf("the server didn't start; see its log: %w", errors.Join(err, errServerDied))
+		case <-time.After(500 * time.Millisecond):
+		}
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Do(req) //nolint:gosec // G704: the URL is the operator's own flag
+		if err != nil {
+			continue
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return nil
+		}
+	}
+	return fmt.Errorf("the server wasn't ready after %s", patience)
+}

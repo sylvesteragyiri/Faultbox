@@ -37,3 +37,5 @@ docs
 *.db
 *.db-wal
 *.db-shm
+# Stress test databases, logs and results (scripts/stress.ps1)
+/data/stress/

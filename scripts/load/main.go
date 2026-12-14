@@ -3,8 +3,8 @@
 // 20 events a second with bursts of 200, five people on the dashboard, and a
 // database that already holds a million events.
 //
-//	go run ./scripts/load prepare -db load.db                       # 1,000,000 events; about 25 GB
-//	go run ./scripts/load prepare -db load.db -events 0 -outgoing 10  # adds outgoing calls to it
+//	go run ./scripts/load prepare -db load.db                       # 1,000,000 events; about 22 GB
+//	go run ./scripts/load prepare -db load.db -events 0 -outgoing 10    # adds outgoing calls to it
 //	go run ./scripts/load run -target load.db.json -url http://localhost:8080 -outgoing 10
 //
 // prepare writes the database and, next to it, a .json file with the API

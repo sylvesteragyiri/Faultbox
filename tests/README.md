@@ -25,3 +25,5 @@ go test -race ./...               # with the race detector (needs cgo; on by def
 FAULTBOX_LOAD=5000 go test -run TestIngestLoad -v ./tests/integration/   # opt-in load test
 FAULTBOX_SEED=200000 go test -run TestDashboardPerformance -v -timeout 30m ./tests/integration/   # opt-in dashboard timing
 ```
+
+The stress test, with the server limited to 128 MB and half a CPU, is `scripts/stress.ps1`. See `docs/operations/load-testing.md`.
