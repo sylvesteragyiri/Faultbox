@@ -156,6 +156,28 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 
+  // Email channels: switch off the fields of the provider that isn't chosen
+  // (CSS hides them), so the browser checks and sends only the visible ones.
+  function syncProvider() {
+    var chosen = document.querySelector('.channel-editor input[name="provider"]:checked');
+    if (!chosen) return;
+    document.querySelectorAll(".channel-editor fieldset[data-provider]").forEach(function (set) {
+      set.disabled = set.getAttribute("data-provider") !== chosen.value;
+      set.querySelectorAll("[data-required]").forEach(function (el) { el.required = true; });
+    });
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.name === "provider") syncProvider();
+    // The usual port follows the security mode, unless another port was typed.
+    if (e.target.name === "security" && e.target.form) {
+      var port = e.target.form.querySelector('input[name="port"]');
+      var usual = e.target.selectedOptions[0].getAttribute("data-port");
+      if (port && usual && /^(|465|587)$/.test(port.value)) port.value = usual;
+    }
+  });
+  window.addEventListener("pageshow", syncProvider); // Back can restore the other choice
+  syncProvider();
+
   // Issue bulk actions use associated checkboxes so the table can remain
   // semantic and the action bar can stay above the horizontally scrollable table.
   // Read the form's ID with getAttribute: the checkboxes are named "id", so

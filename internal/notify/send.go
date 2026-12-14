@@ -100,7 +100,12 @@ type Mailer interface {
 	Send(ctx context.Context, cfg store.ChannelConfig, password string, from string, to []string, msg []byte) error
 }
 
+// sendEmail delivers through the channel's provider. password is the SMTP
+// password or the Resend API key.
 func (n *Notifier) sendEmail(ctx context.Context, c store.Channel, password string, msg Message) error {
+	if c.Config.EmailProvider() == store.ProviderResend {
+		return n.sendResend(ctx, c, password, msg)
+	}
 	from, err := mail.ParseAddress(c.Config.From)
 	if err != nil {
 		return permanent(fmt.Errorf("invalid From address: %w", err))

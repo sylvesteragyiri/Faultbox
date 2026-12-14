@@ -1,5 +1,5 @@
 // Package notify raises alerts from stored events and delivers them by email
-// and webhook (PRD §4.7, M6).
+// (SMTP or the Resend API) and webhook (PRD §4.7, M6).
 //
 // It is built so that notifications can never slow down ingestion:
 //
@@ -51,6 +51,7 @@ type Options struct {
 	Version       string
 	Mailer        Mailer       // nil: real SMTP
 	HTTPClient    *http.Client // nil: 10 s timeout, no redirects
+	ResendURL     string       // "": the real Resend API
 	QueueSize     int
 	Workers       int
 	SweepInterval time.Duration
@@ -126,6 +127,9 @@ func New(opts Options) *Notifier {
 	}
 	if opts.Mailer == nil {
 		opts.Mailer = SMTPMailer{}
+	}
+	if opts.ResendURL == "" {
+		opts.ResendURL = ResendURL
 	}
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{
@@ -570,7 +574,7 @@ func (n *Notifier) deliver(ctx context.Context, id int64) {
 		n.markFailed(ctx, row, attempts, "stored message is unreadable: "+err.Error())
 		return
 	}
-	msg.DeliveryID, msg.SentAt = row.ID, n.now().UTC()
+	msg.DeliveryID, msg.SentAt, msg.raisedAt = row.ID, n.now().UTC(), row.CreatedAt
 
 	switch c.Kind {
 	case store.ChannelWebhook:

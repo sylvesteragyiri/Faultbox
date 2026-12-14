@@ -3,6 +3,8 @@ package dashboard
 import (
 	"errors"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,7 +15,7 @@ import (
 )
 
 // channelForm is the channel editor's state, re-rendered on validation
-// errors. The SMTP password is never sent back to the browser.
+// errors. The SMTP password and the Resend API key are never sent back to the browser.
 type channelForm struct {
 	ID              int64
 	Kind            string
@@ -31,6 +33,7 @@ type channelForm struct {
 	OutgoingCalls   string
 	Cooldown        string
 	// Email
+	Provider string
 	Host     string
 	Port     string
 	Security string
@@ -40,8 +43,23 @@ type channelForm struct {
 	// Webhook
 	URL string
 
-	HasSecret bool
-	Error     string
+	// SecretOf is the email provider the stored secret belongs to; empty when
+	// there is none. A secret is never carried over to another provider.
+	SecretOf string
+	Error    string
+}
+
+// HasPassword reports whether an SMTP password is stored.
+func (f channelForm) HasPassword() bool { return f.SecretOf == store.ProviderSMTP }
+
+// HasAPIKey reports whether a Resend API key is stored.
+func (f channelForm) HasAPIKey() bool { return f.SecretOf == store.ProviderResend }
+
+func secretOf(c store.Channel) string {
+	if c.Kind != store.ChannelEmail || !c.HasSecret() {
+		return ""
+	}
+	return c.Config.EmailProvider()
 }
 
 func newChannelForm(kind string) channelForm {
@@ -51,7 +69,7 @@ func newChannelForm(kind string) channelForm {
 		OutgoingPercent: "0", OutgoingP95: "0", OutgoingCalls: strconv.Itoa(store.DefaultOutgoingMinCalls),
 	}
 	if kind == store.ChannelEmail {
-		f.Port, f.Security = "587", store.SMTPStartTLS
+		f.Provider, f.Port, f.Security = store.ProviderSMTP, "587", store.SMTPStartTLS
 	}
 	return f
 }
@@ -67,7 +85,13 @@ func formFromChannel(c store.Channel) channelForm {
 		Cooldown:      strconv.Itoa(c.Cooldown),
 		Host:          c.Config.Host, Security: c.Config.Security, Username: c.Config.Username,
 		From: c.Config.From, To: strings.Join(c.Config.To, ", "), URL: c.Config.URL,
-		HasSecret: c.HasSecret(),
+		SecretOf: secretOf(c),
+	}
+	if c.Kind == store.ChannelEmail {
+		f.Provider = c.Config.EmailProvider()
+		if f.Provider != store.ProviderSMTP {
+			f.Port, f.Security = "587", store.SMTPStartTLS // ready for a switch to SMTP
+		}
 	}
 	if c.ProjectID > 0 {
 		f.Project = strconv.FormatInt(c.ProjectID, 10)
@@ -80,7 +104,7 @@ func formFromChannel(c store.Channel) channelForm {
 
 func parseChannelForm(r *http.Request, kind string) channelForm {
 	v := r.PostFormValue
-	return channelForm{
+	f := channelForm{
 		Kind: kind, Name: v("name"), Enabled: v("enabled") == "1",
 		Project: v("project"), Environments: v("environments"),
 		OnNewIssue: v("on_new_issue") == "1", OnRegression: v("on_regression") == "1",
@@ -92,7 +116,40 @@ func parseChannelForm(r *http.Request, kind string) channelForm {
 		Host:          v("host"), Port: strings.TrimSpace(v("port")), Security: v("security"), Username: v("username"),
 		From: v("from"), To: v("to"), URL: v("url"),
 	}
+	if kind == store.ChannelEmail {
+		if f.Provider = v("provider"); f.Provider == "" {
+			f.Provider = store.ProviderSMTP
+		}
+		// The browser leaves out the fields of the provider that isn't chosen.
+		if f.Provider != store.ProviderSMTP {
+			f.Port, f.Security = "587", store.SMTPStartTLS
+		}
+	}
+	return f
 }
+
+// emailSecret reads the submitted SMTP password or Resend API key. replace is
+// false when the stored secret stays as it is.
+func (f channelForm) emailSecret(r *http.Request) (plain string, replace bool, err error) {
+	if f.Provider == store.ProviderResend {
+		key := strings.TrimSpace(r.PostFormValue("api_key"))
+		switch {
+		case key == "" && f.HasAPIKey():
+			return "", false, nil
+		case key == "":
+			return "", false, &store.ValidationError{Msg: "Enter a Resend API key."}
+		case !resendKeyRe.MatchString(key):
+			return "", false, &store.ValidationError{Msg: "That isn't a Resend API key. Keys start with re_."}
+		}
+		return key, true, nil
+	}
+	if pw := r.PostFormValue("password"); pw != "" {
+		return pw, true, nil
+	}
+	return "", r.PostFormValue("clear_password") == "1" || f.HasAPIKey(), nil
+}
+
+var resendKeyRe = regexp.MustCompile(`^re_[A-Za-z0-9_-]{1,250}$`)
 
 // channel turns the form into a validated channel, without its secret.
 func (f channelForm) channel() (store.Channel, error) {
@@ -141,6 +198,7 @@ func (f channelForm) channel() (store.Channel, error) {
 	}
 	c.Config = store.ChannelConfig{Host: f.Host, Security: f.Security, Username: f.Username, From: f.From, URL: f.URL}
 	if f.Kind == store.ChannelEmail {
+		c.Config.Provider = f.Provider
 		if c.Config.Port, err = num(f.Port, "The SMTP port"); err != nil {
 			return c, err
 		}
@@ -166,12 +224,22 @@ func (h *Handler) notificationsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := r.URL.Query().Get("status")
-	history, err := h.store.ListNotifications(ctx, store.NotificationFilter{Status: status, Limit: 50})
+	switch status {
+	case store.NotificationPending, store.NotificationSent, store.NotificationFailed:
+	default:
+		status = ""
+	}
+	history, err := h.store.ListNotifications(ctx, store.NotificationFilter{Status: status, Limit: historyLimit})
 	if err != nil {
 		h.serverError(w, err)
 		return
 	}
 	stats, err := h.store.NotificationStats(ctx, time.Now().Add(-24*time.Hour))
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	last, err := h.store.LastDeliveries(ctx)
 	if err != nil {
 		h.serverError(w, err)
 		return
@@ -190,19 +258,37 @@ func (h *Handler) notificationsPage(w http.ResponseWriter, r *http.Request) {
 		"Status":   status,
 		"Stats":    stats,
 		"Enabled":  enabled,
+		"Last":     last,
+		"Limit":    historyLimit,
+		"Waiting":  deliveryDue(history, time.Now()),
 	})
 	pg.Flash = notificationFlash(r.URL.Query().Get("done"))
 	h.render(w, http.StatusOK, "notifications", "", pg)
+}
+
+// historyLimit is how many deliveries the Alerts page lists.
+const historyLimit = 50
+
+// deliveryDue reports whether a listed delivery is about to be attempted, so
+// the page should look again in a moment.
+func deliveryDue(rows []store.Notification, now time.Time) bool {
+	return slices.ContainsFunc(rows, func(n store.Notification) bool {
+		return n.Status == store.NotificationPending && !n.NextAttemptAt.After(now)
+	})
 }
 
 func notificationFlash(done string) string {
 	switch done {
 	case "saved":
 		return "Channel saved."
+	case "created":
+		return "Channel saved. Send a test to check that it delivers."
+	case "saved-test":
+		return "Channel saved and a test queued. Its result appears on this page."
 	case "deleted":
 		return "Channel deleted."
 	case "test":
-		return "Test notification queued. Its delivery appears in the history below."
+		return "Test notification queued. Its result appears on this page."
 	case "retry":
 		return "Delivery queued again."
 	case "on":
@@ -232,6 +318,7 @@ func (h *Handler) renderChannelForm(w http.ResponseWriter, r *http.Request, stat
 	}
 	pg := h.newPage(r, title, "notifications", map[string]any{
 		"Form": form, "Projects": projects, "History": history, "P95Limits": store.OutgoingP95Limits,
+		"Waiting": deliveryDue(history, time.Now()),
 	})
 	pg.Flash = notificationFlash(r.URL.Query().Get("done"))
 	h.render(w, status, "notification_channel", "", pg)
@@ -242,7 +329,11 @@ func (h *Handler) channelNew(w http.ResponseWriter, r *http.Request) {
 	if kind != store.ChannelEmail && kind != store.ChannelWebhook {
 		kind = store.ChannelWebhook
 	}
-	h.renderChannelForm(w, r, http.StatusOK, newChannelForm(kind))
+	form := newChannelForm(kind)
+	if kind == store.ChannelEmail && r.URL.Query().Get("provider") == store.ProviderResend {
+		form.Provider = store.ProviderResend
+	}
+	h.renderChannelForm(w, r, http.StatusOK, form)
 }
 
 func (h *Handler) channelCreate(w http.ResponseWriter, r *http.Request) {
@@ -253,6 +344,12 @@ func (h *Handler) channelCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	form := parseChannelForm(r, kind)
 	c, err := form.channel()
+	// Email: the SMTP password, if any, or the Resend API key. Webhook: a
+	// generated signing secret, shown once after creation.
+	var plain string
+	if err == nil && kind == store.ChannelEmail {
+		plain, _, err = form.emailSecret(r)
+	}
 	if msg, ok := validationMessage(err); ok {
 		form.Error = msg
 		h.renderChannelForm(w, r, http.StatusUnprocessableEntity, form)
@@ -263,13 +360,7 @@ func (h *Handler) channelCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Email: the SMTP password, if any. Webhook: a generated signing secret,
-	// shown once after creation.
-	var plain string
-	switch kind {
-	case store.ChannelEmail:
-		plain = r.PostFormValue("password")
-	case store.ChannelWebhook:
+	if kind == store.ChannelWebhook {
 		if plain, err = notify.NewWebhookSecret(); err != nil {
 			h.serverError(w, err)
 			return
@@ -293,7 +384,20 @@ func (h *Handler) channelCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderSecret(w, r, c, plain, true)
 		return
 	}
-	http.Redirect(w, r, "/notifications?done=saved", http.StatusSeeOther)
+	h.channelSaved(w, r, id, "created")
+}
+
+// channelSaved returns to the channel's page, after queuing a test when the
+// form was sent with "Save and send test".
+func (h *Handler) channelSaved(w http.ResponseWriter, r *http.Request, id int64, done string) {
+	if r.PostFormValue("then") == "test" {
+		if _, err := h.notifier().SendTest(r.Context(), id); err != nil {
+			h.serverError(w, err)
+			return
+		}
+		done = "saved-test"
+	}
+	http.Redirect(w, r, "/notifications/channels/"+strconv.FormatInt(id, 10)+"?done="+done, http.StatusSeeOther)
 }
 
 func (h *Handler) renderSecret(w http.ResponseWriter, r *http.Request, c store.Channel, secret string, created bool) {
@@ -335,8 +439,16 @@ func (h *Handler) channelUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := parseChannelForm(r, old.Kind)
-	form.ID, form.HasSecret = old.ID, old.HasSecret()
+	form.ID, form.SecretOf = old.ID, secretOf(old)
 	c, err := form.channel()
+	// A blank password or key keeps the stored one, unless the provider changed.
+	var (
+		plain   string
+		replace bool
+	)
+	if err == nil && old.Kind == store.ChannelEmail {
+		plain, replace, err = form.emailSecret(r)
+	}
 	if msg, ok := validationMessage(err); ok {
 		form.Error = msg
 		h.renderChannelForm(w, r, http.StatusUnprocessableEntity, form)
@@ -346,17 +458,10 @@ func (h *Handler) channelUpdate(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
-	// A blank password keeps the stored one; "clear_password" removes it.
-	replace := false
-	if old.Kind == store.ChannelEmail {
-		if pw := r.PostFormValue("password"); pw != "" {
-			if c.Secret, err = auth.Seal(h.opts.EncryptionKey, []byte(pw)); err != nil {
-				h.serverError(w, err)
-				return
-			}
-			replace = true
-		} else if r.PostFormValue("clear_password") == "1" {
-			replace = true
+	if plain != "" {
+		if c.Secret, err = auth.Seal(h.opts.EncryptionKey, []byte(plain)); err != nil {
+			h.serverError(w, err)
+			return
 		}
 	}
 	if err := h.store.UpdateChannel(r.Context(), c, replace); err != nil {
@@ -364,7 +469,7 @@ func (h *Handler) channelUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.notifier().InvalidateChannels()
-	http.Redirect(w, r, "/notifications/channels/"+strconv.FormatInt(c.ID, 10)+"?done=saved", http.StatusSeeOther)
+	h.channelSaved(w, r, c.ID, "saved")
 }
 
 func (h *Handler) channelSetEnabled(w http.ResponseWriter, r *http.Request) {

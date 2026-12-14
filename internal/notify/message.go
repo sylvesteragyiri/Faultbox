@@ -28,6 +28,8 @@ type Message struct {
 	RedisMemory *RedisMemory `json:"redis_memory,omitempty"`
 	Outgoing    *Outgoing    `json:"outgoing,omitempty"`
 	SentAt      time.Time    `json:"sent_at"` // set when sent
+
+	raisedAt time.Time // set when sent
 }
 
 // RedisMemory describes a Redis memory threshold crossing.

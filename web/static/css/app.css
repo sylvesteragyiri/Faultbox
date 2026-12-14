@@ -764,6 +764,22 @@ fieldset .check input { flex: none; margin-top: .12rem; }
 .plain-list { margin: 0; padding-left: 1.1rem; display: grid; gap: .45rem; color: var(--text-2); }
 .danger-zone { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); }
 .narrow-wide { max-width: 760px; }
+.channel-last { max-width: 34ch; }
+.plain-list + p { margin-top: .85rem; }
+/* Option cards: links, or labels around a radio button. */
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: .65rem; }
+.choices-start { max-width: 760px; margin: 1.25rem auto 0; text-align: left; }
+.choice { display: flex; align-items: flex-start; gap: .6rem; padding: .7rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: .82rem; cursor: pointer; transition: border-color .15s var(--ease), background .15s var(--ease); }
+.choice:hover { border-color: var(--accent); color: var(--text); }
+.choice > span { display: grid; gap: .15rem; }
+.choice strong { font-weight: 600; }
+.choice .icon { flex: none; margin-top: .1rem; color: var(--muted); }
+.choice input { flex: none; width: 1rem; height: 1rem; margin: .12rem 0 0; accent-color: var(--accent); }
+.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-softer); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Only the chosen email provider's fields and help show, also without JavaScript. */
+.channel-editor:has(input[name="provider"][value="resend"]:checked) [data-provider="smtp"],
+.channel-editor:has(input[name="provider"][value="smtp"]:checked) [data-provider="resend"] { display: none; }
 
 /* ---- segmented control ---- */
 .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-3); border-radius: 10px; flex-wrap: wrap; }

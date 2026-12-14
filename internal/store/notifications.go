@@ -41,9 +41,17 @@ const (
 	SMTPNone     = "none"     // no encryption: only for a local relay
 )
 
+// Email providers: how an email channel hands its messages over.
+const (
+	ProviderSMTP   = "smtp"
+	ProviderResend = "resend" // the Resend web API; the channel's secret is its API key
+)
+
 // ChannelConfig holds a channel's non-secret settings, stored as JSON.
 type ChannelConfig struct {
-	// Email
+	// Email. Provider is empty on channels saved before Resend was added:
+	// read it with EmailProvider.
+	Provider string   `json:"provider,omitempty"`
 	Host     string   `json:"host,omitempty"`
 	Port     int      `json:"port,omitempty"`
 	Security string   `json:"security,omitempty"`
@@ -52,6 +60,14 @@ type ChannelConfig struct {
 	To       []string `json:"to,omitempty"`
 	// Webhook
 	URL string `json:"url,omitempty"`
+}
+
+// EmailProvider returns the provider of an email channel.
+func (c ChannelConfig) EmailProvider() string {
+	if c.Provider == "" {
+		return ProviderSMTP
+	}
+	return c.Provider
 }
 
 // Channel is a notification destination and the rules for when it fires.
@@ -90,6 +106,17 @@ func (c Channel) WatchesOutgoing() bool { return c.OutgoingFailurePercent > 0 ||
 // milliseconds. Each is a bound of JobBucketBounds: durations are stored in
 // those buckets, so only these can be checked exactly.
 var OutgoingP95Limits = []int64{250, 500, 1000, 2500, 5000, 10_000, 30_000, 60_000}
+
+// TypeLabel names how the channel delivers, for the dashboard.
+func (c Channel) TypeLabel() string {
+	switch {
+	case c.Kind == ChannelWebhook:
+		return "Webhook"
+	case c.Config.EmailProvider() == ProviderResend:
+		return "Email via Resend"
+	}
+	return "Email via SMTP"
+}
 
 // HasSecret reports whether a sealed secret is stored.
 func (c Channel) HasSecret() bool { return len(c.Secret) > 0 }
@@ -137,18 +164,16 @@ func NormalizeChannel(c *Channel) error {
 	switch c.Kind {
 	case ChannelEmail:
 		cfg.URL = ""
-		cfg.Host = strings.TrimSpace(cfg.Host)
-		cfg.Username = strings.TrimSpace(cfg.Username)
-		if cfg.Host == "" || strings.ContainsAny(cfg.Host, " /:") {
-			return invalid("Enter the SMTP server's host name, such as smtp.example.com.")
-		}
-		if cfg.Port < 1 || cfg.Port > 65535 {
-			return invalid("SMTP port must be between 1 and 65535.")
-		}
-		switch cfg.Security {
-		case SMTPStartTLS, SMTPTLS, SMTPNone:
+		cfg.Provider = cfg.EmailProvider()
+		switch cfg.Provider {
+		case ProviderSMTP:
+			if err := normalizeSMTP(cfg); err != nil {
+				return err
+			}
+		case ProviderResend:
+			cfg.Host, cfg.Port, cfg.Security, cfg.Username = "", 0, "", ""
 		default:
-			return invalid("Choose STARTTLS, TLS or no encryption.")
+			return invalid("Choose SMTP or Resend to send the email.")
 		}
 		from, err := mail.ParseAddress(strings.TrimSpace(cfg.From))
 		if err != nil {
@@ -214,6 +239,22 @@ func NormalizeChannel(c *Channel) error {
 		return invalid("Turn on at least one trigger.")
 	}
 	return nil
+}
+
+func normalizeSMTP(cfg *ChannelConfig) error {
+	cfg.Host = strings.TrimSpace(cfg.Host)
+	cfg.Username = strings.TrimSpace(cfg.Username)
+	if cfg.Host == "" || strings.ContainsAny(cfg.Host, " /:") {
+		return invalid("Enter the SMTP server's host name, such as smtp.example.com.")
+	}
+	if cfg.Port < 1 || cfg.Port > 65535 {
+		return invalid("SMTP port must be between 1 and 65535.")
+	}
+	switch cfg.Security {
+	case SMTPStartTLS, SMTPTLS, SMTPNone:
+		return nil
+	}
+	return invalid("Choose STARTTLS, TLS or no encryption.")
 }
 
 const channelColumns = `id, name, kind, enabled, config, secret, COALESCE(project_id, 0), environments,
@@ -501,6 +542,40 @@ func (s *Store) ListNotifications(ctx context.Context, f NotificationFilter) ([]
 			return nil, err
 		}
 		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// LastDelivery is the state of a channel's newest alert.
+type LastDelivery struct {
+	Status    string
+	Attempts  int
+	LastError string
+	CreatedAt time.Time
+}
+
+// LastDeliveries returns the newest alert of every channel that has one.
+func (s *Store) LastDeliveries(ctx context.Context) (map[int64]LastDelivery, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT c.id, h.status, h.attempts, COALESCE(h.last_error, ''), h.created_at
+		   FROM notification_channels c
+		   JOIN notification_history h ON h.id = (
+		        SELECT id FROM notification_history WHERE channel_id = c.id ORDER BY created_at DESC, id DESC LIMIT 1)`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64]LastDelivery{}
+	for rows.Next() {
+		var (
+			id, created int64
+			d           LastDelivery
+		)
+		if err := rows.Scan(&id, &d.Status, &d.Attempts, &d.LastError, &created); err != nil {
+			return nil, err
+		}
+		d.CreatedAt = fromMs(created)
+		out[id] = d
 	}
 	return out, rows.Err()
 }

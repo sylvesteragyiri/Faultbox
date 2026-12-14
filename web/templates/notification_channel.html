@@ -4,7 +4,7 @@
   <div>
     <p class="crumbs"><a href="/notifications">Alerts</a> /</p>
     <h1>{{if $f.ID}}{{$f.Name}}{{else}}New {{if eq $f.Kind "email"}}email{{else}}webhook{{end}} channel{{end}}</h1>
-    <p class="page-sub">{{if eq $f.Kind "email"}}Sends plain-text email through your own SMTP server.{{else}}POSTs a signed JSON payload to your endpoint.{{end}}</p>
+    <p class="page-sub">{{if eq $f.Kind "email"}}Sends plain-text email through Resend or your own SMTP server.{{else}}POSTs a signed JSON payload to your endpoint.{{end}}</p>
   </div>
   {{if $f.ID}}
   <div class="row">
@@ -13,7 +13,7 @@
   {{end}}
 </header>
 
-<div class="grid-2 grid-wide-left">
+<div class="grid-2 grid-wide-left channel-editor">
   <form class="card stack" method="post" action="{{if $f.ID}}/notifications/channels/{{$f.ID}}{{else}}/notifications/channels{{end}}">
     {{template "csrf" .CSRF}}
     <input type="hidden" name="kind" value="{{$f.Kind}}">
@@ -26,18 +26,35 @@
 
     {{if eq $f.Kind "email"}}
     <fieldset>
+      <legend>Send with</legend>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="provider" value="resend" {{if eq $f.Provider "resend"}}checked{{end}}><span><strong>Resend</strong><span class="hint">Web API over HTTPS. Works where SMTP ports are blocked.</span></span></label>
+        <label class="choice"><input type="radio" name="provider" value="smtp" {{if ne $f.Provider "resend"}}checked{{end}}><span><strong>SMTP</strong><span class="hint">Your mail server, or any provider that offers SMTP.</span></span></label>
+      </div>
+    </fieldset>
+    {{/* CSS shows the chosen provider's fields. The server checks what they
+         need: "required" on a hidden field would block the form without
+         JavaScript, so app.js adds it from data-required. */}}
+    <fieldset data-provider="resend">
+      <legend>Resend account</legend>
+      <label>API key
+        <input class="mono" type="password" name="api_key" autocomplete="off" spellcheck="false" placeholder="{{if $f.HasAPIKey}}Saved. Leave blank to keep it{{else}}re_…{{end}}" {{if not $f.HasAPIKey}}data-required{{end}}>
+        <span class="hint">A key with sending access is enough. It is encrypted with a key derived from FAULTBOX_SECRET and never shown again.</span>
+      </label>
+    </fieldset>
+    <fieldset data-provider="smtp">
       <legend>SMTP server</legend>
       <div class="form-grid">
         <label class="span-2">Host
-          <input type="text" name="host" value="{{$f.Host}}" required placeholder="smtp.example.com" autocomplete="off">
+          <input type="text" name="host" value="{{$f.Host}}" data-required placeholder="smtp.example.com" autocomplete="off">
         </label>
         <label>Port
-          <input type="number" name="port" value="{{$f.Port}}" min="1" max="65535" required>
+          <input type="number" name="port" value="{{$f.Port}}" min="1" max="65535" data-required>
         </label>
         <label>Security
           <select name="security">
-            <option value="starttls" {{if eq $f.Security "starttls"}}selected{{end}}>STARTTLS (587)</option>
-            <option value="tls" {{if eq $f.Security "tls"}}selected{{end}}>TLS (465)</option>
+            <option value="starttls" data-port="587" {{if eq $f.Security "starttls"}}selected{{end}}>STARTTLS (587)</option>
+            <option value="tls" data-port="465" {{if eq $f.Security "tls"}}selected{{end}}>TLS (465)</option>
             <option value="none" {{if eq $f.Security "none"}}selected{{end}}>None (local relay only)</option>
           </select>
         </label>
@@ -45,16 +62,18 @@
           <input type="text" name="username" value="{{$f.Username}}" autocomplete="off">
         </label>
         <label>Password
-          <input type="password" name="password" autocomplete="new-password" placeholder="{{if $f.HasSecret}}Saved. Leave blank to keep it{{else}}Optional{{end}}">
+          <input type="password" name="password" autocomplete="new-password" placeholder="{{if $f.HasPassword}}Saved. Leave blank to keep it{{else}}Optional{{end}}">
         </label>
       </div>
-      {{if $f.HasSecret}}<label class="check"><input type="checkbox" name="clear_password" value="1"> Remove the saved password</label>{{end}}
+      {{if $f.HasPassword}}<label class="check"><input type="checkbox" name="clear_password" value="1"> Remove the saved password</label>{{end}}
       <span class="hint">The password is encrypted with a key derived from FAULTBOX_SECRET and is never shown again.</span>
     </fieldset>
     <fieldset>
       <legend>Message</legend>
       <label>From
         <input type="text" name="from" value="{{$f.From}}" required placeholder="Faultbox &lt;alerts@example.com&gt;">
+        <span class="hint" data-provider="resend">Use an address on a domain you verified in Resend.</span>
+        <span class="hint" data-provider="smtp">Use an address your SMTP server may send from.</span>
       </label>
       <label>To
         <textarea name="to" rows="2" required placeholder="oncall@example.com, dev-team@example.com">{{$f.To}}</textarea>
@@ -135,11 +154,46 @@
 
     <div class="row">
       <button class="btn btn-primary" type="submit">{{if $f.ID}}Save channel{{else}}Create channel{{end}}</button>
+      {{if or $f.ID (eq $f.Kind "email")}}<button class="btn" type="submit" name="then" value="test">Save and send test</button>{{end}}
       <a class="btn" href="/notifications">Cancel</a>
     </div>
   </form>
 
   <div class="stack">
+    {{if $f.ID}}
+    <section class="card" id="last-delivery"{{if .Data.Waiting}} hx-get="/notifications/channels/{{$f.ID}}" hx-trigger="load delay:2s" hx-select="#last-delivery" hx-select-oob="#history" hx-swap="outerHTML"{{end}}>
+      <h2>Last delivery</h2>
+      <div class="stack-sm small" role="status">
+      {{with .Data.History}}{{with index . 0}}
+        <div class="row">
+          {{if eq .Status "sent"}}<span class="badge badge-ok">Delivered</span>{{else if eq .Status "failed"}}<span class="badge badge-off">Failed</span>{{else if .Attempts}}<span class="badge badge-warn">Retrying</span>{{else}}<span class="badge badge-warn">Sending</span>{{end}}
+          <span class="tag">{{triggerLabel .Trigger}}</span>
+          <time class="muted" datetime="{{isoTime .CreatedAt}}" title="{{datetime .CreatedAt}}">{{timeago .CreatedAt}}</time>
+        </div>
+        {{if .LastError}}<div class="error-text">{{.LastError}}</div>{{end}}
+      {{end}}{{else}}<span class="muted">Nothing sent yet. Send a test to check that this channel delivers.</span>{{end}}
+      </div>
+    </section>
+    {{end}}
+    {{if eq $f.Kind "email"}}
+    <section class="card" data-provider="resend">
+      <h2>Setting up Resend</h2>
+      <ol class="plain-list small">
+        <li><a href="https://resend.com/domains" target="_blank" rel="noopener noreferrer">Add and verify your domain</a>.</li>
+        <li><a href="https://resend.com/api-keys" target="_blank" rel="noopener noreferrer">Create an API key</a> with sending access.</li>
+        <li>Paste the key here and use a From address on that domain.</li>
+      </ol>
+      <p class="small muted">No domain yet? Send from <code>onboarding@resend.dev</code>. Resend then only delivers to your own account's address.</p>
+    </section>
+    <section class="card" data-provider="smtp">
+      <h2>Setting up SMTP</h2>
+      <ul class="plain-list small">
+        <li>Port 587 with STARTTLS suits most providers. Use 465 for TLS.</li>
+        <li>If your account uses two-factor sign-in, you may need an app password.</li>
+        <li>Many cloud hosts block outgoing SMTP ports. If connections time out, Resend works over HTTPS.</li>
+      </ul>
+    </section>
+    {{end}}
     {{if eq $f.Kind "webhook"}}
     <section class="card">
       <h2>Verifying requests</h2>
@@ -155,7 +209,7 @@
     <section class="card">
       <h2>How alerts are delivered</h2>
       <ul class="plain-list small">
-        <li>Alerts are queued separately from ingestion, so slow SMTP or webhook targets never delay storing events.</li>
+        <li>Alerts are queued separately from ingestion, so a slow target never delays storing events.</li>
         <li>Failed deliveries are retried after 30 s, 2 min, 10 min, 30 min and 2 h, then marked failed. Client errors (4xx) and rejected recipients fail straight away.</li>
         <li>Every attempt is recorded in the delivery history.</li>
       </ul>
@@ -173,9 +227,9 @@
 </div>
 
 {{if $f.ID}}
-<section class="card table-wrap">
+<section class="card table-wrap" id="history">
   <div class="section-head table-title"><h2>Recent deliveries</h2></div>
-  {{template "delivery_rows" (dict "Rows" .Data.History "CSRF" .CSRF "ShowChannel" false)}}
+  {{template "delivery_rows" (dict "Rows" .Data.History "CSRF" .CSRF "ShowChannel" false "Status" "" "Limit" 20)}}
 </section>
 {{end}}
 {{end}}

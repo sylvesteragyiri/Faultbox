@@ -1,4 +1,5 @@
-{{/* Delivery history rows, shared by the notifications and channel pages. */}}
+{{/* Delivery history rows, shared by the notifications and channel pages.
+     Expects "Rows", "CSRF", "ShowChannel", "Status" (the filter) and "Limit". */}}
 {{define "delivery_rows"}}
 {{if .Rows}}
 <table>
@@ -24,7 +25,11 @@
     </tr>
   {{end}}
   </tbody>
+  {{if eq (len .Rows) .Limit}}<tfoot><tr><td colspan="5" class="muted small">The latest {{.Limit}} deliveries.</td></tr></tfoot>{{end}}
 </table>
+{{else if eq .Status "failed"}}<p class="muted table-empty">No failed deliveries.</p>
+{{else if eq .Status "pending"}}<p class="muted table-empty">Nothing is waiting to be delivered.</p>
+{{else if eq .Status "sent"}}<p class="muted table-empty">Nothing has been delivered yet.</p>
 {{else}}
 <p class="muted table-empty">No deliveries yet. Alerts appear here as soon as a channel fires.</p>
 {{end}}

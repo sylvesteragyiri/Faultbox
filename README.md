@@ -7,7 +7,7 @@ Lightweight, self-hosted error and queue monitoring for Laravel applications.
 > - **M3:** the Laravel package, [`faultbox/laravel`](https://github.com/sylvesteragyiri/faultbox-laravel).
 > - **M4:** the issues dashboard: lists, filters, search, issue detail, and resolve/ignore/reopen.
 > - **M5:** the queue failures dashboard, failed-job list and detail.
-> - **M6:** email and webhook notifications.
+> - **M6:** email (SMTP or Resend) and webhook notifications.
 > - **Next:** operations and hardening (M7).
 >
 > See [docs/product/roadmap.md](../docs/product/roadmap.md).
@@ -27,7 +27,7 @@ Lightweight, self-hosted error and queue monitoring for Laravel applications.
    FAULTBOX_PUBLIC_URL=http://localhost:8080
    ```
 
-   Keep `FAULTBOX_SECRET` the same forever. It signs CSRF tokens and encrypts stored notification secrets, so changing it makes saved SMTP passwords and webhook secrets unreadable. If you already ran `scripts/dev.ps1` or `scripts/dev.sh`, the `.env` they created works as is.
+   Keep `FAULTBOX_SECRET` the same forever. It signs CSRF tokens and encrypts stored notification secrets, so changing it makes saved SMTP passwords, Resend API keys and webhook secrets unreadable. If you already ran `scripts/dev.ps1` or `scripts/dev.sh`, the `.env` they created works as is.
 
 2. Start it:
 
