@@ -1015,10 +1015,6 @@ label { font-size: .82rem; gap: .3rem; }
     border-right: 0; border-bottom: 1px solid var(--border);
   }
   .brand { height: 52px; border: 0; margin: 0; }
-  .nav { order: 3; flex-basis: 100%; display: flex; overflow-x: auto; scrollbar-width: none; gap: 2px; }
-  .nav-label { display: none; }
-  .nav ul { display: flex; gap: 2px; }
-  .nav li a { white-space: nowrap; padding: .4rem .6rem; }
   .sidebar-foot { margin: 0 0 0 auto; padding: 0; border: 0; background: none; }
   .user-meta { display: none; }
   .topbar { position: static; padding: .6rem 1rem; height: auto; flex-wrap: wrap; gap: .5rem; }
@@ -1105,28 +1101,35 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .scope-label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .74rem; font-weight: 500; }
 .scope-label .icon { width: 14px; height: 14px; }
 .scope-panel select { width: 100%; color: var(--text); text-overflow: ellipsis; }
-.nav { gap: .35rem; min-height: 0; overflow-y: auto; align-content: start; padding: 0 .2rem; }
+/* .nav-scroll is the one-row menu on small screens; on desktop its two navs
+   are laid out by the sidebar itself. Only the first gives way in a short
+   window, so Projects, Alerts and Settings always stay in reach. */
+.nav-scroll { display: contents; }
+.nav { gap: .15rem; flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; align-content: start; }
+.nav-bottom { flex: none; overflow: visible; padding-top: .5rem; border-top: 1px solid var(--border); }
 .nav ul { gap: 2px; }
-.nav-label { margin: .8rem .55rem .2rem; font-size: .63rem; letter-spacing: .08em; }
-.nav-label-hidden { display: none; }
-.nav li a { min-height: 34px; padding: .38rem .55rem; border-radius: 7px; font-size: .82rem; }
+.nav-label { margin: .85rem 0 .25rem; padding: 0 .6rem; font-size: .66rem; letter-spacing: .07em; }
+.nav li a { min-height: 34px; padding: .38rem .6rem; border-radius: 8px; font-size: .82rem; }
+.nav li a:focus-visible { outline-offset: -2px; } /* the scroll area would clip it */
 .nav li a .icon { width: 16px; height: 16px; }
 .nav li a[aria-current="page"] { background: var(--nav-active); color: var(--text); font-weight: 600; }
 .nav li a[aria-current="page"] .icon { color: var(--accent); }
 .nav-count { margin-left: auto; min-width: 18px; padding: .05rem .3rem; border-radius: 5px; background: var(--surface-3); color: var(--text-2); text-align: center; font-size: .69rem; font-variant-numeric: tabular-nums; }
+.nav li a[aria-current="page"] .nav-count { background: var(--surface); color: var(--text); } /* same gray as the active row otherwise */
 .sidebar-spacer { flex: 1; min-height: .5rem; }
 .system-banner { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: .15rem .5rem; padding: .65rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: .75rem; font-weight: 600; }
 .system-banner .icon { width: 15px; height: 15px; }
 .system-banner small { grid-column: 2; font-weight: 450; color: var(--text-2); }
-.sidebar-foot { position: relative; padding: .25rem 0 0; }
+.sidebar-foot { position: relative; display: block; margin: 0; padding: .4rem 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; }
 .user-menu { position: relative; }
-.user-menu > summary { list-style: none; display: flex; align-items: center; gap: .6rem; padding: .5rem .35rem; border-radius: 8px; cursor: pointer; }
+.user-menu > summary { list-style: none; display: flex; align-items: center; gap: .6rem; padding: .45rem; border-radius: 8px; cursor: pointer; }
 .user-menu > summary::-webkit-details-marker { display: none; }
-.user-menu > summary:hover { background: var(--surface-2); }
+.user-menu > summary:hover, .user-menu[open] > summary { background: var(--surface-2); }
 .user-menu .avatar { width: 26px; height: 26px; }
 .user-menu .user-meta { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
 .user-email { color: var(--text); font-size: .77rem; }
-.user-more { color: var(--muted); letter-spacing: .08em; }
+.user-more { display: grid; flex: none; color: var(--muted); }
+.user-more .icon { width: 16px; height: 16px; }
 .user-popover { position: absolute; z-index: 40; left: 0; bottom: calc(100% + .35rem); width: 100%; padding: .7rem; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-lg); }
 .menu-label { display: block; margin: 0 0 .4rem .25rem; color: var(--muted); font-size: .68rem; }
 .user-popover .theme-switch { width: 100%; justify-content: space-around; margin-bottom: .55rem; }
@@ -1273,7 +1276,14 @@ details[open] > summary .chevron { transform: rotate(180deg); }
   .scope-menu { max-width: min(240px, calc(100% - 68px)); }
   .scope-menu > summary { min-height: 40px; }
   .scope-panel { top: calc(100% + .4rem); }
-  .nav { order: 3; flex-basis: 100%; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0; }
+  /* One row that scrolls sideways; the faded edge shows there is more. */
+  .nav-scroll {
+    order: 3; flex: 1 0 100%; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; padding-right: 28px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .nav { flex: none; display: flex; gap: 2px; overflow: visible; }
+  .nav-bottom { margin-left: .4rem; padding: 0 0 0 .4rem; border-top: 0; border-left: 1px solid var(--border); }
   .nav ul { display: flex; flex: none; gap: 2px; }
   .nav > .nav-label { display: none; }
   .nav li a { min-height: 32px; padding: .35rem .5rem; white-space: nowrap; }

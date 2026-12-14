@@ -150,6 +150,11 @@
   document.addEventListener("htmx:afterSettle", syncBulk);
   syncBulk();
 
+  // The menu scrolls sideways on small screens and down in short windows:
+  // bring the current page's link into view.
+  var current = document.querySelector('.nav-scroll [aria-current="page"]');
+  if (current) current.scrollIntoView({ block: "nearest", inline: "center" });
+
   // <details data-menu> dropdowns close on Escape, on a click outside, and
   // when another menu opens.
   function closeMenus(except) {

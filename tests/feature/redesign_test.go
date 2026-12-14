@@ -2,6 +2,7 @@ package feature
 
 import (
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,6 +115,20 @@ func TestV2SidebarShowsScopeAndGroupedMenus(t *testing.T) {
 	} {
 		if !contains(body, want) {
 			t.Errorf("v2 sidebar is missing %q", want)
+		}
+	}
+	if !contains(body, `class="user-menu" data-menu`) || contains(body, `aria-hidden="true">...<`) {
+		t.Error("the account menu should be a data-menu dropdown with an icon, not a text ellipsis")
+	}
+	// Exactly one item is current, also on pages below a menu item.
+	current := regexp.MustCompile(`<li><a href="([^"]+)" aria-current="page">`)
+	for path, want := range map[string]string{
+		"/": "/", "/issues": "/issues", "/jobs": "/jobs", "/queue-failures": "/jobs", "/queue-failures/jobs": "/jobs",
+		"/cache": "/cache", "/redis": "/redis", "/projects/new": "/projects", "/settings": "/settings",
+	} {
+		m := current.FindAllStringSubmatch(a.Get(path).Body, -1)
+		if len(m) != 1 || m[0][1] != want {
+			t.Errorf("%s: current menu items %v, want only %s", path, m, want)
 		}
 	}
 	if contains(body, `class="topbar"`) || contains(body, `id="global-search"`) {
