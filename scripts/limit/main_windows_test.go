@@ -54,7 +54,7 @@ func TestRunsTheProgramAndStopsTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, log)
 	}
-	if !strings.Contains(out, "load done") || !strings.Contains(out, "server used at most") {
+	if !strings.Contains(out, "load done") || !strings.Contains(out, "server used at most") || !strings.Contains(out, "disk stalled") {
 		t.Errorf("output: %s", out)
 	}
 	if !strings.Contains(log, "clean shutdown") {

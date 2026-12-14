@@ -146,11 +146,13 @@ func run(args []string, out io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(out, "server limited to %d MB and %g cores\n", *mem, *cpu)
 
+	disk := watchDisk(*logPath + ".disk")
 	started, before := time.Now(), usage(job)
 	prog := exec.CommandContext(context.Background(), program[0], program[1:]...) //nolint:gosec // G204: as above
 	prog.Stdout, prog.Stderr = out, os.Stderr
 	runErr := prog.Run()
 	after := usage(job)
+	stalls, longest := disk()
 	select {
 	case err := <-stopped:
 		stopped <- err // for the check below
@@ -160,6 +162,7 @@ func run(args []string, out io.Writer) error {
 	_, _ = call(queryJobInformation, job, jobExtended, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits), 0) //nolint:gosec // G103: Windows API
 	_, _ = fmt.Fprintf(out, "server used at most %.0f MB of memory and %.2f cores on average\n",
 		float64(limits.peakJobMemory)/(1<<20), (after-before).Seconds()/time.Since(started).Seconds())
+	_, _ = fmt.Fprintf(out, "this PC's disk stalled %d times for longer than %s; its slowest write took %s\n", stalls, stall, longest.Round(time.Millisecond))
 
 	// A server that ran out of memory can hang instead of exiting.
 	if err := waitReady(*ready, stopped, 10*time.Second); err != nil {
@@ -221,6 +224,50 @@ func usage(job uintptr) time.Duration {
 	var a accounting
 	_, _ = call(queryJobInformation, job, jobAccounting, uintptr(unsafe.Pointer(&a)), unsafe.Sizeof(a), 0) //nolint:gosec // G103: Windows API
 	return time.Duration(a.user+a.kernel) * 100
+}
+
+// stall is how long a small write has to take to count as the disk's fault.
+const stall = 300 * time.Millisecond
+
+// watchDisk times a small flushed write five times a second, next to the
+// server's own. When the server was slow and these were too, the disk or the
+// machine was the cause. The returned function stops it.
+func watchDisk(path string) func() (stalls int, longest time.Duration) {
+	quit, done := make(chan struct{}), make(chan struct{})
+	var stalls int
+	var longest time.Duration
+	go func() {
+		defer close(done)
+		f, err := os.Create(path) //nolint:gosec // G304: next to the operator's own log
+		if err != nil {
+			return
+		}
+		defer func() {
+			_ = f.Close()
+			_ = os.Remove(path)
+		}()
+		block := make([]byte, 4096)
+		for {
+			started := time.Now()
+			_, _ = f.WriteAt(block, 0)
+			_ = f.Sync()
+			took := time.Since(started)
+			longest = max(longest, took)
+			if took > stall {
+				stalls++
+			}
+			select {
+			case <-quit:
+				return
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+	}()
+	return func() (int, time.Duration) {
+		close(quit)
+		<-done
+		return stalls, longest
+	}
 }
 
 func waitReady(url string, stopped chan error, patience time.Duration) error {

@@ -10,8 +10,8 @@
   repeated with 256 MB to see how much it needed. Nothing needs your attention in between, and the PC is
   kept awake. See docs/operations/load-testing.md.
 
-    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1 -Quick   # 5-minute rehearsal
-    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1          # the real one, about 2 hours
+    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1 -Quick   # 6-minute rehearsal
+    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1          # the real one, 2 to 3.5 hours
 
   Results go to data\stress\results\. Nothing outside data\stress is touched.
 
@@ -105,6 +105,15 @@ try {
             Write-Step "$label`: adding outgoing calls for $outgoing project(s)"
             Invoke-Tool $load @('prepare', '-db', $copy, '-events', '0', '-outgoing', "$outgoing")
         }
+        # Windows writes a copied file to disk later on. Wait for it, or the
+        # first minutes of the run would measure that instead of the server.
+        $file = [System.IO.File]::Open($copy, 'Open', 'ReadWrite', 'ReadWrite')
+        try { $file.Flush($true) } finally { $file.Dispose() }
+        # An SSD keeps working on a large copy after that, and can freeze for
+        # seconds meanwhile.
+        $settle = if ($Quick) { 60 } else { 600 }
+        Write-Step "$label`: letting the disk settle for $($settle / 60) minute(s)"
+        Start-Sleep -Seconds $settle
         Write-Step "$label`: running the load$(if (-not $Quick) { ' (30 minutes)' })"
         $url = "http://127.0.0.1:$Port"
         $limitArgs = @('-mem', "$memory", '-cpu', '0.5', '-ready', "$url/ready", '-log', (Join-Path $results "$label.server.log"), $server, '--',
