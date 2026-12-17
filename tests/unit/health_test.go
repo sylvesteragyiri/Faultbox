@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/sylvesteragyiri/faultbox/internal/server"
@@ -98,5 +99,43 @@ func TestSecurityHeadersAreSet(t *testing.T) {
 		if rec.Header().Get(h) == "" {
 			t.Errorf("missing %s header", h)
 		}
+	}
+}
+
+// A stalled API or dashboard turns requests away with 503 instead of queueing
+// them, and the probes still answer.
+func TestRouterTurnsAwayRequestsPastItsLimits(t *testing.T) {
+	t.Parallel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	stalled := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		entered <- struct{}{}
+		<-release
+	})
+	h := server.New(server.Options{
+		Logger: testutil.Logger(t), API: stalled, Dashboard: stalled, MaxAPIRequests: 1, MaxPageRequests: 1,
+	})
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		return rec
+	}
+	go get("/api/v1/events")
+	<-entered
+	go get("/issues")
+	<-entered
+
+	api := get("/api/v1/events")
+	if api.Code != http.StatusServiceUnavailable || api.Header().Get("Retry-After") != "1" {
+		t.Errorf("API past its limit: %d, Retry-After %q", api.Code, api.Header().Get("Retry-After"))
+	}
+	if body := testutil.DecodeJSON[map[string]map[string]string](t, api.Body); body["error"]["code"] != "server_busy" {
+		t.Errorf("API body = %v", body)
+	}
+	if page := get("/issues"); page.Code != http.StatusServiceUnavailable || !strings.Contains(page.Body.String(), "busy") {
+		t.Errorf("page past its limit: %d %q", page.Code, page.Body.String())
+	}
+	if rec := get("/health"); rec.Code != http.StatusOK {
+		t.Errorf("health while busy = %d", rec.Code)
 	}
 }

@@ -24,6 +24,7 @@ import (
 
 	"github.com/sylvesteragyiri/faultbox/internal/app"
 	"github.com/sylvesteragyiri/faultbox/internal/config"
+	"github.com/sylvesteragyiri/faultbox/internal/logx"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
@@ -47,13 +48,20 @@ func main() {
 	}
 }
 
-func newLogger(level slog.Level) *slog.Logger {
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
-}
+// logBuffer bounds the log lines waiting for stdout. A line is about 150
+// bytes, so this covers thousands of requests while the output is stalled.
+const logBuffer = 1 << 20
 
 func serve() int {
+	// Logs go through a buffer: a request never waits for stdout (logx).
+	logs := logx.NewWriter(os.Stdout, logBuffer)
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = logs.Close(ctx)
+	}()
 	cfg, err := config.Load(os.Getenv)
-	logger := newLogger(cfg.LogLevel)
+	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	if err != nil {
 		logger.Error("invalid configuration", "error", err)
 		return 1

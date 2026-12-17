@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -52,9 +53,10 @@ const (
 
 // timing is the times of one kind of request.
 type timing struct {
-	took   []time.Duration
-	failed int
-	status map[int]int
+	took      []time.Duration
+	failed    int
+	status    map[int]int
+	queueFull int // 503s because the queue was full, not for another reason
 }
 
 type results struct {
@@ -207,13 +209,16 @@ func (r *runner) sendEvents(ctx context.Context, probe *http.Client) {
 		}
 		wg.Go(func() {
 			defer func() { <-inFlight }()
-			status, took := r.send(ctx, ev)
+			status, took, code := r.send(ctx, ev)
 			if status == 0 && ctx.Err() != nil {
 				return // cut off by the end of the run
 			}
 			r.res.mu.Lock()
 			defer r.res.mu.Unlock()
 			r.res.events[state].add(took, status, status == http.StatusAccepted)
+			if code == "queue_full" {
+				r.res.events[state].queueFull++
+			}
 			if status != 0 {
 				r.res.answered = time.Now()
 			}
@@ -221,19 +226,20 @@ func (r *runner) sendEvents(ctx context.Context, probe *http.Client) {
 	}
 }
 
-// send posts one event as the SDK does and returns the status, 0 for none.
-func (r *runner) send(ctx context.Context, ev event) (int, time.Duration) {
+// send posts one event as the SDK does and returns the status, 0 for none,
+// and the error code of a refusal.
+func (r *runner) send(ctx context.Context, ev event) (int, time.Duration, string) {
 	return r.post(ctx, endpoint(ev.kind), r.target.Projects[ev.project].Key, mustJSON(ev.body))
 }
 
-func (r *runner) post(ctx context.Context, path, key string, body []byte) (int, time.Duration) {
+func (r *runner) post(ctx context.Context, path, key string, body []byte) (int, time.Duration, string) {
 	var zipped bytes.Buffer
 	zw, _ := gzip.NewWriterLevel(&zipped, 6) // what the SDK uses
 	_, _ = zw.Write(body)
 	_ = zw.Close()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.opt.url+path, &zipped)
 	if err != nil {
-		return 0, 0
+		return 0, 0, ""
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
@@ -241,11 +247,20 @@ func (r *runner) post(ctx context.Context, path, key string, body []byte) (int, 
 	started := time.Now()
 	resp, err := r.api.Do(req) //nolint:gosec // G704: the URL is the operator's own flag
 	if err != nil {
-		return 0, time.Since(started)
+		return 0, time.Since(started), ""
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	_ = resp.Body.Close()
-	return resp.StatusCode, time.Since(started)
+	took := time.Since(started)
+	var refusal struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if resp.StatusCode >= 400 {
+		_ = json.Unmarshal(reply, &refusal)
+	}
+	return resp.StatusCode, took, refusal.Error.Code
 }
 
 var issueLinkRe = regexp.MustCompile(`href="/issues/(\d+)"`)
@@ -256,7 +271,7 @@ var issueLinkRe = regexp.MustCompile(`href="/issues/(\d+)"`)
 func (r *runner) timeBacklog(ctx context.Context, probe *http.Client, marker event) {
 	started := time.Now()
 	for {
-		status, _ := r.send(ctx, marker)
+		status, _, _ := r.send(ctx, marker)
 		if status == http.StatusAccepted {
 			break
 		}
@@ -298,7 +313,7 @@ func (r *runner) sendOutgoing(ctx context.Context, project, env int) {
 	}
 	for {
 		b := g.outgoing(environments[env], time.Now(), r.opt.hosts, 50)
-		status, took := r.post(ctx, "/api/v1/telemetry", r.target.Projects[project].Key, mustJSON(b))
+		status, took, _ := r.post(ctx, "/api/v1/telemetry", r.target.Projects[project].Key, mustJSON(b))
 		if ctx.Err() != nil {
 			return
 		}
@@ -467,7 +482,7 @@ func (r *results) report(out io.Writer) bool {
 		p("%s  %s\n", word, fmt.Sprintf(format, args...))
 	}
 	busy := r.events[burst].failed + r.events[drain].failed
-	full := r.events[burst].status[http.StatusServiceUnavailable] + r.events[drain].status[http.StatusServiceUnavailable]
+	full := r.events[burst].queueFull + r.events[drain].queueFull
 	check(all.quantile(95) < ingestTarget, "event responses: p95 %s ms, target %s", ms(all.quantile(95)), ingestTarget)
 	check(r.events[steady].failed == 0, "events refused at the steady rate: %d", r.events[steady].failed)
 	check(busy == full, "events refused in or after bursts: %d, %d of them because the queue was full", busy, full)

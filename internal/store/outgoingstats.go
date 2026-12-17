@@ -4,15 +4,16 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// What the Outgoing page reads. Recent ranges come from the 5-minute totals
-// and longer ones from the daily totals, so no range reads a row per call.
+// What the Outgoing page reads. Each range reads the totals of its chart's
+// step: the last hour 5-minute totals, the last day hourly ones and longer
+// ranges daily ones. So no range reads more than 30 rows per host,
+// environment and project, and never a row per call.
 
 // OutgoingWindow is a time range of outgoing calls: either the last Days
 // days, today included, or the last Recent. A recent range covers whole
@@ -47,11 +48,14 @@ func (w OutgoingWindow) from(now time.Time) time.Time {
 }
 
 // source returns the table that answers the window, its time column, and
-// that column's first value.
+// that column's first value. The table's rows are one step of the window.
 func (w OutgoingWindow) source(now time.Time) (table, column string, first int64) {
 	from := w.from(now).UnixMilli()
-	if w.Recent == 0 {
+	switch w.Step() {
+	case 24 * time.Hour:
 		return "app_outgoing_daily_counts", "day", from / dayMs
+	case time.Hour:
+		return "app_outgoing_hourly_counts", "hour", from
 	}
 	return "app_outgoing_counts", "period", from
 }
@@ -142,14 +146,11 @@ func (s *Store) outgoingWhere(sc TelemetryScope, w OutgoingWindow, host string) 
 // OutgoingOverview totals a window, for one host or, when host is empty, all
 // of them. The trend has every call (Errors) and the failed ones
 // (QueueFailures) per step, oldest first. One query answers both, because a
-// day of 5-minute totals can be tens of thousands of rows.
+// window can hold a row per host, environment and project for every step.
 func (s *Store) OutgoingOverview(ctx context.Context, sc TelemetryScope, w OutgoingWindow, host string) (OutgoingTotals, []DayCount, error) {
 	var sum OutgoingTotals
-	table, column, where, args := s.outgoingWhere(sc, w, host)
 	from, step := w.from(s.now()), w.Step()
-	// Grouped by the stored time, which the index is sorted by. Grouping by
-	// step instead would make SQLite sort every row first.
-	query := `SELECT ` + column + `, ` + outgoingTotalsSelect + ` FROM ` + table + where + ` GROUP BY ` + column //nolint:gosec // G202: built from constants
+	query, args := s.outgoingOverviewQuery(sc, w, host)
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return sum, nil, err
@@ -181,6 +182,20 @@ func (s *Store) OutgoingOverview(ctx context.Context, sc TelemetryScope, w Outgo
 	return sum, trend, rows.Err()
 }
 
+func (s *Store) outgoingOverviewQuery(sc TelemetryScope, w OutgoingWindow, host string) (string, []any) {
+	table, column, where, args := s.outgoingWhere(sc, w, host)
+	// Grouped by the stored time, which the index is sorted by. Grouping by
+	// step instead would make SQLite sort every row first.
+	return `SELECT ` + column + `, ` + outgoingTotalsSelect + ` FROM ` + table + where + ` GROUP BY ` + column, args //nolint:gosec // G202: built from constants
+}
+
+// ExplainOutgoingOverview returns SQLite's query plan for OutgoingOverview,
+// for tests.
+func (s *Store) ExplainOutgoingOverview(ctx context.Context, sc TelemetryScope, w OutgoingWindow, host string) ([]string, error) {
+	query, args := s.outgoingOverviewQuery(sc, w, host)
+	return s.explain(ctx, query, args...)
+}
+
 // OutgoingHostStat is one host over a window.
 type OutgoingHostStat struct {
 	OutgoingTotals
@@ -189,58 +204,43 @@ type OutgoingHostStat struct {
 
 // OutgoingHosts lists the hosts called in a window, by default the ones
 // failing most first.
-//
-// A day of 5-minute totals is read an hour at a time and added up here.
-// Grouping all of it by host in one query sorts more rows than SQLite keeps
-// in memory, and the temporary file it then writes can stall the page.
 func (s *Store) OutgoingHosts(ctx context.Context, sc TelemetryScope, w OutgoingWindow, q StatsQuery) ([]OutgoingHostStat, error) {
-	table, column, first := w.source(s.now())
-	// One read for days or an hour; "end" is past every row of the last one,
-	// however far ahead the app's clock is.
-	reads, width, end := 1, int64(0), int64(math.MaxInt64)
-	if w.Recent > time.Hour {
-		reads, width = int(w.Recent/time.Hour), time.Hour.Milliseconds()
+	query, args := s.outgoingHostsQuery(sc, w, q)
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
-	byHost := map[string]*OutgoingHostStat{}
-	for i := range reads {
-		from, to := first+int64(i)*width, end
-		if i < reads-1 {
-			to = from + width
-		}
-		where, args := sc.where(column, from)
-		where, args = where+` AND `+column+` < ?`, append(args, to)
-		match, args := q.search(args, "host")
-		query := `SELECT host, ` + outgoingTotalsSelect + ` FROM ` + table + where + match + ` GROUP BY host` //nolint:gosec // G202: built from constants
-		if err := s.addOutgoingHosts(ctx, byHost, query, args); err != nil {
+	defer func() { _ = rows.Close() }()
+	var out []OutgoingHostStat
+	for rows.Next() {
+		var h OutgoingHostStat
+		if err := rows.Scan(append([]any{&h.Host}, h.dest()...)...); err != nil {
 			return nil, err
 		}
+		out = append(out, h)
 	}
-	out := make([]OutgoingHostStat, 0, len(byHost))
-	for _, h := range byHost {
-		out = append(out, *h)
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(out, func(a, b OutgoingHostStat) int { return compareOutgoingHosts(a, b, q.Sort) })
 	return out[:min(len(out), q.Limit)], nil
 }
 
-func (s *Store) addOutgoingHosts(ctx context.Context, byHost map[string]*OutgoingHostStat, query string, args []any) error {
-	rows, err := s.reader.QueryContext(ctx, query, args...)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var h OutgoingHostStat
-		if err := rows.Scan(append([]any{&h.Host}, h.dest()...)...); err != nil {
-			return err
-		}
-		if sum := byHost[h.Host]; sum != nil {
-			sum.add(h.OutgoingTotals)
-		} else {
-			byHost[h.Host] = &h
-		}
-	}
-	return rows.Err()
+func (s *Store) outgoingHostsQuery(sc TelemetryScope, w OutgoingWindow, q StatsQuery) (string, []any) {
+	table, column, first := w.source(s.now())
+	where, args := sc.where(column, first)
+	match, args := q.search(args, "host")
+	// The unary plus keeps SQLite reading the window by time. Left alone it
+	// reads every row in host order from the host index, to skip a sort,
+	// and looks each one up: about three times slower.
+	return `SELECT host, ` + outgoingTotalsSelect + ` FROM ` + table + where + match + ` GROUP BY +host`, args //nolint:gosec // G202: built from constants
+}
+
+// ExplainOutgoingHosts returns SQLite's query plan for OutgoingHosts, for
+// tests.
+func (s *Store) ExplainOutgoingHosts(ctx context.Context, sc TelemetryScope, w OutgoingWindow, q StatsQuery) ([]string, error) {
+	query, args := s.outgoingHostsQuery(sc, w, q)
+	return s.explain(ctx, query, args...)
 }
 
 // compareOutgoingHosts puts the host to look at first first. Ties go to the

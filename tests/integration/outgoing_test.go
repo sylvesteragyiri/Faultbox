@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pressly/goose/v3"
+
 	"github.com/sylvesteragyiri/faultbox/internal/store"
+	"github.com/sylvesteragyiri/faultbox/migrations"
 	"github.com/sylvesteragyiri/faultbox/tests/testutil"
 )
 
@@ -144,6 +147,15 @@ func TestOutgoingCallsAreTotalled(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("daily totals:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+	// Every call was between noon and one, so the hour holds what the day does.
+	got = rows(t, db, `SELECT hour, host, `+cols+` FROM app_outgoing_hourly_counts WHERE project_id = ? ORDER BY host`, shop.ID)
+	want = []string{
+		fmt.Sprintf("%d|api.example.com|28|13|4|5|1|2|3|10200|2000|13|15", p),
+		fmt.Sprintf("%d|maps.example.com|7|7|0|0|0|0|0|420|60|7|0", p),
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("hourly totals:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 	if got := rows(t, db, `SELECT calls FROM app_outgoing_daily_counts WHERE project_id = ?`, billing.ID); len(got) != 1 || got[0] != "1" {
 		t.Errorf("the other project's totals = %v", got)
 	}
@@ -224,7 +236,7 @@ func TestSweepDeletesExpiredOutgoingCalls(t *testing.T) {
 	for _, c := range impact {
 		got[c.Label] = c.Rows
 	}
-	for label, n := range map[string]int64{"Outgoing calls per 5 minutes": 4, "Slow outgoing calls": 2, "Failed outgoing calls": 1, "Outgoing call rollup": 2} {
+	for label, n := range map[string]int64{"Outgoing calls per 5 minutes": 4, "Outgoing calls per hour": 4, "Slow outgoing calls": 2, "Failed outgoing calls": 1, "Outgoing call rollup": 2} {
 		if got[label] != n {
 			t.Errorf("impact %q = %d, want %d", label, got[label], n)
 		}
@@ -234,6 +246,7 @@ func TestSweepDeletesExpiredOutgoingCalls(t *testing.T) {
 	}
 	for query, want := range map[string]string{
 		`SELECT COUNT(*) FROM app_outgoing_counts`:                                      "2", // the last 48 hours
+		`SELECT COUNT(*) FROM app_outgoing_hourly_counts`:                               "2",
 		`SELECT COUNT(*) FROM app_outgoing_daily_counts`:                                "4", // the last 30 days
 		`SELECT COUNT(*) FROM app_outgoing_samples WHERE failed = 0`:                    "1",
 		`SELECT COUNT(*) FROM app_outgoing_samples WHERE failed = 1`:                    "2",
@@ -253,9 +266,66 @@ func TestOutgoingQueriesUseIndexes(t *testing.T) {
 		`SELECT COUNT(*) FROM app_outgoing_samples WHERE project_id = 1 AND host = 'a' AND failed = 1 AND occurred_at >= 1 AND occurred_at < 2`,
 		`SELECT id FROM app_outgoing_samples WHERE failed = 0 AND occurred_at < 1`,
 		`SELECT period FROM app_outgoing_counts WHERE period < 1`,
+		`SELECT hour FROM app_outgoing_hourly_counts WHERE hour < 1`,
 	} {
 		if plan := strings.Join(rows(t, db, `EXPLAIN QUERY PLAN `+q), "\n"); strings.Contains(plan, "SCAN") || !strings.Contains(plan, "SEARCH") {
 			t.Errorf("%s reads the whole table:\n%s", q, plan)
 		}
+	}
+}
+
+// Upgrading fills the hourly totals from the 5-minute ones still kept, so
+// the 24-hour range shows the last day straight away.
+func TestUpgradeFillsHourlyOutgoingTotals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "faultbox.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, old, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 15); err != nil {
+		t.Fatal(err)
+	}
+	ten := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC).UnixMilli()
+	for _, q := range []string{
+		`INSERT INTO projects (id, name, slug, api_key_hash, api_key_hint, api_key_rotated_at, status, created_at, updated_at)
+		 VALUES (1, 'Shop', 'shop', x'01', 'hint', 0, 'active', 0, 0)`,
+		fmt.Sprintf(`INSERT INTO app_outgoing_counts (period, project_id, environment, host, calls, ok, server_error, total_ms, max_ms, d3, d7) VALUES
+		 (%[1]d, 1, 'production', 'pay.example.com', 3, 2, 1, 300, 200, 2, 1),
+		 (%[1]d + 55 * 60000, 1, 'production', 'pay.example.com', 4, 4, 0, 100, 50, 4, 0),
+		 (%[1]d + 65 * 60000, 1, 'production', 'pay.example.com', 1, 1, 0, 10, 10, 1, 0),
+		 (%[1]d, 1, 'staging', 'pay.example.com', 2, 2, 0, 20, 10, 2, 0)`, ten),
+	} {
+		if _, err := old.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	got := rows(t, db, `SELECT hour, environment, calls, ok, server_error, total_ms, max_ms, d3, d7 FROM app_outgoing_hourly_counts ORDER BY hour, environment`)
+	want := []string{
+		fmt.Sprintf("%d|production|7|6|1|400|200|6|1", ten),
+		fmt.Sprintf("%d|staging|2|2|0|20|10|2|0", ten),
+		fmt.Sprintf("%d|production|1|1|0|10|10|1|0", ten+time.Hour.Milliseconds()),
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("hourly totals:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

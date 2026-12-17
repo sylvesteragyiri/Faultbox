@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -164,6 +165,7 @@ func (s *Store) CreateProject(ctx context.Context, name string, envs []string, k
 	now := s.nowMs()
 	base := Slugify(name)
 	var id int64
+	defer s.keys.forget()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		for i := 1; ; i++ {
 			slug := base
@@ -223,13 +225,67 @@ func (s *Store) Project(ctx context.Context, id int64) (Project, error) {
 	return s.withEnvironments(ctx, p)
 }
 
-// ProjectByAPIKeyHash finds the project owning an API key.
+// ProjectByAPIKeyHash finds the project owning an API key. Answers are
+// remembered until a project changes (projectKeys), so LastEventAt may be
+// behind.
 func (s *Store) ProjectByAPIKeyHash(ctx context.Context, hash []byte) (Project, error) {
+	p, gen, ok := s.keys.get(hash)
+	if ok {
+		return p, nil
+	}
 	p, err := scanProject(s.reader.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE api_key_hash = ?`, hash))
 	if err != nil {
 		return Project{}, err
 	}
-	return s.withEnvironments(ctx, p)
+	if p, err = s.withEnvironments(ctx, p); err != nil {
+		return Project{}, err
+	}
+	s.keys.put(hash, p, gen)
+	return p, nil
+}
+
+// projectKeys remembers which project each API key belongs to. Every event
+// checks its key, and two queries per event made ingestion wait whenever
+// slow dashboard pages held every reader. Unknown keys aren't remembered, so
+// guessing can't grow it. Every change to a project forgets it all, after
+// the change is committed; gen stops a lookup that read the database before
+// the change from storing its answer after it.
+type projectKeys struct {
+	mu     sync.Mutex
+	gen    uint64
+	byHash map[string]Project
+}
+
+// maxProjectKeys bounds projectKeys; past it, it starts again.
+const maxProjectKeys = 10_000
+
+// get returns the remembered project, or the generation to pass to put.
+func (k *projectKeys) get(hash []byte) (Project, uint64, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	p, ok := k.byHash[string(hash)]
+	p.Environments = slices.Clone(p.Environments)
+	return p, k.gen, ok
+}
+
+func (k *projectKeys) put(hash []byte, p Project, gen uint64) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if gen != k.gen {
+		return // a project changed while p was read
+	}
+	if k.byHash == nil || len(k.byHash) >= maxProjectKeys {
+		k.byHash = map[string]Project{}
+	}
+	p.Environments = slices.Clone(p.Environments)
+	k.byHash[string(hash)] = p
+}
+
+func (k *projectKeys) forget() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.gen++
+	k.byHash = nil
 }
 
 func (s *Store) withEnvironments(ctx context.Context, p Project) (Project, error) {
@@ -305,6 +361,7 @@ func (s *Store) CountProjects(ctx context.Context) (active, disabled int, err er
 // Callers validate queueURL with NormalizeQueueURL.
 func (s *Store) UpdateProject(ctx context.Context, id int64, name string, envs []string, queueURL string) error {
 	now := s.nowMs()
+	defer s.keys.forget()
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE projects SET name = ?, queue_dashboard_url = ?, updated_at = ? WHERE id = ?`,
 			name, queueURL, now, id)
@@ -323,6 +380,7 @@ func (s *Store) SetProjectStatus(ctx context.Context, id int64, status string) e
 	if status != ProjectActive && status != ProjectDisabled {
 		return invalid("unknown project status %q", status)
 	}
+	defer s.keys.forget()
 	return s.execOne(ctx, `UPDATE projects SET status = ?, updated_at = ? WHERE id = ?`, status, s.nowMs(), id)
 }
 
@@ -330,6 +388,7 @@ func (s *Store) SetProjectStatus(ctx context.Context, id int64, status string) e
 // immediately (D10).
 func (s *Store) RotateProjectKey(ctx context.Context, id int64, keyHash []byte, keyHint string) error {
 	now := s.nowMs()
+	defer s.keys.forget()
 	return s.execOne(ctx,
 		`UPDATE projects SET api_key_hash = ?, api_key_hint = ?, api_key_rotated_at = ?, updated_at = ? WHERE id = ?`,
 		keyHash, keyHint, now, now, id)

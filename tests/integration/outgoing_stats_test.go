@@ -283,3 +283,47 @@ func TestOutgoingCallsFromAClockThatIsAhead(t *testing.T) {
 		}
 	}
 }
+
+// Each range reads the totals of its chart's step, by time, and one host's
+// page reads only that host's rows. The 24-hour range used to read a day of
+// 5-minute totals, which took seconds with many hosts on half a CPU core.
+func TestOutgoingPagesReadTheirStepsTotals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, shop, _ := openOutgoingStore(t)
+	for _, tt := range []struct {
+		window store.OutgoingWindow
+		table  string
+	}{
+		{lastHour, "app_outgoing_counts "},
+		{lastDay, "app_outgoing_hourly_counts "},
+		{lastWeek, "app_outgoing_daily_counts "},
+	} {
+		for _, sc := range []store.TelemetryScope{{}, {ProjectID: shop.ID}, {ProjectID: shop.ID, Environment: "production"}} {
+			plans := map[string][]string{}
+			var err error
+			if plans["overview"], err = st.ExplainOutgoingOverview(ctx, sc, tt.window, ""); err != nil {
+				t.Fatal(err)
+			}
+			if plans["hosts"], err = st.ExplainOutgoingHosts(ctx, sc, tt.window, store.StatsQuery{Search: "pay", Limit: 50}); err != nil {
+				t.Fatal(err)
+			}
+			for name, plan := range plans {
+				text := strings.Join(plan, "\n")
+				if !strings.Contains(text, "SEARCH "+tt.table) || strings.Contains(text, "SCAN") || strings.Contains(text, "_host") {
+					t.Errorf("%+v %+v %s should search %sby time:\n%s", tt.window, sc, name, tt.table, text)
+				}
+			}
+			if tt.window == lastHour {
+				continue // a few rows per host; the 5-minute totals have no host index
+			}
+			plan, err := st.ExplainOutgoingOverview(ctx, sc, tt.window, "pay.example.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text := strings.Join(plan, "\n"); !strings.Contains(text, "_host (host=?") {
+				t.Errorf("%+v %+v one host's overview should use the host index:\n%s", tt.window, sc, text)
+			}
+		}
+	}
+}

@@ -79,3 +79,38 @@ func TestJSONMuxErrors(t *testing.T) {
 		t.Fatalf("normal response altered: %q", rec.Body.String())
 	}
 }
+
+// The bug: requests piled up behind a stall until the server ran out of
+// memory. Past the limit they are turned away at once.
+func TestLimitInFlightTurnsAwayRequestsPastTheLimit(t *testing.T) {
+	t.Parallel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	slow := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	})
+	busy := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	h := httpx.LimitInFlight(1, busy)(slow)
+	serve := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+		return rec
+	}
+
+	first := make(chan *httptest.ResponseRecorder)
+	go func() { first <- serve() }()
+	<-entered
+	if rec := serve(); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "1" {
+		t.Errorf("past the limit: %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	close(release)
+	if rec := <-first; rec.Code != http.StatusNoContent {
+		t.Errorf("the request within the limit = %d", rec.Code)
+	}
+	// The slot is free again.
+	go func() { <-entered }()
+	if rec := serve(); rec.Code != http.StatusNoContent {
+		t.Errorf("after the first finished = %d", rec.Code)
+	}
+}

@@ -226,3 +226,63 @@ func TestUsersAndSessions(t *testing.T) {
 		t.Fatalf("deleted session still valid: %v", err)
 	}
 }
+
+// Key lookups are remembered, but every change to a project shows in the
+// next lookup, even right after one was remembered.
+func TestProjectKeyLookupsSeeEveryChange(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := testutil.OpenStore(t)
+	hash, hint := newKey(t)
+	p, err := st.CreateProject(ctx, "Shop", []string{"production"}, hash, hint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func() store.Project {
+		t.Helper()
+		got, err := st.ProjectByAPIKeyHash(ctx, hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := lookup(); got.ID != p.ID || !got.Active() {
+		t.Fatalf("lookup = %+v", got)
+	}
+
+	if err := st.SetProjectStatus(ctx, p.ID, store.ProjectDisabled); err != nil {
+		t.Fatal(err)
+	}
+	if lookup().Active() {
+		t.Error("a disabled project's key still looks active")
+	}
+	if err := st.SetProjectStatus(ctx, p.ID, store.ProjectActive); err != nil {
+		t.Fatal(err)
+	}
+	if !lookup().Active() {
+		t.Error("an enabled project's key still looks disabled")
+	}
+
+	if err := st.UpdateProject(ctx, p.ID, "Shop", []string{"production", "staging"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := lookup()
+	if !slices.Equal(got.Environments, []string{"production", "staging"}) {
+		t.Errorf("environments = %v after an update", got.Environments)
+	}
+	got.Environments[0] = "changed" // a caller's copy, not the remembered one
+	if again := lookup(); again.Environments[0] != "production" {
+		t.Errorf("a caller changed the remembered project: %v", again.Environments)
+	}
+
+	newHash, newHint := newKey(t)
+	if err := st.RotateProjectKey(ctx, p.ID, newHash, newHint); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ProjectByAPIKeyHash(ctx, hash); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the old key still works after rotation: %v", err)
+	}
+	if _, err := st.ProjectByAPIKeyHash(ctx, newHash); err != nil {
+		t.Errorf("the new key: %v", err)
+	}
+}

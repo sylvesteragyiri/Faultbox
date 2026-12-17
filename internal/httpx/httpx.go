@@ -136,6 +136,26 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
+// LimitInFlight serves at most n requests at once and answers the rest with
+// busy straight away, with a Retry-After of one second. A request that queued
+// instead would hold its body and buffers while it waited, and enough of them
+// would run the server out of memory (the 128 MB target).
+func LimitInFlight(n int, busy http.Handler) func(http.Handler) http.Handler {
+	slots := make(chan struct{}, n)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+				next.ServeHTTP(w, r)
+			default:
+				w.Header().Set("Retry-After", "1")
+				busy.ServeHTTP(w, r)
+			}
+		})
+	}
+}
+
 // LogRequests logs one line per request. Health probes log at debug level.
 func LogRequests(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

@@ -11,8 +11,9 @@ import (
 
 // Outgoing requests: the calls the monitored apps make to other services.
 // The SDK totals them per host and 5-minute period, so the cost here follows
-// the number of hosts, never the number of calls. The 5-minute totals are
-// short-lived (retention.go); the daily ones are kept as long as issues are.
+// the number of hosts, never the number of calls. They are stored per 5
+// minutes, per hour and per day. The first two are short-lived
+// (retention.go); the daily ones are kept as long as issues are.
 
 // How an outgoing call can end.
 const (
@@ -121,10 +122,12 @@ func outgoingUpsert(table, timeColumn string) string {
 
 var (
 	outgoingPeriodUpsert = outgoingUpsert("app_outgoing_counts", "period")
+	outgoingHourlyUpsert = outgoingUpsert("app_outgoing_hourly_counts", "hour")
 	outgoingDailyUpsert  = outgoingUpsert("app_outgoing_daily_counts", "day")
 )
 
-// outgoingKey is one row of either totals table. at is a period or a day.
+// outgoingKey is one row of a totals table. at is a period, an hour or a
+// day.
 type outgoingKey struct {
 	at        int64
 	env, host string
@@ -169,8 +172,8 @@ func (t *outgoingTotals) store(ctx context.Context, tx *sql.Tx, projectID int64,
 	return nil
 }
 
-// ingestOutgoing adds a batch's totals to the 5-minute and daily tables and
-// keeps its samples, up to the daily cap.
+// ingestOutgoing adds a batch's totals to the 5-minute, hourly and daily
+// tables and keeps its samples, up to the daily cap.
 func ingestOutgoing(ctx context.Context, tx *sql.Tx, projectID int64, counts []NewOutgoingCount, samples []NewOutgoingSample) error {
 	if len(counts) == 0 && len(samples) == 0 {
 		return nil
@@ -178,7 +181,7 @@ func ingestOutgoing(ctx context.Context, tx *sql.Tx, projectID int64, counts []N
 	hosts := newNameCap(tx, projectID,
 		`SELECT DISTINCT host FROM app_outgoing_daily_counts WHERE day = ? AND project_id = ?`, OutgoingHostCap, OutgoingOtherHost)
 
-	var periods, days outgoingTotals
+	var periods, hours, days outgoingTotals
 	for _, c := range counts {
 		at := c.At.UnixMilli()
 		host, err := hosts.resolve(ctx, at/dayMs, c.Host)
@@ -186,10 +189,14 @@ func ingestOutgoing(ctx context.Context, tx *sql.Tx, projectID int64, counts []N
 			return fmt.Errorf("outgoing hosts: %w", err)
 		}
 		periods.add(outgoingKey{at - at%OutgoingPeriod.Milliseconds(), c.Environment, host}, c)
+		hours.add(outgoingKey{at - at%hourMs, c.Environment, host}, c)
 		days.add(outgoingKey{at / dayMs, c.Environment, host}, c)
 	}
 	if err := periods.store(ctx, tx, projectID, outgoingPeriodUpsert); err != nil {
 		return fmt.Errorf("outgoing totals: %w", err)
+	}
+	if err := hours.store(ctx, tx, projectID, outgoingHourlyUpsert); err != nil {
+		return fmt.Errorf("outgoing hourly totals: %w", err)
 	}
 	if err := days.store(ctx, tx, projectID, outgoingDailyUpsert); err != nil {
 		return fmt.Errorf("outgoing daily totals: %w", err)

@@ -35,6 +35,7 @@ type Store struct {
 	writer *sql.DB
 	reader *sql.DB
 	now    func() time.Time
+	keys   projectKeys
 	// migrated lists the migration versions this Open applied, oldest
 	// first; empty when the schema was already current.
 	migrated []int64
@@ -74,6 +75,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 	rq := cloneValues(pragmas)
 	rq.Add("_pragma", "query_only(1)")
+	// SQLite's memory is outside the Go heap, so GOMEMLIMIT doesn't bound
+	// it. A reader's page cache also sizes the in-memory part of its sorts,
+	// so 1 MB each instead of the default 2 MB saves about 4 MB per busy
+	// reader. The operating system still caches the file.
+	rq.Add("_pragma", "cache_size(-1000)")
 	reader, err := sql.Open("sqlite", path+"?"+rq.Encode())
 	if err != nil {
 		_ = writer.Close()

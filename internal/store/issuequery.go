@@ -430,7 +430,10 @@ func (s *Store) strings(ctx context.Context, query string, args ...any) ([]strin
 
 // ---- overview ----
 
-const dayMs = 24 * 60 * 60 * 1000
+const (
+	hourMs = 60 * 60 * 1000
+	dayMs  = 24 * hourMs
+)
 
 // DayCount is one day of the overview trend.
 type DayCount struct {

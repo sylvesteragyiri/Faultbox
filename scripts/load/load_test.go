@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sylvesteragyiri/faultbox/internal/httpx"
 	"github.com/sylvesteragyiri/faultbox/internal/ingest"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 	"github.com/sylvesteragyiri/faultbox/tests/testutil"
@@ -139,6 +142,24 @@ func TestRefusesBadFlags(t *testing.T) {
 	} {
 		if ok, err := command(context.Background(), args); ok || err == nil {
 			t.Errorf("%v was accepted", args)
+		}
+	}
+}
+
+// D15 allows refusals in a burst only because the queue is full, so the
+// report tells a full queue apart from other 503s, such as server_busy.
+func TestRefusalsAreToldApart(t *testing.T) {
+	code := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteError(w, http.StatusServiceUnavailable, code, "busy")
+	}))
+	defer srv.Close()
+	r := &runner{opt: runOptions{url: srv.URL}, api: srv.Client()}
+	for _, want := range []string{ingest.RejectQueueFull, "server_busy"} {
+		code = want
+		status, _, got := r.post(t.Context(), "/api/v1/events", "key", []byte(`{}`))
+		if status != http.StatusServiceUnavailable || got != want {
+			t.Errorf("post = %d %q, want 503 %q", status, got, want)
 		}
 	}
 }
