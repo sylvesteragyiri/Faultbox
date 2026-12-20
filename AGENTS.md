@@ -10,7 +10,7 @@
 ## Product and runtime constraints
 
 - Faultbox is self-hosted error and queue monitoring for Laravel. Keep the server as a small, single Go binary using SQLite.
-- The default deployment budget is **128 MB RAM and 0.5 CPU**. The container sets `GOMEMLIMIT=96MiB`; treat memory and query count as product requirements.
+- The default deployment budget is **128 MB RAM and 0.5 CPU**. The container sets `GOMEMLIMIT=64MiB`, leaving the rest for SQLite, whose memory is outside the Go heap; treat memory and query count as product requirements.
 - SQLite has one serialized writer and read-only reader connections. Keep writes short, batch where appropriate, add indexes for list filters, and avoid per-row queries.
 - There is no Node.js runtime, frontend build, CDN, chart library, or third-party runtime dependency. HTML is rendered with Go templates and enhanced with HTMX and small vanilla JS/CSS.
 - Migrations are embedded from `migrations/*.sql` and Goose applies pending migrations when the application opens the store during startup. Add schema changes as a new numbered SQL migration; never edit an already released migration. Startup must fail clearly if a migration fails.

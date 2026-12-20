@@ -23,10 +23,12 @@ COPY --from=build /out/faultbox /usr/local/bin/faultbox
 COPY --from=build --chown=65532:65532 /out/data /data
 
 # GOMEMLIMIT keeps the Go heap well inside the 128 MB container target (PRD §9).
-# Raise it together with mem_limit if you give the container more memory.
+# It leaves room for SQLite, whose memory is outside the Go heap: about 50 MB
+# under the stress test. Raise it together with mem_limit if you give the
+# container more memory.
 ENV FAULTBOX_PORT=8080 \
     FAULTBOX_DATABASE_PATH=/data/faultbox.db \
-    GOMEMLIMIT=96MiB
+    GOMEMLIMIT=64MiB
 EXPOSE 8080
 VOLUME ["/data"]
 USER nonroot:nonroot

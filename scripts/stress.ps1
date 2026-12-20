@@ -88,7 +88,7 @@ try {
     $env:FAULTBOX_ADMIN_EMAIL = ''
     $env:FAULTBOX_ADMIN_PASSWORD = ''
     $env:FAULTBOX_PUBLIC_URL = ''
-    $env:GOMEMLIMIT = '96MiB'
+    $env:GOMEMLIMIT = '64MiB'
     $env:GOMAXPROCS = '2'
 
     # Each run is: how many projects make outgoing calls, and the memory limit.

@@ -8,8 +8,14 @@
 // the server as Ctrl+Break would, and prints the memory it used. The exit code
 // is 1 if the second program failed, and 2 if the server didn't survive.
 //
-// The numbers are close to the container's, not the same: the limit here is
-// on committed memory, and Windows hands out CPU time in other slices.
+// Memory is counted as the container counts it: the pages the server has
+// used, not what it has reserved. Windows would charge reserved memory
+// against a job's limit from the start, such as the 32 MB buffer in Go's
+// FIPS 140 code that is never used unless FIPS mode is on. So the job only
+// caps reserved memory, at commitHeadroom times the limit, and the pages in
+// use are watched instead: past the limit the server is stopped, as the
+// container's out-of-memory killer would. Windows hands out CPU time in other
+// slices than Linux, so short delays still differ.
 package main
 
 import (
@@ -36,6 +42,7 @@ var (
 	setJobInformation     = kernel32.NewProc("SetInformationJobObject")
 	queryJobInformation   = kernel32.NewProc("QueryInformationJobObject")
 	openProcess           = kernel32.NewProc("OpenProcess")
+	processMemoryInfo     = kernel32.NewProc("K32GetProcessMemoryInfo")
 	generateConsoleCtrl   = kernel32.NewProc("GenerateConsoleCtrlEvent")
 	setThreadExecution    = kernel32.NewProc("SetThreadExecutionState")
 	errUsage              = errors.New("usage: limit [flags] SERVER [args] -- PROGRAM [args]")
@@ -52,6 +59,7 @@ const (
 	limitKillClose = 0x2000
 	cpuRateHardCap = 1 | 4 // enabled, never over it
 	accessForJob   = 0x0001 | 0x0100
+	accessForInfo  = 0x1000 | 0x0010 // query limited information, read memory
 	ctrlBreak      = 1
 	stayAwake      = 0x80000001 // continuous, system required
 )
@@ -74,6 +82,25 @@ type extendedLimits struct {
 }
 
 type cpuRate struct{ flags, rate uint32 }
+
+// memoryCounters is PROCESS_MEMORY_COUNTERS_EX2 (Windows 10 1809 and later).
+type memoryCounters struct {
+	cb, pageFaults                  uint32
+	peakWorkingSet, workingSet      uintptr
+	peakPagedPool, pagedPool        uintptr
+	peakNonPagedPool, nonPagedPool  uintptr
+	pagefile, peakPagefile, private uintptr
+	privateWorkingSet               uintptr
+	sharedCommit                    uint64
+}
+
+// commitHeadroom is how much more memory than the limit the server may
+// reserve. It only stops a runaway between two looks at the pages in use.
+const commitHeadroom = 4
+
+// memoryPoll is how often the pages in use are looked at. Memory grows over
+// seconds in a burst, so a spike between two looks is rare and brief.
+const memoryPoll = 50 * time.Millisecond
 
 type accounting struct {
 	user, kernel, periodUser, periodKernel int64
@@ -139,6 +166,11 @@ func run(args []string, out io.Writer) error {
 		_ = srv.Process.Kill()
 		return err
 	}
+	memory, err := watchMemory(srv.Process.Pid, uint64(*mem)<<20, func() { _ = srv.Process.Kill() }) //nolint:gosec // G115: checked not negative above
+	if err != nil {
+		_ = srv.Process.Kill()
+		return err
+	}
 	go func() { stopped <- srv.Wait() }()
 	if err := waitReady(*ready, stopped, 2*time.Minute); err != nil {
 		_ = srv.Process.Kill()
@@ -160,8 +192,12 @@ func run(args []string, out io.Writer) error {
 	}
 	var limits extendedLimits
 	_, _ = call(queryJobInformation, job, jobExtended, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits), 0) //nolint:gosec // G103: Windows API
-	_, _ = fmt.Fprintf(out, "server used at most %.0f MB of memory and %.2f cores on average\n",
-		float64(limits.peakJobMemory)/(1<<20), (after-before).Seconds()/time.Since(started).Seconds())
+	peak, killed := memory()
+	_, _ = fmt.Fprintf(out, "server used at most %.0f MB of memory (Windows reserved up to %.0f MB) and %.2f cores on average\n",
+		float64(peak)/(1<<20), float64(limits.peakJobMemory)/(1<<20), (after-before).Seconds()/time.Since(started).Seconds())
+	if killed {
+		_, _ = fmt.Fprintf(out, "the server went over %d MB and was stopped, as the container's memory limit would stop it\n", *mem)
+	}
 	_, _ = fmt.Fprintf(out, "this PC's disk stalled %d times for longer than %s; its slowest write took %s\n", stalls, stall, longest.Round(time.Millisecond))
 
 	// A server that ran out of memory can hang instead of exiting.
@@ -194,7 +230,7 @@ func newJob(memMB int, cores float64) (uintptr, error) {
 	l.basic.flags = limitKillClose
 	if memMB > 0 {
 		l.basic.flags |= limitJobMemory
-		l.jobMemory = uintptr(memMB) << 20
+		l.jobMemory = uintptr(memMB*commitHeadroom) << 20
 	}
 	if _, err := call(setJobInformation, job, jobExtended, uintptr(unsafe.Pointer(&l)), unsafe.Sizeof(l)); err != nil { //nolint:gosec // G103: Windows API
 		return 0, err
@@ -217,6 +253,58 @@ func assign(job uintptr, pid int) error {
 	defer func() { _ = syscall.CloseHandle(syscall.Handle(h)) }()
 	_, err = call(assignProcess, job, h)
 	return err
+}
+
+// watchMemory looks at the pages the process uses, as the container counts
+// them, and calls kill when they pass limit (0 for none). The returned
+// function stops watching and reports the most it saw, and whether kill was
+// called.
+func watchMemory(pid int, limit uint64, kill func()) (func() (peak uint64, killed bool), error) {
+	h, err := call(openProcess, accessForInfo, 0, uintptr(pid)) //nolint:gosec // G115: a PID is never negative
+	if err != nil {
+		return nil, err
+	}
+	if _, err := privateWorkingSet(h); err != nil {
+		_ = syscall.CloseHandle(syscall.Handle(h))
+		return nil, err
+	}
+	quit, done := make(chan struct{}), make(chan struct{})
+	var peak uint64
+	var killed bool
+	go func() {
+		defer close(done)
+		defer func() { _ = syscall.CloseHandle(syscall.Handle(h)) }()
+		for {
+			if used, err := privateWorkingSet(h); err == nil {
+				peak = max(peak, used)
+				if limit > 0 && used > limit && !killed {
+					killed = true
+					kill()
+				}
+			}
+			select {
+			case <-quit:
+				return
+			case <-time.After(memoryPoll):
+			}
+		}
+	}()
+	return func() (uint64, bool) {
+		close(quit)
+		<-done
+		return peak, killed
+	}, nil
+}
+
+// privateWorkingSet is the memory only the process uses that is in RAM: what
+// Linux counts as its anonymous resident memory.
+func privateWorkingSet(process uintptr) (uint64, error) {
+	var c memoryCounters
+	c.cb = uint32(unsafe.Sizeof(c))
+	if _, err := call(processMemoryInfo, process, uintptr(unsafe.Pointer(&c)), uintptr(c.cb)); err != nil { //nolint:gosec // G103: Windows API
+		return 0, err
+	}
+	return uint64(c.privateWorkingSet), nil
 }
 
 // usage is the CPU time the job has used.

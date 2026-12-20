@@ -8,7 +8,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -18,13 +21,22 @@ func TestMain(m *testing.M) {
 	switch os.Getenv("LIMIT_TEST_ROLE") {
 	case "":
 		os.Exit(m.Run())
-	case "hungry": // more memory than the limit allows
+	case "hungry": // uses more memory than the limit allows, over a second
 		time.Sleep(time.Second)
 		b := make([]byte, 200<<20)
 		for i := 0; i < len(b); i += 4096 {
 			b[i] = 1
+			if i%(4<<20) == 0 {
+				time.Sleep(20 * time.Millisecond)
+			}
 		}
 		fmt.Println("survived", len(b))
+	case "reserved": // reserves more than the limit but never uses it
+		const memCommitReserve, pageReadWrite = 0x1000 | 0x2000, 0x04
+		if _, err := call(syscall.NewLazyDLL("kernel32.dll").NewProc("VirtualAlloc"), 0, 200<<20, memCommitReserve, pageReadWrite); err != nil {
+			fmt.Println(err)
+			os.Exit(3)
+		}
 	}
 	if len(os.Args) > 1 && os.Args[1] == "program" {
 		time.Sleep(2 * time.Second)
@@ -63,9 +75,29 @@ func TestRunsTheProgramAndStopsTheServer(t *testing.T) {
 }
 
 func TestMemoryLimitIsEnforced(t *testing.T) {
-	_, log, err := limited(t, "hungry")
-	if !errors.Is(err, errServerDied) || strings.Contains(log, "survived") {
-		t.Fatalf("a server over its limit kept running: %v\n%s", err, log)
+	out, log, err := limited(t, "hungry")
+	if !errors.Is(err, errServerDied) || strings.Contains(log, "survived") || !strings.Contains(out, "went over 64 MB and was stopped") {
+		t.Fatalf("a server over its limit kept running: %v\n%s%s", err, out, log)
+	}
+}
+
+// Memory that is reserved but never used doesn't count, as in the container.
+// Go reserves 32 MB this way for its FIPS 140 code, which Windows would charge
+// from the start.
+func TestReservedMemoryIsNotCounted(t *testing.T) {
+	out, log, err := limited(t, "reserved")
+	if err != nil {
+		t.Fatalf("a server within its limit was stopped: %v\n%s%s", err, out, log)
+	}
+	used := regexp.MustCompile(`used at most (\d+) MB of memory \(Windows reserved up to (\d+) MB\)`).FindStringSubmatch(out)
+	if used == nil {
+		t.Fatalf("output: %s", out)
+	}
+	if inUse, _ := strconv.Atoi(used[1]); inUse > 64 {
+		t.Errorf("%s MB counted as in use", used[1])
+	}
+	if reserved, _ := strconv.Atoi(used[2]); reserved < 200 {
+		t.Errorf("only %s MB reserved: the test didn't reserve its 200 MB", used[2])
 	}
 }
 
