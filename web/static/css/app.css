@@ -1129,6 +1129,8 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .user-popover .theme-switch { width: 100%; justify-content: space-around; margin-bottom: .55rem; }
 .user-popover .theme-switch button { flex: 1; }
 .user-menu-action { width: 100%; min-height: 34px; display: flex; align-items: center; gap: .5rem; padding: .4rem .45rem; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); text-align: left; cursor: pointer; }
+/* Always dark on white: many scanners can't read inverted codes. */
+.qr { display: block; width: 220px; max-width: 100%; height: auto; margin: 0 0 1.1rem; border-radius: 8px; }
 .role-form { display: flex; align-items: center; gap: .5rem; }
 .role-form select { width: auto; margin: 0; }
 .user-menu-action:hover { background: var(--surface-2); color: var(--text); }

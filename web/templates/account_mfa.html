@@ -7,7 +7,12 @@
 </header>
 <section class="card">
   <h2>Add Faultbox to your authenticator app</h2>
+  {{with .Data.QR}}
+  <p>Scan this code with the app. If you can't, enter the setup key by hand and choose a time-based code.</p>
+  <svg class="qr" viewBox="0 0 {{.ViewSize}} {{.ViewSize}}" role="img" aria-label="QR code for the setup link below" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="{{.Path}}" fill="#000"/></svg>
+  {{else}}
   <p>In the app, choose to enter a setup key by hand. Use your email as the account name, the key below, and a time-based code.</p>
+  {{end}}
   <div class="stack narrow">
     <label>Setup key
       <span class="copy-row"><input id="mfa-key" class="mono" type="text" value="{{.Data.Key}}" readonly><button class="btn" type="button" data-copy="#mfa-key" aria-label="Copy setup key">Copy</button></span>
@@ -17,7 +22,7 @@
       <span class="hint">For password managers that accept an otpauth link.</span>
     </label>
   </div>
-  <p class="muted small">Keep both private: anyone who has them can make your codes.</p>
+  <p class="muted small">Keep all of this private: anyone who has it can make your codes.</p>
   <div class="card-part">
     <h3>Check that it works</h3>
     {{template "form_error" .Data.Error}}

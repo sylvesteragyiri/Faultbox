@@ -8,6 +8,7 @@ import (
 
 	"github.com/sylvesteragyiri/faultbox/internal/auth"
 	"github.com/sylvesteragyiri/faultbox/internal/config"
+	"github.com/sylvesteragyiri/faultbox/internal/qr"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
@@ -173,8 +174,14 @@ func (h *Handler) mfaSetup(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) renderMFASetup(w http.ResponseWriter, r *http.Request, status int, secret []byte, errMsg string) {
 	u, _ := userFrom(r.Context())
+	link := auth.TOTPURL(secret, u.Email)
+	code, err := qr.Encode(link)
+	if err != nil {
+		// Only a very long email address doesn't fit. The key still works.
+		h.logger.Warn("two-factor QR code", "error", err)
+	}
 	h.render(w, status, "account_mfa", "", h.newPage(r, "Set up two-factor login", "account", map[string]any{
-		"Key": auth.TOTPKey(secret), "URL": auth.TOTPURL(secret, u.Email), "Error": errMsg,
+		"QR": code, "Key": auth.TOTPKey(secret), "URL": link, "Error": errMsg,
 	}))
 }
 

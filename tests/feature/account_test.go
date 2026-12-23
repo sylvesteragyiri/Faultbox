@@ -137,6 +137,9 @@ func enableMFA(t *testing.T, a *testutil.App) (secret []byte, recovery []string)
 	if m == nil {
 		t.Fatalf("no setup key (status %d)", resp.StatusCode)
 	}
+	if !contains(resp.Body, `<svg class="qr"`) || !contains(resp.Body, `<path d="M4,4h7`) {
+		t.Error("the setup page has no QR code")
+	}
 	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(m[1])
 	if err != nil {
 		t.Fatal(err)
