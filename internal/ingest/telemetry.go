@@ -49,14 +49,20 @@ type TelemetryBatch struct {
 	// OutgoingSamples are single slow or failed calls, already counted in
 	// Outgoing.
 	OutgoingSamples []OutgoingSample `json:"outgoing_samples"`
+	Octane          *OctaneReport    `json:"octane"`
 }
 
 // lists gives the size of every list in the batch.
 func (b *TelemetryBatch) lists() map[string]int {
-	return map[string]int{
+	lists := map[string]int{
 		"notifications": len(b.Notifications), "mails": len(b.Mails), "commands": len(b.Commands), "cache": len(b.Cache),
 		"jobs": len(b.Jobs), "outgoing": len(b.Outgoing), "outgoing_samples": len(b.OutgoingSamples),
 	}
+	if o := b.Octane; o != nil {
+		lists["octane.workers"], lists["octane.samples"] = len(o.Workers), len(o.Samples)
+		lists["octane.requests"], lists["octane.saturation"] = len(o.Requests), len(o.Saturation)
+	}
+	return lists
 }
 
 // Len is how many items the batch holds, across lists.
@@ -176,7 +182,7 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 	}
 	release := truncate(strings.TrimSpace(b.Release), 200)
 	if b.Len() == 0 {
-		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run or outgoing call")
+		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, outgoing call or Octane worker")
 	}
 	for name, n := range b.lists() {
 		if n > MaxItemsPerList {
@@ -288,6 +294,7 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 		}
 		out.OutgoingSamples = append(out.OutgoingSamples, v.outgoingSample(i, it, env, release))
 	}
+	out.Octane = v.octane(b.Octane, env)
 	if len(v.errs) > 0 {
 		return store.TelemetryBatch{}, &ValidationError{Fields: v.errs}
 	}

@@ -46,6 +46,7 @@
           {{if .ThresholdCount}}<span class="tag">{{.ThresholdCount}}+ in {{.ThresholdWindow}}m</span>{{end}}
           {{if .OutgoingFailurePercent}}<span class="tag">host failing {{.OutgoingFailurePercent}}%+</span>{{end}}
           {{if .OutgoingP95Ms}}<span class="tag">host p95 over {{duration .OutgoingP95Ms}}</span>{{end}}
+          {{if .WatchesOctane}}<span class="tag">Octane</span>{{end}}
           <div class="muted small">At most one alert per issue or host every {{.Cooldown}} min</div>
         </td>
         <td>{{if .Enabled}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</td>

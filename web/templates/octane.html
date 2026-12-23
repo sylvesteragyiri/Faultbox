@@ -1,0 +1,103 @@
+{{define "content"}}
+{{with .Data}}{{$f := .Form}}{{$now := .Now}}{{$t := .Totals}}
+<header class="page-head">
+  <div>
+    <h1>Octane</h1>
+    <p class="page-sub">The long-lived workers of your Laravel Octane app{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}: what keeps them busy, their memory and their crashes. FrankenPHP only.</p>
+  </div>
+  {{if .Seen}}{{template "outgoing_range" $f}}{{end}}
+</header>
+
+{{if .Seen}}
+{{if not $now.Hosts}}<div class="alert alert-warn" role="status"><strong>No workers are reporting.</strong> {{if not $now.ReportedAt.IsZero}}The last report came {{timeago $now.ReportedAt}}. {{end}}Check that Octane and the Laravel scheduler, which runs <code>faultbox:flush</code> every minute, are both running.</div>
+{{else if $now.Saturated}}<div class="alert alert-warn" role="status"><strong>Every worker is busy{{if gt $now.Hosts 1}} on {{$now.Saturated}} of {{$now.Hosts}} hosts{{end}}.</strong> New requests wait until one is free.</div>{{end}}
+
+<div class="telemetry-top">
+<section class="stats stats-four" aria-label="Summary">
+  <div class="stat card"><span class="stat-icon{{if $now.Saturated}} tone-danger{{end}}">{{template "icon" "layers"}}</span><span class="stat-label">Busy workers</span><span class="stat-value">{{if $now.Hosts}}{{$now.Busy}} of {{$now.Total}}{{else}}—{{end}}</span><span class="stat-note">In the latest report · at most {{$t.Busy}} at once on one host</span></div>
+  <div class="stat card"><span class="stat-icon{{if $t.Stuck}} tone-warn{{end}}">{{template "icon" "clock"}}</span><span class="stat-label">Stuck requests</span><span class="stat-value">{{compact $t.Stuck}}</span><span class="stat-note">Last {{$f.Range.Text}} · {{compact $t.Abandoned}} stream{{if ne $t.Abandoned 1}}s{{end}} whose browser had left</span></div>
+  <div class="stat card"><span class="stat-icon{{if $t.Crashes}} tone-danger{{end}}">{{template "icon" "issues"}}</span><span class="stat-label">Crashes</span><span class="stat-value">{{compact $t.Crashes}}</span><span class="stat-note">{{compact $t.Starts}} start{{if ne $t.Starts 1}}s{{end}} · {{compact $t.Stops}} clean stop{{if ne $t.Stops 1}}s{{end}}</span></div>
+  <div class="stat card"><span class="stat-icon">{{template "icon" "activity"}}</span><span class="stat-label">Most memory</span><span class="stat-value">{{bytes $t.MaxMemory}}</span><span class="stat-note">One worker, after a request</span></div>
+</section>
+
+{{template "chart_pair" (dict "First" (index .Charts 0) "FirstTitle" (print "Most busy workers per " $f.Range.Per) "Second" (index .Charts 1) "SecondTitle" "Minutes with every worker busy" "SecondNote" (print "Per " $f.Range.Per))}}
+</div>
+
+{{if .Workers}}
+<section class="card table-wrap">
+  <div class="section-head table-title"><h2>Workers now</h2><span class="muted small">Reported {{timeago $now.ReportedAt}}</span></div>
+  <table class="jobs-table redis-table">
+    <thead><tr><th>Worker</th><th>State</th><th class="num hide-sm">Requests</th><th class="num">Memory</th><th class="hide-sm more-col">Last hour</th><th class="num hide-sm more-col">Started</th></tr></thead>
+    <tbody>
+    {{range .Workers}}
+      <tr>
+        <td class="issue-cell"><span class="mono" title="{{.UUID}}">{{.Host}} · {{slice .UUID 28}}</span>
+          {{if $.Data.ManyProjects}}<div class="muted small">{{.ProjectName}} · {{.Environment}}</div>{{end}}
+          {{if .Route}}<div class="small">{{if .Stream}}Streaming{{else}}Stuck on{{end}} <span class="mono">{{.Method}} {{.Route}}</span> for {{duration .DurationMs}}</div>{{end}}</td>
+        <td>{{if .Route}}<span class="badge badge-off">Stuck</span>{{else if eq .State "busy"}}<span class="badge badge-warn">Busy</span>{{else}}<span class="badge badge-ok">Idle</span>{{end}}</td>
+        <td class="num hide-sm">{{compact .Requests}}</td>
+        <td class="num nowrap">{{bytes .Memory}}{{if .Leak}}<div class="small error-text" title="Its memory climbs from request to request instead of levelling off">+{{bytes .Leak}} per 1,000 requests</div>{{end}}</td>
+        <td class="hide-sm more-col">{{if .Spark}}{{template "sparkline" .Spark}}{{else}}<span class="muted small">Not enough samples</span>{{end}}</td>
+        <td class="num nowrap hide-sm more-col"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
+      </tr>
+    {{end}}
+    </tbody>
+    <tfoot><tr><td colspan="6" class="muted small">{{if eq (len .Workers) .WorkerLimit}}The first {{.WorkerLimit}} workers, busy ones first. {{end}}Workers are checked once a minute, so shorter bursts don't show.</td></tr></tfoot>
+  </table>
+</section>
+{{end}}
+
+<section class="card table-wrap">
+  <div class="section-head table-title"><h2>Stuck and crashed requests</h2>
+    <nav class="seg" aria-label="Filter requests">{{range $f.Kinds}}<a href="{{$f.KindURL .Value}}" {{if eq $f.Kind .Value}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav></div>
+  {{if .Requests}}
+  <table class="jobs-table">
+    <thead><tr><th>Route</th><th>Result</th><th class="num">Ran for</th><th class="hide-sm more-col">User</th><th class="num hide-sm">Started</th></tr></thead>
+    <tbody>
+    {{range .Requests}}
+      <tr>
+        <td class="issue-cell"><span class="mono">{{.Method}} {{.Route}}</span> {{if .Stream}}<span class="tag">stream</span>{{end}}
+          <div class="muted small">{{if $.Data.ManyProjects}}{{.ProjectName}} · {{end}}{{.Environment}} · {{.Host}}</div></td>
+        <td>{{template "octane_end" .}}</td>
+        <td class="num nowrap">{{duration .DurationMs}}</td>
+        <td class="hide-sm more-col">{{with .UserID}}<span class="mono">{{.}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="num nowrap hide-sm"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
+      </tr>
+    {{end}}
+    </tbody>
+    <tfoot><tr><td colspan="5" class="muted small">{{if eq (len .Requests) .RequestLimit}}The newest {{.RequestLimit}}. {{end}}A request is stuck after 30 seconds, unless <code>octane.stuck_after</code> or <code>octane.thresholds</code> in <code>config/faultbox.php</code> says otherwise.</td></tr></tfoot>
+  </table>
+  {{else}}<p class="muted table-empty">None in the last {{$f.Range.Text}}.</p>{{end}}
+</section>
+
+{{if .Streams}}
+<section class="card">
+  <h2>Streams that hold a worker</h2>
+  <p class="muted">PHP only notices that a browser has gone when it writes to it, so a stream that waits in silence keeps its worker for good. To fix a route listed above:</p>
+  <ul class="plain-list small">
+    <li>Return <code>Faultbox::stream(fn () =&gt; $feed-&gt;next(), lifetime: 120)</code>. It sends heartbeats, stops when the browser has gone, and ends after its lifetime. <code>EventSource</code> then reconnects by itself.</li>
+    <li>Move streams that must stay open for long to Laravel Reverb or Mercure, which don't need a PHP worker each.</li>
+    <li>Does the route run long by design? Set its threshold to <code>0</code> in <code>octane.thresholds</code>.</li>
+  </ul>
+</section>
+{{end}}
+{{else}}
+<section class="card empty">
+  <span class="badge">Nothing yet</span>
+  <h2>See what keeps your Octane workers busy</h2>
+  <p class="muted">No Octane workers have reported{{with .ScopeName}} for {{.}}{{end}}. If the app doesn't run on Laravel Octane, there is nothing to see here.</p>
+  <p class="muted">If it runs on Octane with FrankenPHP, update the Laravel package (<code>composer update faultbox/laravel</code>), restart Octane, and make sure the Laravel scheduler runs next to it: <code>faultbox:flush</code> sends a report every minute. RoadRunner and Swoole aren't supported yet.</p>
+  <p class="muted">Already done? Check that <code>FAULTBOX_OCTANE_ENABLED</code> isn't <code>false</code>. If the scheduler runs in another container, set <code>FAULTBOX_OCTANE_STORE</code> to a cache store that both can reach, such as <code>redis</code>.</p>
+</section>
+{{end}}
+{{end}}
+{{end}}
+
+{{/* octane_end says how a request ended. Arg: an octaneRequestRow. */}}
+{{define "octane_end"}}{{if .Lost}}<span class="badge" title="It was running in the last report about it">Unknown</span>
+{{- else if eq .End "running"}}<span class="badge badge-warn">Still running</span>
+{{- else if eq .End "crashed"}}<span class="badge badge-off">Worker crashed</span>
+{{- else if eq .End "error"}}<span class="badge badge-off">Error</span>
+{{- else if eq .End "client_gone"}}<span class="badge badge-warn" title="The browser had left when it ended">Browser left</span>
+{{- else if eq .End "lifetime"}}<span class="badge badge-ok">Lifetime reached</span>
+{{- else}}<span class="badge badge-ok">Finished</span>{{end}}{{end}}

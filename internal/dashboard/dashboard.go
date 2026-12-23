@@ -163,6 +163,7 @@ func New(opts Options) (*Handler, error) {
 	authed.HandleFunc("GET /cache", h.cache)
 	authed.HandleFunc("GET /outgoing", h.outgoingPage)
 	authed.HandleFunc("GET /outgoing/{host}", h.outgoingHost)
+	authed.HandleFunc("GET /octane", h.octanePage)
 	authed.HandleFunc("GET /redis", h.redisPage)
 	admin("GET /redis/new", h.redisNew)
 	admin("POST /redis", h.redisSave)
@@ -209,7 +210,7 @@ var pageNames = []string{
 	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
 	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "jobs",
-	"outgoing", "outgoing_host",
+	"outgoing", "outgoing_host", "octane",
 	"login_code", "account", "account_mfa", "account_codes", "users", "audit",
 }
 

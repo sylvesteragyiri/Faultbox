@@ -40,6 +40,9 @@ func (n *Notifier) watchOutgoing() {
 			if err := n.CheckOutgoing(n.ctx); err != nil && !errors.Is(err, context.Canceled) {
 				n.logger.Error("check outgoing calls for alerts", "error", err)
 			}
+			if err := n.CheckOctane(n.ctx); err != nil && !errors.Is(err, context.Canceled) {
+				n.logger.Error("check Octane workers for alerts", "error", err)
+			}
 		}
 	}
 }

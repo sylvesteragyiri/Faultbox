@@ -12,11 +12,11 @@ import (
 // Retention: how long Faultbox keeps what it stores (queue-job-runs.md, J0).
 //
 //   - Short-lived data is high-volume detail only useful for a day or two:
-//     successful job runs, 5-minute outgoing-call totals, slow outgoing calls
-//     and telemetry batch IDs.
+//     successful job runs, 5-minute outgoing-call totals, slow outgoing calls,
+//     Octane workers with their memory samples, and telemetry batch IDs.
 //   - Issue and history data is everything else that grows with use: events
 //     (and with them failed jobs), failed notifications and mail, command
-//     runs, failed and retried job runs, failed outgoing calls, Redis samples
+//     runs, failed and retried job runs, failed outgoing calls, stuck Octane requests, Redis samples
 //     and the telemetry rollups.
 //
 // Issue summaries survive: an issue keeps its title, counts, first and last
@@ -160,6 +160,11 @@ var prunedSets = []pruned{
 	{"Outgoing calls per 5 minutes", "app_outgoing_counts", true, `period < ?`, "period, project_id, environment, host", 0},
 	{"Outgoing calls per hour", "app_outgoing_hourly_counts", true, `hour < ?`, "hour, project_id, environment, host", 0},
 	{"Slow outgoing calls", "app_outgoing_samples", true, `failed = 0 AND occurred_at < ?`, "id", 0},
+	{"Octane memory samples", "octane_samples", true, `sampled_at < ?`, "worker_id, sampled_at", 0},
+	{"Octane workers", "octane_workers", true, `reported_at < ?`, "id", 0},
+	{"Octane hosts", "octane_hosts", true, `reported_at < ?`, "project_id, environment, host", 0},
+	{"Stuck Octane requests", "octane_requests", false, `started_at < ?`, "id", 0},
+	{"Octane totals per hour", "octane_hourly_counts", false, `hour < ?`, "hour, project_id, environment, host", 0},
 	{"Failed outgoing calls", "app_outgoing_samples", false, `failed = 1 AND occurred_at < ?`, "id", 0},
 	{"Failed and retried job runs", "queue_job_runs", false, `outcome IN ('released', 'failed', 'timed_out') AND finished_at < ?`, "id", 0},
 	{"Events and failed jobs", "events", false, `occurred_at < ?`, "id", 0}, // queue_failures rows go with their event

@@ -145,10 +145,22 @@
     </fieldset>
 
     <fieldset>
+      <legend>Alert when Laravel Octane is in trouble</legend>
+      <label class="check"><input type="checkbox" name="octane_stuck" value="1" {{if $f.OctaneStuck}}checked{{end}}> A request or stream runs past its limit (30 seconds by default)</label>
+      <label class="check"><input type="checkbox" name="octane_saturated" value="1" {{if $f.OctaneSaturated}}checked{{end}}> Every worker of a host is busy, two minutes in a row</label>
+      <label class="check"><input type="checkbox" name="octane_leak" value="1" {{if $f.OctaneLeak}}checked{{end}}> A worker's memory keeps climbing</label>
+      <label>Worker crashes in an hour
+        <input type="number" name="octane_crashes" value="{{$f.OctaneCrashes}}" min="0" max="10000">
+        <span class="hint">Alert from this many. Clean restarts don't count. 0 turns it off.</span>
+      </label>
+      <span class="hint">Checked every minute, per project and environment, using the reports on the <a href="/octane">Octane</a> page. Apps without Octane never trigger these.</span>
+    </fieldset>
+
+    <fieldset>
       <legend>Noise control</legend>
       <label>Cooldown (minutes)
         <input type="number" name="cooldown" value="{{$f.Cooldown}}" min="1" max="10080" required>
-        <span class="hint">After an alert, the same issue and trigger stay quiet on this channel for this long, so a burst of 1,000 events sends one alert. A host is reported once until it recovers, then at most once per cooldown.</span>
+        <span class="hint">After an alert, the same issue and trigger stay quiet on this channel for this long, so a burst of 1,000 events sends one alert. A host, route or Octane problem is reported once until it recovers, then at most once per cooldown.</span>
       </label>
     </fieldset>
 

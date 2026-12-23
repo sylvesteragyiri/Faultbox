@@ -27,6 +27,7 @@ type Message struct {
 	Threshold   *ThresholdOf `json:"threshold,omitempty"`
 	RedisMemory *RedisMemory `json:"redis_memory,omitempty"`
 	Outgoing    *Outgoing    `json:"outgoing,omitempty"`
+	Octane      *Octane      `json:"octane,omitempty"`
 	SentAt      time.Time    `json:"sent_at"` // set when sent
 
 	raisedAt time.Time // set when sent
@@ -249,12 +250,18 @@ func (m Message) text() string {
 		return fmt.Sprintf("Redis server %q is using %d%% of its configured maxmemory (%s of %s). It crossed the %d%% alert threshold.\n\n--\nSent by the %q channel in Faultbox.\n",
 			m.RedisMemory.Server, m.RedisMemory.Percent, byteText(m.RedisMemory.UsedBytes), byteText(m.RedisMemory.MaxBytes), m.RedisMemory.Threshold, m.Channel)
 	}
-	if m.Outgoing != nil {
+	if m.Outgoing != nil || m.Octane != nil {
 		where := m.Environment
 		if m.Project != nil {
 			where = m.Project.Name + " (" + m.Environment + ")"
 		}
-		return m.Outgoing.text(where) + "\n--\nSent by the \"" + m.Channel + "\" channel in Faultbox.\n"
+		body := ""
+		if m.Outgoing != nil {
+			body = m.Outgoing.text(where)
+		} else {
+			body = m.Octane.text(where)
+		}
+		return body + "\n--\nSent by the \"" + m.Channel + "\" channel in Faultbox.\n"
 	}
 	var b strings.Builder
 	b.WriteString(triggerHeadline[m.Trigger])

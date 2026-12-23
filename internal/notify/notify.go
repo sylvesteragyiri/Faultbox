@@ -9,7 +9,9 @@
 //     event, applies per-channel cooldowns, and records an alert as a
 //     pending row in notification_history.
 //   - Once a minute, the latest finished 5 minutes of outgoing calls are
-//     checked for hosts that fail too often or are too slow (outgoing.go).
+//     checked for hosts that fail too often or are too slow (outgoing.go),
+//     and the state of Octane workers for stuck requests, saturation, leaks
+//     and crashes (octane.go).
 //   - Worker goroutines deliver alerts and retry failures with exponential
 //     backoff. The history table is the durable queue: a sweeper picks up
 //     anything due, so alerts survive a full in-memory queue and restarts.
@@ -88,6 +90,7 @@ type Notifier struct {
 	// The last period CheckOutgoing finished.
 	outgoingMu      sync.Mutex
 	outgoingChecked time.Time
+	octaneMu        sync.Mutex
 
 	// Owned by the evaluator goroutine.
 	lastAlert    map[store.AlertKey]time.Time

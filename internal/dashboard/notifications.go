@@ -31,6 +31,10 @@ type channelForm struct {
 	OutgoingPercent string
 	OutgoingP95     string // milliseconds; "0" is off
 	OutgoingCalls   string
+	OctaneStuck     bool
+	OctaneSaturated bool
+	OctaneLeak      bool
+	OctaneCrashes   string
 	Cooldown        string
 	// Email
 	Provider string
@@ -67,6 +71,7 @@ func newChannelForm(kind string) channelForm {
 		Kind: kind, Enabled: true, OnNewIssue: true, OnRegression: true, OnQueueFailure: true,
 		ThresholdCount: "0", ThresholdWindow: "60", Cooldown: "30",
 		OutgoingPercent: "0", OutgoingP95: "0", OutgoingCalls: strconv.Itoa(store.DefaultOutgoingMinCalls),
+		OctaneStuck: true, OctaneSaturated: true, OctaneLeak: true, OctaneCrashes: strconv.Itoa(store.DefaultOctaneCrashes),
 	}
 	if kind == store.ChannelEmail {
 		f.Provider, f.Port, f.Security = store.ProviderSMTP, "587", store.SMTPStartTLS
@@ -82,8 +87,9 @@ func formFromChannel(c store.Channel) channelForm {
 		ThresholdCount: strconv.Itoa(c.ThresholdCount), ThresholdWindow: strconv.Itoa(c.ThresholdWindow),
 		OutgoingPercent: strconv.Itoa(c.OutgoingFailurePercent), OutgoingP95: strconv.FormatInt(c.OutgoingP95Ms, 10),
 		OutgoingCalls: strconv.Itoa(c.OutgoingMinCalls),
-		Cooldown:      strconv.Itoa(c.Cooldown),
-		Host:          c.Config.Host, Security: c.Config.Security, Username: c.Config.Username,
+		OctaneStuck:   c.OctaneStuck, OctaneSaturated: c.OctaneSaturated, OctaneLeak: c.OctaneLeak, OctaneCrashes: strconv.Itoa(c.OctaneCrashes),
+		Cooldown: strconv.Itoa(c.Cooldown),
+		Host:     c.Config.Host, Security: c.Config.Security, Username: c.Config.Username,
 		From: c.Config.From, To: strings.Join(c.Config.To, ", "), URL: c.Config.URL,
 		SecretOf: secretOf(c),
 	}
@@ -112,6 +118,8 @@ func parseChannelForm(r *http.Request, kind string) channelForm {
 		ThresholdCount: strings.TrimSpace(v("threshold_count")), ThresholdWindow: strings.TrimSpace(v("threshold_window")),
 		OutgoingPercent: strings.TrimSpace(v("outgoing_failure_percent")), OutgoingP95: strings.TrimSpace(v("outgoing_p95_ms")),
 		OutgoingCalls: strings.TrimSpace(v("outgoing_min_calls")),
+		OctaneStuck:   v("octane_stuck") == "1", OctaneSaturated: v("octane_saturated") == "1", OctaneLeak: v("octane_leak") == "1",
+		OctaneCrashes: strings.TrimSpace(v("octane_crashes")),
 		Cooldown:      strings.TrimSpace(v("cooldown")),
 		Host:          v("host"), Port: strings.TrimSpace(v("port")), Security: v("security"), Username: v("username"),
 		From: v("from"), To: v("to"), URL: v("url"),
@@ -166,6 +174,7 @@ func (f channelForm) channel() (store.Channel, error) {
 	c := store.Channel{
 		ID: f.ID, Kind: f.Kind, Name: f.Name, Enabled: f.Enabled,
 		OnNewIssue: f.OnNewIssue, OnRegression: f.OnRegression, OnQueueFailure: f.OnQueueFailure,
+		OctaneStuck: f.OctaneStuck, OctaneSaturated: f.OctaneSaturated, OctaneLeak: f.OctaneLeak,
 	}
 	var err error
 	if c.ThresholdCount, err = num(f.ThresholdCount, "The occurrence threshold"); err != nil {
@@ -183,6 +192,9 @@ func (f channelForm) channel() (store.Channel, error) {
 	}
 	c.OutgoingP95Ms = int64(p95)
 	if c.OutgoingMinCalls, err = num(f.OutgoingCalls, "The minimum number of outgoing calls"); err != nil {
+		return c, err
+	}
+	if c.OctaneCrashes, err = num(f.OctaneCrashes, "The number of Octane crashes"); err != nil {
 		return c, err
 	}
 	if c.Cooldown, err = num(f.Cooldown, "The cooldown"); err != nil {
