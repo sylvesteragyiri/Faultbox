@@ -68,6 +68,8 @@ func TestConfigRejectsBadValues(t *testing.T) {
 		{"missing secret", map[string]string{}, "FAULTBOX_SECRET"},
 		{"short secret", map[string]string{"FAULTBOX_SECRET": "short"}, "FAULTBOX_SECRET"},
 		{"bad port", map[string]string{"FAULTBOX_SECRET": testSecret, "FAULTBOX_PORT": "http"}, "FAULTBOX_PORT"},
+		{"client IP header without proxy", map[string]string{"FAULTBOX_SECRET": testSecret, "FAULTBOX_CLIENT_IP_HEADER": "CF-Connecting-IP"}, "FAULTBOX_TRUST_PROXY"},
+		{"bad client IP header", map[string]string{"FAULTBOX_SECRET": testSecret, "FAULTBOX_TRUST_PROXY": "true", "FAULTBOX_CLIENT_IP_HEADER": "a b"}, "FAULTBOX_CLIENT_IP_HEADER"},
 		{"bad bool", map[string]string{"FAULTBOX_SECRET": testSecret, "FAULTBOX_TRUST_PROXY": "maybe"}, "FAULTBOX_TRUST_PROXY"},
 		{"zero retention", map[string]string{"FAULTBOX_SECRET": testSecret, "FAULTBOX_RETENTION_DAYS": "0"}, "FAULTBOX_RETENTION_DAYS"},
 		{"relative public url", map[string]string{"FAULTBOX_SECRET": testSecret, "FAULTBOX_PUBLIC_URL": "errors.example.com"}, "FAULTBOX_PUBLIC_URL"},

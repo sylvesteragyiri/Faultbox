@@ -179,11 +179,11 @@ func TestUsersAndSessions(t *testing.T) {
 	now := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
 	st.SetClock(func() time.Time { return now })
 
-	u, err := st.CreateUser(ctx, "Dev@Example.com", "hash")
+	u, err := st.CreateUser(ctx, "Dev@Example.com", "hash", store.RoleMember)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateUser(ctx, "dev@example.com", "hash"); !errors.Is(err, store.ErrConflict) {
+	if _, err := st.CreateUser(ctx, "dev@example.com", "hash", store.RoleAdmin); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate email (different case): err = %v, want ErrConflict", err)
 	}
 	if got, _, err := st.UserByEmail(ctx, "DEV@example.COM"); err != nil || got.ID != u.ID {

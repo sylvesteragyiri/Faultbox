@@ -9,12 +9,44 @@ import (
 	"time"
 )
 
-// User is a dashboard user. In V1 every user is an admin (D9).
+// User is a dashboard user.
 type User struct {
-	ID          int64
-	Email       string
-	CreatedAt   time.Time
-	LastLoginAt time.Time
+	ID                int64
+	Email             string
+	Role              string // RoleAdmin or RoleMember
+	MFA               bool   // two-factor login is on
+	CreatedAt         time.Time
+	LastLoginAt       time.Time
+	PasswordChangedAt time.Time // zero if never changed
+}
+
+// Admin reports whether the user may manage Faultbox.
+func (u User) Admin() bool { return u.Role == RoleAdmin }
+
+const userColumns = `u.id, u.email, u.role, u.totp_enabled_at IS NOT NULL, u.created_at, u.last_login_at, u.password_changed_at`
+
+// scanUser reads userColumns, then any extra columns.
+func scanUser(scan func(...any) error, extra ...any) (User, error) {
+	var (
+		u                  User
+		created            int64
+		lastLogin, changed sql.NullInt64
+	)
+	err := scan(append([]any{&u.ID, &u.Email, &u.Role, &u.MFA, &created, &lastLogin, &changed}, extra...)...)
+	u.CreatedAt, u.LastLoginAt, u.PasswordChangedAt = fromMs(created), fromNullMs(lastLogin), fromNullMs(changed)
+	return u, err
+}
+
+func (s *Store) user(ctx context.Context, where string, args ...any) (User, string, error) {
+	var hash string
+	u, err := scanUser(s.reader.QueryRowContext(ctx, `SELECT `+userColumns+`, u.password_hash FROM users u WHERE `+where, args...).Scan, &hash) //nolint:gosec // G202: where is a constant
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, "", ErrNotFound
+	}
+	if err != nil {
+		return User{}, "", err
+	}
+	return u, hash, nil
 }
 
 // Session is a logged-in dashboard session.
@@ -26,11 +58,14 @@ type Session struct {
 }
 
 // CreateUser adds a dashboard user. Emails are unique, ignoring case.
-func (s *Store) CreateUser(ctx context.Context, email, passwordHash string) (User, error) {
+func (s *Store) CreateUser(ctx context.Context, email, passwordHash, role string) (User, error) {
+	if !ValidRole(role) {
+		return User{}, invalid("The role must be admin or member.")
+	}
 	email = strings.TrimSpace(email)
 	now := s.nowMs()
 	res, err := s.writer.ExecContext(ctx,
-		`INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)`, email, passwordHash, now)
+		`INSERT INTO users (email, password_hash, role, created_at) VALUES (?, ?, ?, ?)`, email, passwordHash, role, now)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return User{}, ErrConflict
@@ -41,7 +76,7 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash string) (Use
 	if err != nil {
 		return User{}, err
 	}
-	return User{ID: id, Email: email, CreatedAt: fromMs(now)}, nil
+	return User{ID: id, Email: email, Role: role, CreatedAt: fromMs(now)}, nil
 }
 
 // CountUsers returns the number of dashboard users.
@@ -53,24 +88,7 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 
 // UserByEmail returns a user and their password hash.
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, error) {
-	var (
-		u         User
-		hash      string
-		created   int64
-		lastLogin sql.NullInt64
-	)
-	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, email, password_hash, created_at, last_login_at FROM users WHERE email = ?`,
-		strings.TrimSpace(email),
-	).Scan(&u.ID, &u.Email, &hash, &created, &lastLogin)
-	if errors.Is(err, sql.ErrNoRows) {
-		return User{}, "", ErrNotFound
-	}
-	if err != nil {
-		return User{}, "", err
-	}
-	u.CreatedAt, u.LastLoginAt = fromMs(created), fromNullMs(lastLogin)
-	return u, hash, nil
+	return s.user(ctx, `u.email = ?`, strings.TrimSpace(email))
 }
 
 // CreateSession starts a session for a user and records the login time.
@@ -105,25 +123,22 @@ func (s *Store) CreateSession(ctx context.Context, userID int64, tokenHash []byt
 // SessionUser resolves a session token hash to its unexpired session and user.
 func (s *Store) SessionUser(ctx context.Context, tokenHash []byte) (Session, User, error) {
 	var (
-		sess                        Session
-		u                           User
-		expires, lastSeen, uCreated int64
-		lastLogin                   sql.NullInt64
+		sess              Session
+		expires, lastSeen int64
 	)
-	err := s.reader.QueryRowContext(ctx,
-		`SELECT s.id, s.user_id, s.expires_at, s.last_seen_at, u.email, u.created_at, u.last_login_at
+	u, err := scanUser(s.reader.QueryRowContext(ctx,
+		`SELECT `+userColumns+`, s.id, s.expires_at, s.last_seen_at
 		   FROM sessions s JOIN users u ON u.id = s.user_id
 		  WHERE s.token_hash = ? AND s.expires_at > ?`,
 		tokenHash, s.nowMs(),
-	).Scan(&sess.ID, &sess.UserID, &expires, &lastSeen, &u.Email, &uCreated, &lastLogin)
+	).Scan, &sess.ID, &expires, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, User{}, ErrNotFound
 	}
 	if err != nil {
 		return Session{}, User{}, err
 	}
-	sess.ExpiresAt, sess.LastSeenAt = fromMs(expires), fromMs(lastSeen)
-	u.ID, u.CreatedAt, u.LastLoginAt = sess.UserID, fromMs(uCreated), fromNullMs(lastLogin)
+	sess.UserID, sess.ExpiresAt, sess.LastSeenAt = u.ID, fromMs(expires), fromMs(lastSeen)
 	return sess, u, nil
 }
 

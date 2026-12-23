@@ -20,6 +20,13 @@ const (
 	csrfCookie    = "faultbox_csrf"
 	csrfHeader    = "X-CSRF-Token"
 	csrfField     = "csrf_token"
+	deviceCookie  = "faultbox_device"
+
+	deviceCookieTTL = 365 * 24 * time.Hour
+
+	// maxFormBytes bounds every dashboard form. Forms are parsed before
+	// login, and Go would otherwise hold up to 32 MB of a multipart one.
+	maxFormBytes = 256 << 10
 
 	// Sliding expiry is refreshed at most this often, to avoid a database
 	// write on every page view.
@@ -54,6 +61,12 @@ func (h *Handler) withCSRF(next http.Handler) http.Handler {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
+			r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+			var tooLarge *http.MaxBytesError
+			if err := r.ParseForm(); errors.As(err, &tooLarge) {
+				h.errorPage(w, r, http.StatusRequestEntityTooLarge, "That form is too large.")
+				return
+			}
 			token := r.Header.Get(csrfHeader)
 			if token == "" {
 				token = r.PostFormValue(csrfField)
@@ -129,6 +142,33 @@ func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, token
 	})
 }
 
+// loginKey is the key an email's login failures are counted under. Browsers
+// that have logged in as that email before get their own, so failures from
+// elsewhere can't lock them out.
+func (h *Handler) loginKey(r *http.Request, email string) string {
+	key := "email:" + strings.ToLower(email)
+	if c, err := r.Cookie(deviceCookie); err == nil {
+		if id, ok := auth.DeviceID(h.opts.DeviceKey, c.Value, email); ok {
+			return "device:" + id + ":" + key
+		}
+	}
+	return key
+}
+
+// rememberDevice marks this browser as one that has logged in as email.
+func (h *Handler) rememberDevice(w http.ResponseWriter, r *http.Request, email string) {
+	token, err := auth.NewDeviceToken(h.opts.DeviceKey, email)
+	if err != nil {
+		h.logger.Warn("create device token", "error", err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is conditional on HTTPS (secureCookies)
+		Name: deviceCookie, Value: token, Path: "/login",
+		MaxAge:   int(deviceCookieTTL / time.Second),
+		HttpOnly: true, Secure: h.secureCookies(r), SameSite: http.SameSiteLaxMode,
+	})
+}
+
 func (h *Handler) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is conditional on HTTPS (secureCookies)
 		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
@@ -172,11 +212,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(r.PostFormValue("email"))
 	password := r.PostFormValue("password")
 	ipKey := "ip:" + h.clientIP(r)
-	emailKey := "email:" + strings.ToLower(email)
+	emailKey := h.loginKey(r, email)
 
 	if h.loginByIP.Blocked(ipKey) || h.loginByID.Blocked(emailKey) {
 		h.renderLogin(w, r, http.StatusTooManyRequests, email,
-			"Too many failed attempts. Wait 15 minutes and try again.")
+			tooManyAttempts)
 		return
 	}
 	if h.opts.TurnstileSiteKey != "" {
@@ -187,8 +227,9 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !valid {
+			// Not counted against the email: no password was tried, and
+			// it would let anyone lock the account without a valid check.
 			h.loginByIP.Fail(ipKey)
-			h.loginByID.Fail(emailKey)
 			h.renderLogin(w, r, http.StatusUnauthorized, email, "Complete the security check and try again.")
 			return
 		}
@@ -197,19 +238,46 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	user, hash, err := h.store.UserByEmail(r.Context(), email)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		auth.EqualiseTiming(password)
+		hash = h.dummyHash
 	case err != nil:
 		h.serverError(w, err)
 		return
 	}
-	if err != nil || !auth.CheckPassword(hash, password) {
+	// Always check the password, so unknown emails take as long as known ones.
+	if matches := auth.CheckPassword(hash, password); err != nil || !matches {
 		h.loginByIP.Fail(ipKey)
 		h.loginByID.Fail(emailKey)
 		h.logger.Warn("failed login", "ip", h.clientIP(r))
+		// The email isn't recorded for an unknown account: people sometimes
+		// type their password there. user is empty in that case.
+		target := ""
+		if user.ID == 0 {
+			target = "unknown account"
+		}
+		h.auditAs(r, user, "login_failed", target, "")
 		h.renderLogin(w, r, http.StatusUnauthorized, email, "That email and password don't match.")
 		return
 	}
 
+	if user.MFA {
+		token, tokenHash, err := auth.NewToken()
+		if err != nil {
+			h.serverError(w, err)
+			return
+		}
+		if err := h.store.CreateLoginChallenge(r.Context(), user.ID, tokenHash, challengeTTL); err != nil {
+			h.serverError(w, err)
+			return
+		}
+		h.setChallengeCookie(w, r, token, int(challengeTTL/time.Second))
+		http.Redirect(w, r, "/login/code?next="+url.QueryEscape(safeNext(r.PostFormValue("next"))), http.StatusSeeOther)
+		return
+	}
+	h.startSession(w, r, user)
+}
+
+// startSession logs user in once every check has passed.
+func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, user store.User) {
 	token, tokenHash, err := auth.NewToken()
 	if err != nil {
 		h.serverError(w, err)
@@ -219,10 +287,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
-	h.loginByIP.Reset(ipKey)
-	h.loginByID.Reset(emailKey)
+	h.loginByIP.Reset("ip:" + h.clientIP(r))
+	h.loginByID.Reset(h.loginKey(r, user.Email))
 	h.setSessionCookie(w, r, token)
+	h.rememberDevice(w, r, user.Email)
 	h.logger.Info("login", "user_id", user.ID)
+	h.auditAs(r, user, "login", "", "")
 	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther) //nolint:gosec // G710: safeNext allows only local paths
 }
 
@@ -233,6 +303,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	h.audit(r, "logout", "", "")
 	h.clearSessionCookie(w, r)
 	if isHTMX(r) {
 		w.Header().Set("HX-Redirect", "/login")

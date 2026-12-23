@@ -9,7 +9,7 @@
       {{else}}Last checked <time datetime="{{isoTime .Target.LastChecked}}" title="{{datetime .Target.LastChecked}}">{{timeago .Target.LastChecked}}</time>.{{if not .Target.Enabled}} Monitoring is paused.{{end}}{{end}}
     </p>
   </div>
-  <a class="btn" href="/redis/{{.Target.ID}}/edit">Edit server</a>
+  {{if $.IsAdmin}}<a class="btn" href="/redis/{{.Target.ID}}/edit">Edit server</a>{{end}}
 </header>
 
 {{if .Target.LastError}}
@@ -36,7 +36,7 @@
 <section class="card">
   <div class="section-head"><h2>Memory history</h2><span class="muted small">Last {{.RetentionDays}} days</span></div>
   {{if .Plot.Empty}}
-    <p class="muted">Memory history appears after the first successful check.{{if not .Target.Enabled}} <a href="/redis/{{.Target.ID}}/edit">Turn on monitoring</a> to start collecting it.{{end}}</p>
+    <p class="muted">Memory history appears after the first successful check.{{if and $.IsAdmin (not .Target.Enabled)}} <a href="/redis/{{.Target.ID}}/edit">Turn on monitoring</a> to start collecting it.{{end}}</p>
   {{else}}
     {{template "redis_memory_chart" .Plot}}
   {{end}}

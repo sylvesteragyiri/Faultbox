@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="login card">
+  <h1 class="login-title"><span class="login-mark"><img src="{{asset "favicon.svg"}}" alt="" width="32" height="32"></span><span class="brand-name"><span>Fault</span><span class="brand-accent">box</span></span></h1>
+  <p class="login-sub">Two-factor login</p>
+  {{template "form_error" .Data.Error}}
+  <form method="post" action="/login/code" class="stack">
+    {{template "csrf" .CSRF}}
+    <input type="hidden" name="next" value="{{.Data.Next}}">
+    <label>Code
+      <input type="text" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="40" required autofocus>
+      <span class="hint">The 6 digits in your authenticator app, or one of your recovery codes.</span>
+    </label>
+    <button class="btn btn-primary" type="submit">Log in</button>
+  </form>
+  <footer class="login-copyright"><a href="/login">Start again</a></footer>
+</div>
+{{end}}

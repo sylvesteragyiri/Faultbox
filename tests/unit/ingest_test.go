@@ -230,6 +230,33 @@ func TestScrubJSON(t *testing.T) {
 	}
 }
 
+func TestScrubURL(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{ //nolint:gosec // G101: made-up credentials
+		"":                                       "",
+		"/plain":                                 "/plain",
+		"https://a.test/x?page=2&q=a%20b#top":    "https://a.test/x?page=2&q=a%20b#top",
+		"https://a.test/x?token=abc&page=2":      "https://a.test/x?token=%5Bredacted%5D&page=2",
+		"https://a.test/x?user%5Bpassword%5D=p":  "https://a.test/x?user%5Bpassword%5D=%5Bredacted%5D",
+		"https://a.test/x?expires=1&signature=s": "https://a.test/x?expires=1&signature=%5Bredacted%5D",
+		"https://a.test/cb#access_token=abc":     "https://a.test/cb#access_token=%5Bredacted%5D",
+		"https://me:pw@a.test/x@y":               "https://%5Bredacted%5D@a.test/x@y",
+		"https://a.test/x?%zz_token=abc":         "https://a.test/x?%zz_token=%5Bredacted%5D",
+	} {
+		got := ingest.ScrubURL(in)
+		if got != want {
+			t.Errorf("ScrubURL(%q) = %q, want %q", in, got, want)
+		}
+		if again := ingest.ScrubURL(got); again != got {
+			t.Errorf("not stable: %q became %q", got, again)
+		}
+	}
+	h := ingest.ScrubHeaders(map[string]string{"Referer": "https://a.test/?token=abc"})
+	if h["Referer"] != "https://a.test/?token=%5Bredacted%5D" {
+		t.Errorf("Referer = %q", h["Referer"])
+	}
+}
+
 func TestScrubHeaders(t *testing.T) {
 	t.Parallel()
 

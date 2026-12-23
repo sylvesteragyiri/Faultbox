@@ -74,15 +74,24 @@ func (m *muxErrorWriter) Write(b []byte) (int, error) {
 
 func (m *muxErrorWriter) Unwrap() http.ResponseWriter { return m.ResponseWriter }
 
-// ClientIP returns the caller's IP. X-Forwarded-For is only trusted when
+// ClientIP returns the caller's IP. Forwarding headers are only trusted when
 // trustProxy is set, because clients can send any value they like.
-func ClientIP(r *http.Request, trustProxy bool) string {
+//
+// The last X-Forwarded-For address is used: it is the one the proxy in front
+// of Faultbox added, while earlier ones may have come from the client. Behind
+// more than one proxy, header names a header that holds the client's address,
+// such as CF-Connecting-IP; X-Forwarded-For is then ignored.
+func ClientIP(r *http.Request, trustProxy bool, header string) string {
 	if trustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			if ip := strings.TrimSpace(first); net.ParseIP(ip) != nil {
-				return ip
-			}
+		value := ""
+		if header != "" {
+			value = r.Header.Get(header)
+		} else if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+			last := xff[len(xff)-1]
+			value = last[strings.LastIndexByte(last, ',')+1:]
+		}
+		if ip := net.ParseIP(strings.TrimSpace(value)); ip != nil {
+			return ip.String()
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

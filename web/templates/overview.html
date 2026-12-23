@@ -7,7 +7,7 @@
 </header>
 {{with .Data}}
 {{if eq .ActiveProjects 0}}
-<div class="alert alert-warn" role="status">Every project is disabled, so no new events are accepted. <a href="/projects">Open Projects</a> to enable one.</div>
+<div class="alert alert-warn" role="status">Every project is disabled, so no new events are accepted. {{if $.IsAdmin}}<a href="/projects">Open Projects</a> to enable one.{{else}}Ask an admin to enable one.{{end}}</div>
 {{end}}
 <section class="stats" aria-label="Summary">
   <a class="stat card stat-link" href="/issues"><span class="stat-icon tone-danger">{{template "icon" "issues"}}</span><span class="stat-label">Unresolved issues</span><span class="stat-value">{{compact .Stats.Unresolved}}</span><span class="stat-note">{{compact .Stats.Total}} issues in total</span></a>
@@ -20,7 +20,7 @@
 <section aria-labelledby="projects-heading" class="stack-sm">
   <div class="section-head">
     <h2 id="projects-heading">Projects</h2>
-    <a class="small" href="/projects">Manage projects</a>
+    <a class="small" href="/projects">{{if $.IsAdmin}}Manage projects{{else}}All projects{{end}}</a>
   </div>
   <div class="project-grid">
     {{range .Cards}}
@@ -55,7 +55,7 @@
       <footer class="project-card-foot">
         {{template "scope_link" (dict "CSRF" $.CSRF "Project" .Project.ID "Env" $.Scope.Env "Next" "/issues" "Icon" "issues" "Label" "Issues")}}
         {{template "scope_link" (dict "CSRF" $.CSRF "Project" .Project.ID "Env" $.Scope.Env "Next" "/queue-failures" "Icon" "queue" "Label" "Failed jobs")}}
-        <a href="/projects/{{.Project.ID}}" class="push-right" aria-label="Settings for {{.Project.Name}}" title="Settings">{{template "icon" "settings"}}</a>
+        {{if $.IsAdmin}}<a href="/projects/{{.Project.ID}}" class="push-right" aria-label="Settings for {{.Project.Name}}" title="Settings">{{template "icon" "settings"}}</a>{{end}}
       </footer>
     </article>
     {{end}}

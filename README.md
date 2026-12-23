@@ -61,7 +61,8 @@ docker run -d --name faultbox -p 8080:8080   -v faultbox-data:/data   -e FAULTBO
 | `FAULTBOX_DATABASE_PATH` | `faultbox.db` (`/data/faultbox.db` in Docker) | SQLite file. Created and migrated on startup. |
 | `FAULTBOX_ADMIN_EMAIL` / `FAULTBOX_ADMIN_PASSWORD` | — | Create the first dashboard user, but only while no users exist. The password must be at least 12 characters. |
 | `FAULTBOX_PUBLIC_URL` | taken from the request | External URL, shown as the DSN in Laravel setup snippets and used for links in alert emails and webhooks. |
-| `FAULTBOX_TRUST_PROXY` | `false` | Trust `X-Forwarded-For` and `X-Forwarded-Proto`. Enable only behind your own reverse proxy. |
+| `FAULTBOX_TRUST_PROXY` | `false` | Trust `X-Forwarded-Proto` and the last address in `X-Forwarded-For`, which your proxy adds. Enable only behind your own reverse proxy, with no other way to reach Faultbox. |
+| `FAULTBOX_CLIENT_IP_HEADER` | unset | Header holding the visitor's address, for installs behind more than one proxy: `CF-Connecting-IP` for Cloudflare in front of Nginx. Replaces `X-Forwarded-For`, and needs `FAULTBOX_TRUST_PROXY=true`. |
 | `FAULTBOX_TURNSTILE_SITE_KEY` / `FAULTBOX_TURNSTILE_SECRET_KEY` | unset | Optional Cloudflare Turnstile protection for dashboard login. Set both or neither. |
 | `FAULTBOX_RETENTION_DAYS` | `30` | Issue and history retention, in days: events, failed jobs, failed and retried job runs, failed notifications and mail, command runs, Redis samples and daily rollups. Issue summaries are kept. The Settings page can override it. |
 | `FAULTBOX_SHORT_RETENTION_HOURS` | `48` | Short-lived data retention, 1 to 168 hours, no longer than `FAULTBOX_RETENTION_DAYS`: successful job runs, outgoing-call totals per 5 minutes, slow outgoing calls and telemetry batch IDs. The Settings page can override it. |
@@ -87,9 +88,21 @@ Cloudflare's test keys.
 ```bash
 faultbox                                      # run the server
 faultbox healthcheck                          # exit 0 if /ready is OK (used by Docker HEALTHCHECK)
-echo 'password' | faultbox user create --email you@example.com
+echo 'password' | faultbox user create --email you@example.com --role member   # admin unless set
+echo 'password' | faultbox user reset-password --email you@example.com         # also logs them out everywhere
+faultbox user disable-mfa --email you@example.com                              # for a lost phone
+faultbox user set-role --email you@example.com --role admin
 faultbox version
 ```
+
+### Accounts
+
+Each user can change their password, set up two-factor login with an
+authenticator app, and log out everywhere from **Account** in the user menu.
+Admins manage projects, alerts, Redis servers, settings and users. Members see
+the same telemetry and can resolve, ignore and assign issues. Admins find the
+Users page and the audit log under **Settings**; audit entries are kept for a
+year.
 
 ## Connect a Laravel app
 

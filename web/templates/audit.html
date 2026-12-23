@@ -1,0 +1,30 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/settings">Settings</a> /</p>
+    <h1>Audit log</h1>
+    <p class="page-sub">Logins, and changes to accounts, projects, alerts, Redis servers and settings. Kept for {{.Data.Days}} days.</p>
+  </div>
+</header>
+<section class="card table-wrap">
+  {{if .Data.Entries}}
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th class="hide-sm">IP address</th></tr></thead>
+    <tbody>
+    {{range .Data.Entries}}
+      <tr>
+        <td class="nowrap muted"><time datetime="{{isoTime .CreatedAt}}">{{datetime .CreatedAt}}</time></td>
+        <td>{{if .UserEmail}}{{.UserEmail}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>{{auditLabel .Action}}{{with .Target}} <strong>{{.}}</strong>{{end}}{{with .Detail}} <span class="muted small">{{.}}</span>{{end}}</td>
+        <td class="mono small hide-sm">{{if .IP}}{{.IP}}{{else}}<span class="muted">—</span>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted table-empty">No entries{{if .Data.Before}} older than these{{end}}.</p>{{end}}
+  {{if or .Data.Older .Data.Before}}<nav class="pager" aria-label="Pages">
+    {{if .Data.Before}}<a class="btn" href="/audit">Newest</a>{{else}}<span></span>{{end}}
+    {{if .Data.Older}}<a class="btn" rel="next" href="/audit?before={{.Data.Older}}">Older</a>{{end}}
+  </nav>{{end}}
+</section>
+{{end}}

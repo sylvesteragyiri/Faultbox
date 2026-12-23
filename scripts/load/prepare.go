@@ -41,7 +41,7 @@ func prepareEvents(ctx context.Context, st *store.Store, events int, now time.Ti
 	secret := make([]byte, 16)
 	_, _ = crand.Read(secret)
 	t := target{Email: "load@example.com", Password: hex.EncodeToString(secret)}
-	if _, err := app.CreateUser(ctx, st, t.Email, t.Password, 12); err != nil {
+	if _, err := app.CreateUser(ctx, st, t.Email, t.Password, store.RoleAdmin, 12); err != nil {
 		return t, fmt.Errorf("create user: %w", err)
 	}
 	for i := range projectCount {

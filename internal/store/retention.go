@@ -148,30 +148,33 @@ type pruned struct {
 	// column list for WITHOUT ROWID ones. "" means a daily rollup, deleted one day
 	// at a time (where then compares day).
 	key string
+	// days keeps rows for a fixed time instead of the retention settings.
+	days int
 }
 
 // Every pruned set, in sweep order. Each where clause has an index whose
 // first columns match it, so a sweep reads only the rows it deletes.
 var prunedSets = []pruned{
-	{"Successful job runs", "queue_job_runs", true, `outcome = 'succeeded' AND finished_at < ?`, "id"},
-	{"Telemetry batch IDs", "telemetry_batches", true, `received_at < ?`, "project_id, batch_id"},
-	{"Outgoing calls per 5 minutes", "app_outgoing_counts", true, `period < ?`, "period, project_id, environment, host"},
-	{"Outgoing calls per hour", "app_outgoing_hourly_counts", true, `hour < ?`, "hour, project_id, environment, host"},
-	{"Slow outgoing calls", "app_outgoing_samples", true, `failed = 0 AND occurred_at < ?`, "id"},
-	{"Failed outgoing calls", "app_outgoing_samples", false, `failed = 1 AND occurred_at < ?`, "id"},
-	{"Failed and retried job runs", "queue_job_runs", false, `outcome IN ('released', 'failed', 'timed_out') AND finished_at < ?`, "id"},
-	{"Events and failed jobs", "events", false, `occurred_at < ?`, "id"}, // queue_failures rows go with their event
-	{"Failed notifications", "app_notification_failures", false, `occurred_at < ?`, "id"},
-	{"Failed mail", "app_mail_failures", false, `occurred_at < ?`, "id"},
-	{"Command runs", "app_command_runs", false, `started_at < ?`, "id"},
-	{"Redis samples", "redis_samples", false, `sampled_at < ?`, "id"},
-	{"Job run rollup", "queue_job_daily_counts", false, `day < ?`, ""},
-	{"Failed job rollup", "queue_daily_counts", false, `day < ?`, ""},
-	{"Notification rollup", "app_notification_daily_counts", false, `day < ?`, ""},
-	{"Mail rollup", "app_mail_daily_counts", false, `day < ?`, ""},
-	{"Command rollup", "app_command_daily_counts", false, `day < ?`, ""},
-	{"Cache rollup", "app_cache_daily_counts", false, `day < ?`, ""},
-	{"Outgoing call rollup", "app_outgoing_daily_counts", false, `day < ?`, ""},
+	{"Successful job runs", "queue_job_runs", true, `outcome = 'succeeded' AND finished_at < ?`, "id", 0},
+	{"Telemetry batch IDs", "telemetry_batches", true, `received_at < ?`, "project_id, batch_id", 0},
+	{"Outgoing calls per 5 minutes", "app_outgoing_counts", true, `period < ?`, "period, project_id, environment, host", 0},
+	{"Outgoing calls per hour", "app_outgoing_hourly_counts", true, `hour < ?`, "hour, project_id, environment, host", 0},
+	{"Slow outgoing calls", "app_outgoing_samples", true, `failed = 0 AND occurred_at < ?`, "id", 0},
+	{"Failed outgoing calls", "app_outgoing_samples", false, `failed = 1 AND occurred_at < ?`, "id", 0},
+	{"Failed and retried job runs", "queue_job_runs", false, `outcome IN ('released', 'failed', 'timed_out') AND finished_at < ?`, "id", 0},
+	{"Events and failed jobs", "events", false, `occurred_at < ?`, "id", 0}, // queue_failures rows go with their event
+	{"Failed notifications", "app_notification_failures", false, `occurred_at < ?`, "id", 0},
+	{"Failed mail", "app_mail_failures", false, `occurred_at < ?`, "id", 0},
+	{"Command runs", "app_command_runs", false, `started_at < ?`, "id", 0},
+	{"Redis samples", "redis_samples", false, `sampled_at < ?`, "id", 0},
+	{"Audit log", "audit_log", false, `created_at < ?`, "id", AuditRetentionDays},
+	{"Job run rollup", "queue_job_daily_counts", false, `day < ?`, "", 0},
+	{"Failed job rollup", "queue_daily_counts", false, `day < ?`, "", 0},
+	{"Notification rollup", "app_notification_daily_counts", false, `day < ?`, "", 0},
+	{"Mail rollup", "app_mail_daily_counts", false, `day < ?`, "", 0},
+	{"Command rollup", "app_command_daily_counts", false, `day < ?`, "", 0},
+	{"Cache rollup", "app_cache_daily_counts", false, `day < ?`, "", 0},
+	{"Outgoing call rollup", "app_outgoing_daily_counts", false, `day < ?`, "", 0},
 }
 
 // cutoff is the first value a pruned set keeps: a time in milliseconds, or
@@ -179,6 +182,8 @@ var prunedSets = []pruned{
 func (s *Store) cutoff(p pruned, r Retention) int64 {
 	now := s.now()
 	switch {
+	case p.days > 0:
+		return now.AddDate(0, 0, -p.days).UnixMilli()
 	case p.short:
 		return now.Add(-time.Duration(r.ShortHours) * time.Hour).UnixMilli()
 	case p.key == "":

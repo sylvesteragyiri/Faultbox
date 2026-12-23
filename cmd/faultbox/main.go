@@ -3,15 +3,15 @@
 //	faultbox                                   run the server
 //	faultbox healthcheck                       probe /ready (Docker HEALTHCHECK)
 //	faultbox user create --email you@x.com     add a dashboard user; password on stdin
+//	faultbox user reset-password --email …     set a new password; password on stdin
+//	faultbox user disable-mfa --email …        turn off two-factor login
+//	faultbox user set-role --email … --role …  make a user an admin or member
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,7 +25,6 @@ import (
 	"github.com/sylvesteragyiri/faultbox/internal/app"
 	"github.com/sylvesteragyiri/faultbox/internal/config"
 	"github.com/sylvesteragyiri/faultbox/internal/logx"
-	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -38,12 +37,12 @@ func main() {
 		os.Exit(serve())
 	case args[0] == "healthcheck":
 		os.Exit(healthcheck())
-	case args[0] == "user" && len(args) > 1 && args[1] == "create":
-		os.Exit(userCreate(args[2:], os.Stdin))
+	case args[0] == "user" && len(args) > 1:
+		os.Exit(userCommand(args[1], args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case args[0] == "version" || args[0] == "--version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\nusage: faultbox [serve | healthcheck | user create --email EMAIL | version]\n", strings.Join(args, " "))
+		fmt.Fprintf(os.Stderr, "unknown command %q\nusage: faultbox [serve | healthcheck | user COMMAND | version]\n", strings.Join(args, " "))
 		os.Exit(2)
 	}
 }
@@ -149,46 +148,5 @@ func healthcheck() int {
 		fmt.Fprintln(os.Stderr, "not ready:", resp.Status)
 		return 1
 	}
-	return 0
-}
-
-// userCreate adds a dashboard user. The password is read from the first line
-// of stdin so it never appears in shell history or the process list.
-func userCreate(args []string, stdin io.Reader) int {
-	fs := flag.NewFlagSet("user create", flag.ContinueOnError)
-	email := fs.String("email", "", "email address of the new user")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *email == "" {
-		fmt.Fprintln(os.Stderr, "usage: echo 'password' | faultbox user create --email you@example.com")
-		return 2
-	}
-
-	line, err := bufio.NewReader(stdin).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		fmt.Fprintln(os.Stderr, "read password:", err)
-		return 1
-	}
-	password := strings.TrimRight(line, "\r\n")
-
-	path := os.Getenv("FAULTBOX_DATABASE_PATH")
-	if path == "" {
-		path = "faultbox.db"
-	}
-	ctx := context.Background()
-	st, err := store.Open(ctx, path)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	defer func() { _ = st.Close() }()
-
-	u, err := app.CreateUser(ctx, st, *email, password, 12)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "create user:", err)
-		return 1
-	}
-	fmt.Printf("created user %s (id %d)\n", u.Email, u.ID)
 	return 0
 }

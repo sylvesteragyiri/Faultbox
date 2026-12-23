@@ -80,7 +80,10 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger, version st
 		Logger:              logger,
 		CSRFKey:             keys.CSRF,
 		SessionTTL:          cfg.SessionTTL,
+		DeviceKey:           keys.Device,
+		BcryptCost:          cfg.BcryptCost,
 		TrustProxy:          cfg.TrustProxy,
+		ClientIPHeader:      cfg.ClientIPHeader,
 		Version:             version,
 		RetentionDays:       cfg.RetentionDays,
 		ShortRetentionHours: cfg.ShortRetentionHours,
@@ -219,7 +222,7 @@ func (a *App) bootstrapAdmin(ctx context.Context) error {
 		a.logger.Warn("no dashboard users exist; set FAULTBOX_ADMIN_EMAIL and FAULTBOX_ADMIN_PASSWORD or run 'faultbox user create'")
 		return nil
 	}
-	if _, err := CreateUser(ctx, a.store, a.cfg.AdminEmail, a.cfg.AdminPassword, a.cfg.BcryptCost); err != nil {
+	if _, err := CreateUser(ctx, a.store, a.cfg.AdminEmail, a.cfg.AdminPassword, store.RoleAdmin, a.cfg.BcryptCost); err != nil {
 		return fmt.Errorf("create bootstrap admin: %w", err)
 	}
 	a.logger.Info("created bootstrap admin user", "email", a.cfg.AdminEmail)
@@ -230,20 +233,17 @@ func (a *App) bootstrapAdmin(ctx context.Context) error {
 var ErrUserExists = errors.New("a user with that email already exists")
 
 // CreateUser validates and adds a dashboard user.
-func CreateUser(ctx context.Context, st *store.Store, email, password string, cost int) (store.User, error) {
+func CreateUser(ctx context.Context, st *store.Store, email, password, role string, cost int) (store.User, error) {
 	email = strings.TrimSpace(email)
 	addr, err := mail.ParseAddress(email)
 	if err != nil || addr.Address != email {
 		return store.User{}, fmt.Errorf("%q is not a valid email address", email)
 	}
-	if len(password) < config.MinPasswordLength {
-		return store.User{}, fmt.Errorf("password must be at least %d characters", config.MinPasswordLength)
-	}
-	hash, err := auth.HashPassword(password, cost)
+	hash, err := auth.HashNewPassword(password, cost)
 	if err != nil {
 		return store.User{}, err
 	}
-	u, err := st.CreateUser(ctx, email, hash)
+	u, err := st.CreateUser(ctx, email, hash, role)
 	if errors.Is(err, store.ErrConflict) {
 		return store.User{}, ErrUserExists
 	}

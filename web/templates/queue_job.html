@@ -40,7 +40,7 @@
       <dt>Connection</dt><dd class="mono">{{if $j.Connection}}{{$j.Connection}}{{else}}<span class="muted">—</span>{{end}}</dd>
       <dt>Attempts</dt><dd>{{if $j.Attempts}}{{$j.Attempts}}{{if $j.MaxTries}} of {{$j.MaxTries}}{{end}}{{else}}<span class="muted">—</span>{{end}}</dd>
       {{if .Data.Job.BatchID}}<dt>Batch</dt><dd class="mono">{{.Data.Job.BatchID}}</dd>{{end}}
-      <dt>Project</dt><dd><a href="/projects/{{$p.ID}}">{{$p.Name}}</a></dd>
+      <dt>Project</dt><dd>{{if $.IsAdmin}}<a href="/projects/{{$p.ID}}">{{$p.Name}}</a>{{else}}{{$p.Name}}{{end}}</dd>
       <dt>Environment</dt><dd>{{if $j.Environment}}{{$j.Environment}}{{else}}{{$j.Event.Environment}}{{end}}</dd>
       <dt>Release</dt><dd class="mono">{{if $j.Event.Release}}{{$j.Event.Release}}{{else}}<span class="muted">—</span>{{end}}</dd>
       <dt>Failed at</dt><dd><time datetime="{{isoTime $j.FailedAt}}">{{datetime $j.FailedAt}}</time></dd>
@@ -51,7 +51,7 @@
     {{else}}<p class="muted small">No payload metadata was sent. Sensitive keys are removed before storage.</p>{{end}}
     {{if .Data.User}}<h3>User</h3><pre>{{.Data.User}}</pre>{{end}}
     {{if .Data.Context}}<h3>Context</h3><pre>{{.Data.Context}}</pre>{{end}}
-    {{if not $p.QueueDashboardURL}}<p class="muted small">Add a queue dashboard link, such as Horizon, in the <a href="/projects/{{$p.ID}}">project settings</a> to jump straight to this job.</p>{{end}}
+    {{if and $.IsAdmin (not $p.QueueDashboardURL)}}<p class="muted small">Add a queue dashboard link, such as Horizon, in the <a href="/projects/{{$p.ID}}">project settings</a> to jump straight to this job.</p>{{end}}
   </section>
 </div>
 

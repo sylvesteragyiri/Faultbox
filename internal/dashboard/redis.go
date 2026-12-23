@@ -344,9 +344,11 @@ func (h *Handler) redisSave(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	action := "redis_updated"
 	if id == 0 {
-		id = savedID
+		id, action = savedID, "redis_created"
 	}
+	h.audit(r, action, name, "")
 	h.logger.Info("Redis monitoring target saved", "target_id", id, "user_id", h.userID(r))
 	http.Redirect(w, r, "/redis/"+strconv.FormatInt(id, 10)+"?saved=1", http.StatusSeeOther)
 }
@@ -355,6 +357,10 @@ func (h *Handler) redisDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := redisPathID(r)
 	if !ok {
 		h.notFound(w, r)
+		return
+	}
+	target, ok := h.redisTargetOr404(w, r, id)
+	if !ok {
 		return
 	}
 	if err := h.store.DeleteRedisTarget(r.Context(), id); err != nil {
@@ -366,6 +372,7 @@ func (h *Handler) redisDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logger.Info("Redis monitoring target deleted", "target_id", id, "user_id", h.userID(r))
+	h.audit(r, "redis_deleted", target.Name, "")
 	http.Redirect(w, r, "/redis?done=deleted", http.StatusSeeOther)
 }
 

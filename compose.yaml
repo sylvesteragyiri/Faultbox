@@ -20,6 +20,7 @@ services:
       # Public URL and proxy
       FAULTBOX_PUBLIC_URL: ${FAULTBOX_PUBLIC_URL:-http://localhost:8080}
       FAULTBOX_TRUST_PROXY: ${FAULTBOX_TRUST_PROXY:-false}
+      FAULTBOX_CLIENT_IP_HEADER: ${FAULTBOX_CLIENT_IP_HEADER:-}
 
       # Login protection (set both keys)
       FAULTBOX_TURNSTILE_SITE_KEY: ${FAULTBOX_TURNSTILE_SITE_KEY:-}

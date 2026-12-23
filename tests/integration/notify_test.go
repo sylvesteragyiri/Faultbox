@@ -339,6 +339,7 @@ func TestBurstProducesBoundedAlerts(t *testing.T) {
 	}
 	r.flush()
 	got := hook.triggers()
+	slices.Sort(got) // workers deliver at the same time, in either order
 	if strings.Join(got, ",") != store.TriggerNewIssue+","+store.TriggerThreshold {
 		t.Errorf("a 1,000-event burst produced %d alerts %v, want new_issue and threshold", len(got), got)
 	}

@@ -72,6 +72,7 @@ func (h *Handler) projectCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logger.Info("project created", "project_id", project.ID, "user_id", h.userID(r))
+	h.audit(r, "project_created", project.Name, "")
 	h.renderKey(w, r, project, key, true)
 }
 
@@ -161,6 +162,7 @@ func (h *Handler) projectUpdate(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	h.audit(r, "project_updated", name, "")
 	http.Redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10)+"?saved=1", http.StatusSeeOther)
 }
 
@@ -179,6 +181,7 @@ func (h *Handler) projectSetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logger.Info("project status changed", "project_id", p.ID, "status", status, "user_id", h.userID(r))
+	h.audit(r, "project_status", p.Name, status)
 	if !isHTMX(r) {
 		http.Redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10), http.StatusSeeOther)
 		return
@@ -202,6 +205,7 @@ func (h *Handler) projectRotateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logger.Info("project api key regenerated", "project_id", p.ID, "user_id", h.userID(r))
+	h.audit(r, "project_key_rotated", p.Name, "")
 	p.APIKeyHint = hint
 	h.renderKey(w, r, p, key, false)
 }

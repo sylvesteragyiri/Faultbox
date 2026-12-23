@@ -5,7 +5,7 @@
     <h1>Redis</h1>
     <p class="page-sub">Memory use of your Redis servers, checked every five minutes. Faultbox never reads keys or values.</p>
   </div>
-  {{if .Rows}}<a class="btn btn-primary" href="/redis/new">Add Redis server</a>{{end}}
+  {{if and .Rows $.IsAdmin}}<a class="btn btn-primary" href="/redis/new">Add Redis server</a>{{end}}
 </header>
 
 {{if .Rows}}
@@ -40,7 +40,7 @@
         <td class="num hide-sm">{{if .Latest}}{{compact .Latest.ConnectedClients}}{{else}}<span class="muted">—</span>{{end}}</td>
         <td class="num hide-sm">{{if .Latest}}{{compact .Latest.KeyCount}}{{else}}<span class="muted">—</span>{{end}}</td>
         <td class="hide-sm narrow-col nowrap">{{if .Latest}}{{uptime .Latest.UptimeSeconds}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="actions-col wide-col"><a class="btn btn-sm btn-ghost" href="/redis/{{.Target.ID}}/edit" aria-label="Edit {{.Target.Name}}">Edit</a></td>
+        <td class="actions-col wide-col">{{if $.IsAdmin}}<a class="btn btn-sm btn-ghost" href="/redis/{{.Target.ID}}/edit" aria-label="Edit {{.Target.Name}}">Edit</a>{{end}}</td>
       </tr>
     {{end}}</tbody>
   </table>
@@ -50,7 +50,7 @@
   <span class="badge">Nothing yet</span>
   <h2>Add a Redis server to begin</h2>
   <p class="muted">Faultbox connects every five minutes, reads Redis INFO, and charts memory against your <code>maxmemory</code> limit. It never reads keys or values.</p>
-  <a class="btn btn-primary" href="/redis/new">Add Redis server</a>
+  {{if $.IsAdmin}}<a class="btn btn-primary" href="/redis/new">Add Redis server</a>{{else}}<p class="muted">Ask an admin to add one.</p>{{end}}
 </section>
 {{end}}
 {{end}}

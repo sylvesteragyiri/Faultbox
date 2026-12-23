@@ -1,5 +1,5 @@
 {{define "content"}}
-<header class="page-head"><div><h1>Settings</h1><p class="page-sub">System information and ingestion health.</p></div></header>
+<header class="page-head"><div><h1>Settings</h1><p class="page-sub">System information and ingestion health.</p></div><div class="row"><a class="btn" href="/users">Users</a><a class="btn" href="/audit">Audit log</a></div></header>
 {{with .Data}}
 <section class="card">
   <h2>System</h2>
@@ -8,9 +8,8 @@
     <dt>Schema version</dt><dd class="mono">{{.SchemaVersion}}</dd>
     <dt>Database</dt><dd class="mono">{{.DatabasePath}}</dd>
     <dt>Database size</dt><dd>{{bytes .DatabaseSize}}</dd>
-    <dt>Dashboard users</dt><dd>{{.Users}}</dd>
+    <dt>Dashboard users</dt><dd><a href="/users">{{.Users}}</a></dd>
   </dl>
-  <p class="muted small">Add users with <code>faultbox user create --email …</code>, passing the password on stdin.</p>
 </section>
 
 <section class="card" id="retention">

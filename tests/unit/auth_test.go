@@ -87,6 +87,41 @@ func TestPasswordHashing(t *testing.T) {
 	}
 }
 
+func TestDummyHashCostsAsMuchAsARealOne(t *testing.T) {
+	t.Parallel()
+	const cost = bcrypt.MinCost + 1
+	hash, err := auth.NewDummyHash(cost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := bcrypt.Cost([]byte(hash)); err != nil || got != cost {
+		t.Fatalf("cost = %d, %v; want %d", got, err, cost)
+	}
+}
+
+func TestDeviceToken(t *testing.T) {
+	t.Parallel()
+	key := []byte("0123456789abcdef0123456789abcdef")
+	token, err := auth.NewDeviceToken(key, "Admin@Example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := auth.DeviceID(key, token, "admin@example.com"); !ok || id == "" {
+		t.Fatal("valid token rejected")
+	}
+	if _, ok := auth.DeviceID(key, token, "other@example.com"); ok {
+		t.Fatal("token accepted for another email")
+	}
+	if _, ok := auth.DeviceID([]byte("another-key"), token, "admin@example.com"); ok {
+		t.Fatal("token accepted under another key")
+	}
+	for _, bad := range []string{"", ".", "id", "id.", "x" + token} {
+		if _, ok := auth.DeviceID(key, bad, "admin@example.com"); ok {
+			t.Errorf("DeviceID accepted %q", bad)
+		}
+	}
+}
+
 func TestCSRFToken(t *testing.T) {
 	t.Parallel()
 
@@ -121,6 +156,9 @@ func TestDeriveKeys(t *testing.T) {
 	}
 	if bytes.Equal(a.CSRF, a.Encryption) {
 		t.Fatal("purpose keys must differ")
+	}
+	if bytes.Equal(a.CSRF, a.Device) || bytes.Equal(a.Encryption, a.Device) || len(a.Device) != 32 {
+		t.Fatal("the device key must be its own 32-byte key")
 	}
 	if len(a.CSRF) != 32 || len(a.Encryption) != 32 {
 		t.Fatal("keys must be 32 bytes")

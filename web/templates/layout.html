@@ -36,19 +36,19 @@
         </ul>
       </nav>
       <div class="sidebar-spacer"></div>
-      {{if .SystemAlert}}<a class="system-banner" href="/settings">{{template "icon" "issues"}}<span>{{.SystemAlert}}</span><small>View system status</small></a>{{end}}
+      {{if and .SystemAlert .IsAdmin}}<a class="system-banner" href="/settings">{{template "icon" "issues"}}<span>{{.SystemAlert}}</span><small>View system status</small></a>{{else if .SystemAlert}}<div class="system-banner">{{template "icon" "issues"}}<span>{{.SystemAlert}}</span></div>{{end}}
       <nav class="nav nav-bottom" aria-label="Manage">
         <ul>
           <li><a href="/projects" {{if eq .Nav "projects"}}aria-current="page"{{end}}>{{template "icon" "projects"}}<span>Projects</span></a></li>
-          <li><a href="/notifications" {{if eq .Nav "notifications"}}aria-current="page"{{end}}>{{template "icon" "notifications"}}<span>Alerts</span></a></li>
-          <li><a href="/settings" {{if eq .Nav "settings"}}aria-current="page"{{end}}>{{template "icon" "settings"}}<span>Settings</span></a></li>
+          {{if .IsAdmin}}<li><a href="/notifications" {{if eq .Nav "notifications"}}aria-current="page"{{end}}>{{template "icon" "notifications"}}<span>Alerts</span></a></li>
+          <li><a href="/settings" {{if eq .Nav "settings"}}aria-current="page"{{end}}>{{template "icon" "settings"}}<span>Settings</span></a></li>{{end}}
         </ul>
       </nav>
       </div>
       <div class="sidebar-foot">
         <details class="user-menu" data-menu>
           <summary><span class="sr-only">Account menu</span><span class="avatar" aria-hidden="true">{{slice .User.Email 0 1}}</span><span class="user-meta"><span class="truncate user-email" title="{{.User.Email}}">{{.User.Email}}</span><span class="version truncate">Faultbox {{.Version}}</span></span><span class="user-more" aria-hidden="true">{{template "icon" "more"}}</span></summary>
-          <div class="user-popover"><span class="menu-label">Appearance</span>{{template "theme_switch"}}<form method="post" action="/logout">{{template "csrf" .CSRF}}<button class="user-menu-action" type="submit">{{template "icon" "logout"}}Log out</button></form></div>
+          <div class="user-popover"><span class="menu-label">Appearance</span>{{template "theme_switch"}}<a class="user-menu-action" href="/account" {{if eq .Nav "account"}}aria-current="page"{{end}}>{{template "icon" "settings"}}Account</a><form method="post" action="/logout">{{template "csrf" .CSRF}}<button class="user-menu-action" type="submit">{{template "icon" "logout"}}Log out</button></form></div>
         </details>
       </div>
     </aside>

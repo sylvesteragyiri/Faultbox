@@ -50,7 +50,7 @@ type Options struct {
 	PublicURL     string // dashboard base URL for links in alerts
 	Version       string
 	Mailer        Mailer       // nil: real SMTP
-	HTTPClient    *http.Client // nil: 10 s timeout, no redirects
+	HTTPClient    *http.Client // nil: newHTTPClient
 	ResendURL     string       // "": the real Resend API
 	QueueSize     int
 	Workers       int
@@ -132,11 +132,7 @@ func New(opts Options) *Notifier {
 		opts.ResendURL = ResendURL
 	}
 	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{
-			Timeout: 10 * time.Second,
-			// A redirect could point the signed request somewhere else.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
+		opts.HTTPClient = newHTTPClient()
 	}
 	return &Notifier{
 		opts: opts, store: opts.Store, logger: opts.Logger, now: opts.Now,

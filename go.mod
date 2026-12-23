@@ -2,6 +2,9 @@ module github.com/sylvesteragyiri/faultbox
 
 go 1.26.0
 
+// Older 1.27 patch releases have known net/http vulnerabilities.
+toolchain go1.27.5
+
 require (
 	github.com/pressly/goose/v3 v3.29.0
 	golang.org/x/crypto v0.58.0

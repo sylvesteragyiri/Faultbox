@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ const MinSecretLength = 32
 // MinPasswordLength applies to dashboard user passwords.
 const MinPasswordLength = 12
 
+var headerNameRe = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+
 // Config is the fully validated runtime configuration.
 type Config struct {
 	Port         string
@@ -28,6 +31,11 @@ type Config struct {
 	// TrustProxy makes the server honour X-Forwarded-For and
 	// X-Forwarded-Proto. Enable it only behind a reverse proxy you control.
 	TrustProxy bool
+
+	// ClientIPHeader names the header holding the client's address, such as
+	// CF-Connecting-IP, for installs behind more than one proxy. Empty uses
+	// the last X-Forwarded-For address. It needs TrustProxy.
+	ClientIPHeader string
 
 	// RetentionDays is how long issues' events and history are kept, and
 	// ShortRetentionHours how long short-lived detail such as successful
@@ -72,6 +80,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AdminEmail:          strings.TrimSpace(getenv("FAULTBOX_ADMIN_EMAIL")),
 		AdminPassword:       getenv("FAULTBOX_ADMIN_PASSWORD"),
 		PublicURL:           strings.TrimSuffix(strings.TrimSpace(getenv("FAULTBOX_PUBLIC_URL")), "/"),
+		ClientIPHeader:      strings.TrimSpace(getenv("FAULTBOX_CLIENT_IP_HEADER")),
 		TurnstileSiteKey:    strings.TrimSpace(getenv("FAULTBOX_TURNSTILE_SITE_KEY")),
 		TurnstileSecretKey:  strings.TrimSpace(getenv("FAULTBOX_TURNSTILE_SECRET_KEY")),
 		RetentionDays:       30,
@@ -163,6 +172,14 @@ func (c Config) Validate() error {
 	if c.PublicURL != "" {
 		if u, err := url.Parse(c.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			errs = append(errs, fmt.Errorf("FAULTBOX_PUBLIC_URL: %q must be an absolute http(s) URL", c.PublicURL))
+		}
+	}
+	if c.ClientIPHeader != "" {
+		if !headerNameRe.MatchString(c.ClientIPHeader) {
+			errs = append(errs, fmt.Errorf("FAULTBOX_CLIENT_IP_HEADER: %q is not a valid header name", c.ClientIPHeader))
+		}
+		if !c.TrustProxy {
+			errs = append(errs, errors.New("FAULTBOX_CLIENT_IP_HEADER needs FAULTBOX_TRUST_PROXY=true"))
 		}
 	}
 	if (c.TurnstileSiteKey == "") != (c.TurnstileSecretKey == "") {

@@ -18,7 +18,7 @@
 </section>
 
 {{template "chart_pair" (dict "First" (index .Charts 0) "FirstTitle" (print "Calls per " $f.Range.Per) "Second" (index .Charts 1) "SecondTitle" (print "Failed per " $f.Range.Per) "SecondNote" "Own scale")}}
-{{if and (eq $f.Range.Value "24h") (lt .ShortHours 24)}}<p class="muted small">Hourly detail is kept for {{.ShortHours}} hours, so earlier hours are empty. You can change this in <a href="/settings">Settings</a>.</p>{{end}}
+{{if and (eq $f.Range.Value "24h") (lt .ShortHours 24)}}<p class="muted small">Hourly detail is kept for {{.ShortHours}} hours, so earlier hours are empty. Admins can change this in Settings.</p>{{end}}
 </div>
 {{end}}
 

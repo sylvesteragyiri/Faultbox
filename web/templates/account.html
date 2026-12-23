@@ -1,0 +1,73 @@
+{{define "content"}}
+<header class="page-head"><div><h1>Account</h1><p class="page-sub">{{.User.Email}} · {{if .IsAdmin}}Admin{{else}}Member{{end}}</p></div></header>
+{{with .Data}}
+<section class="card" id="password">
+  <h2>Password</h2>
+  <p class="muted small">{{if $.User.PasswordChangedAt.IsZero}}Not changed since the account was created.{{else}}Last changed <time datetime="{{isoTime $.User.PasswordChangedAt}}">{{datetime $.User.PasswordChangedAt}}</time>.{{end}} Changing it logs out your other browsers.</p>
+  {{if eq .Section "password"}}{{template "form_error" .Error}}{{end}}
+  <form method="post" action="/account/password" class="stack narrow">
+    {{template "csrf" $.CSRF}}
+    <label>Current password
+      <input type="password" name="current_password" autocomplete="current-password" required>
+    </label>
+    <label>New password
+      <input type="password" name="password" autocomplete="new-password" minlength="{{.MinPassword}}" required>
+      <span class="hint">At least {{.MinPassword}} characters.</span>
+    </label>
+    <label>New password again
+      <input type="password" name="password_again" autocomplete="new-password" minlength="{{.MinPassword}}" required>
+    </label>
+    <div><button class="btn btn-primary" type="submit">Change password</button></div>
+  </form>
+</section>
+
+<section class="card" id="mfa">
+  <h2>Two-factor login</h2>
+  <p>{{if $.User.MFA}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</p>
+  {{if eq .Section "mfa"}}{{template "form_error" .Error}}{{end}}
+  {{if $.User.MFA}}
+  <p class="muted small">Logging in needs your password and a code from your authenticator app. You have {{.RecoveryCodes}} unused recovery {{if eq .RecoveryCodes 1}}code{{else}}codes{{end}}.</p>
+  <form method="post" action="/account/mfa/codes" class="stack narrow">
+    {{template "csrf" $.CSRF}}
+    <label>Current password
+      <input type="password" name="current_password" autocomplete="current-password" required>
+    </label>
+    <div><button class="btn" type="submit">Make new recovery codes</button></div>
+    <p class="hint">The old recovery codes stop working.</p>
+  </form>
+  <div class="card-part">
+    <h3>Turn off</h3>
+    <form method="post" action="/account/mfa/disable" class="stack narrow">
+      {{template "csrf" $.CSRF}}
+      <label>Current password
+        <input type="password" name="current_password" autocomplete="current-password" required>
+      </label>
+      <label>Code
+        <input type="text" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="40" required>
+        <span class="hint">From your authenticator app, or a recovery code.</span>
+      </label>
+      <div><button class="btn btn-danger" type="submit">Turn off two-factor login</button></div>
+    </form>
+  </div>
+  {{else}}
+  <p class="muted small">Ask for a code from an authenticator app as well as your password, so a stolen password isn't enough to log in.</p>
+  <form method="post" action="/account/mfa/setup" class="stack narrow">
+    {{template "csrf" $.CSRF}}
+    <label>Current password
+      <input type="password" name="current_password" autocomplete="current-password" required>
+    </label>
+    <div><button class="btn btn-primary" type="submit">Set up two-factor login</button></div>
+  </form>
+  {{end}}
+</section>
+
+<section class="card" id="sessions">
+  <h2>Sessions</h2>
+  <p>You are logged in on {{.Sessions}} {{if eq .Sessions 1}}browser{{else}}browsers{{end}}.</p>
+  <form method="post" action="/account/logout-everywhere" data-confirm="Log out everywhere, including this browser?">
+    {{template "csrf" $.CSRF}}
+    <button class="btn btn-danger" type="submit">Log out everywhere</button>
+  </form>
+</section>
+{{end}}
+{{end}}

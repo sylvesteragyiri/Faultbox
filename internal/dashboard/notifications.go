@@ -379,6 +379,7 @@ func (h *Handler) channelCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	h.notifier().InvalidateChannels()
 	h.logger.Info("notification channel created", "channel_id", id, "kind", kind, "user_id", h.userID(r))
+	h.audit(r, "channel_created", c.Name, kind)
 	if kind == store.ChannelWebhook {
 		c.ID = id
 		h.renderSecret(w, r, c, plain, true)
@@ -469,6 +470,7 @@ func (h *Handler) channelUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.notifier().InvalidateChannels()
+	h.audit(r, "channel_updated", c.Name, "")
 	h.channelSaved(w, r, c.ID, "saved")
 }
 
@@ -483,10 +485,11 @@ func (h *Handler) channelSetEnabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.notifier().InvalidateChannels()
-	done := "off"
+	done, action := "off", "channel_disabled"
 	if on {
-		done = "on"
+		done, action = "on", "channel_enabled"
 	}
+	h.audit(r, action, c.Name, "")
 	http.Redirect(w, r, "/notifications?done="+done, http.StatusSeeOther)
 }
 
@@ -501,6 +504,7 @@ func (h *Handler) channelDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	h.notifier().InvalidateChannels()
 	h.logger.Info("notification channel deleted", "channel_id", c.ID, "user_id", h.userID(r))
+	h.audit(r, "channel_deleted", c.Name, "")
 	http.Redirect(w, r, "/notifications?done=deleted", http.StatusSeeOther)
 }
 
@@ -539,6 +543,7 @@ func (h *Handler) channelRotateSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logger.Info("webhook secret rotated", "channel_id", c.ID, "user_id", h.userID(r))
+	h.audit(r, "channel_secret", c.Name, "")
 	h.renderSecret(w, r, c, secret, false)
 }
 

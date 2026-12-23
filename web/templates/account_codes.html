@@ -1,0 +1,19 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/account">Account</a> /</p>
+    <h1>Recovery codes</h1>
+  </div>
+</header>
+{{if .Data.Enabled}}<div class="alert alert-ok" role="status">Two-factor login is on. Your other browsers were logged out.</div>{{end}}
+<section class="card">
+  <h2>Save these codes now</h2>
+  <p>They won't be shown again. If you lose your authenticator app, each code logs you in once in place of an app code.</p>
+  <div class="snippet">
+    <pre id="recovery-codes">{{range $i, $c := .Data.Codes}}{{if $i}}
+{{end}}{{$c}}{{end}}</pre>
+    <button class="btn btn-sm" type="button" data-copy="#recovery-codes" aria-label="Copy recovery codes">Copy</button>
+  </div>
+  <a class="btn btn-primary" href="/account">I saved them</a>
+</section>
+{{end}}

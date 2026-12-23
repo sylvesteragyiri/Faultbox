@@ -17,14 +17,26 @@ func TestClientIP(t *testing.T) {
 	r.RemoteAddr = "10.0.0.5:51234"
 	r.Header.Set("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
 
-	if got := httpx.ClientIP(r, false); got != "10.0.0.5" {
+	if got := httpx.ClientIP(r, false, "CF-Connecting-IP"); got != "10.0.0.5" {
 		t.Errorf("untrusted proxy: got %q, want the socket address", got)
 	}
-	if got := httpx.ClientIP(r, true); got != "203.0.113.9" {
-		t.Errorf("trusted proxy: got %q, want the first forwarded address", got)
+	if got := httpx.ClientIP(r, true, ""); got != "10.0.0.1" {
+		t.Errorf("trusted proxy: got %q, want the address the proxy added", got)
+	}
+	// A client's own header arrives as a separate line before the proxy's.
+	r.Header["X-Forwarded-For"] = []string{"1.1.1.1", "203.0.113.9"}
+	if got := httpx.ClientIP(r, true, ""); got != "203.0.113.9" {
+		t.Errorf("repeated header: got %q, want the last line's address", got)
+	}
+	if got := httpx.ClientIP(r, true, "CF-Connecting-IP"); got != "10.0.0.5" {
+		t.Errorf("named header missing: got %q, want the socket address", got)
+	}
+	r.Header.Set("CF-Connecting-IP", "2001:db8::1")
+	if got := httpx.ClientIP(r, true, "CF-Connecting-IP"); got != "2001:db8::1" {
+		t.Errorf("named header: got %q", got)
 	}
 	r.Header.Set("X-Forwarded-For", "not-an-ip")
-	if got := httpx.ClientIP(r, true); got != "10.0.0.5" {
+	if got := httpx.ClientIP(r, true, ""); got != "10.0.0.5" {
 		t.Errorf("garbage header: got %q, want the socket address", got)
 	}
 }

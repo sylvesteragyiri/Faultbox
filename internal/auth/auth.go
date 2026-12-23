@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/sylvesteragyiri/faultbox/internal/config"
 )
 
 // APIKeyPrefix marks Faultbox keys so secret scanners can spot leaks (D10).
@@ -90,18 +92,25 @@ func HashPassword(password string, cost int) (string, error) {
 	return string(h), nil
 }
 
+// HashNewPassword checks a password someone chose against the rules and
+// hashes it.
+func HashNewPassword(password string, cost int) (string, error) {
+	if len(password) < config.MinPasswordLength {
+		return "", fmt.Errorf("password must be at least %d characters", config.MinPasswordLength)
+	}
+	return HashPassword(password, cost)
+}
+
 // CheckPassword reports whether password matches the bcrypt hash.
 func CheckPassword(hash, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
-// dummyHash is compared against when a login names an unknown user, so the
-// response takes as long as for a real user and doesn't reveal which emails exist.
-var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("faultbox-timing-equaliser"), bcrypt.MinCost)
-
-// EqualiseTiming burns roughly one bcrypt comparison.
-func EqualiseTiming(password string) {
-	_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+// NewDummyHash returns a hash to compare against when a login names an unknown
+// user, so the response takes as long as for a real user and doesn't reveal
+// which emails exist. cost must be the cost real passwords are hashed with.
+func NewDummyHash(cost int) (string, error) {
+	return HashPassword("faultbox-timing-equaliser", cost)
 }
 
 // NewToken returns a random URL-safe token and its SHA-256 hash for storage.
@@ -124,6 +133,9 @@ func HashToken(token string) []byte {
 type Keys struct {
 	CSRF       []byte
 	Encryption []byte // AES-256-GCM key for secrets at rest (M6).
+	// Device signs known-device cookies. It must differ from CSRF: visitors
+	// can get any value they choose signed with that key.
+	Device []byte
 }
 
 // DeriveKeys derives independent keys from the master secret with HKDF-SHA256.
@@ -139,7 +151,11 @@ func DeriveKeys(secret []byte) (Keys, error) {
 	if err != nil {
 		return Keys{}, err
 	}
-	return Keys{CSRF: csrf, Encryption: enc}, nil
+	device, err := derive("faultbox/device/v1")
+	if err != nil {
+		return Keys{}, err
+	}
+	return Keys{CSRF: csrf, Encryption: enc, Device: device}, nil
 }
 
 // CSRFToken binds a CSRF token to a random per-browser cookie value

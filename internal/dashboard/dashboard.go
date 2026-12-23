@@ -31,7 +31,13 @@ type Options struct {
 	CSRFKey    []byte
 	SessionTTL time.Duration
 	TrustProxy bool
-	Version    string
+	// DeviceKey signs known-device cookies (auth.Keys.Device).
+	DeviceKey []byte
+	// BcryptCost is the cost user passwords are hashed with.
+	BcryptCost int
+	// ClientIPHeader is config.Config.ClientIPHeader.
+	ClientIPHeader string
+	Version        string
 	// RetentionDays and ShortRetentionHours are the environment's retention
 	// values; the Settings page can override them (store.Retention).
 	RetentionDays       int
@@ -68,9 +74,11 @@ type Handler struct {
 	loginByIP       *auth.FailureLimiter
 	loginByID       *auth.FailureLimiter
 	turnstileClient *http.Client
+	dummyHash       string // checked when a login names an unknown user
 }
 
-// Login limits: 10 failures per IP and 5 per email in 15 minutes (D9).
+// Login limits: 10 failures per IP and 5 per email in 15 minutes (D9). A
+// browser that has logged in as the email before has its own 5.
 const (
 	loginFailuresPerIP    = 10
 	loginFailuresPerEmail = 5
@@ -90,6 +98,10 @@ func New(opts Options) (*Handler, error) {
 	if h.turnstileClient == nil {
 		h.turnstileClient = &http.Client{Timeout: 5 * time.Second}
 	}
+	var err error
+	if h.dummyHash, err = auth.NewDummyHash(opts.BcryptCost); err != nil {
+		return nil, err
+	}
 	if err := h.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -105,17 +117,36 @@ func New(opts Options) (*Handler, error) {
 	mux.HandleFunc("GET /login", h.loginPage)
 	mux.HandleFunc("POST /login", h.login)
 
+	mux.HandleFunc("GET /login/code", h.loginCodePage)
+	mux.HandleFunc("POST /login/code", h.loginCode)
+
 	authed := http.NewServeMux()
+	// admin registers a route only admins may use. Everything that changes
+	// how Faultbox works, or shows how it is set up, goes through it.
+	admin := func(pattern string, handler http.HandlerFunc) {
+		authed.HandleFunc(pattern, h.requireAdmin(handler))
+	}
+	authed.HandleFunc("GET /account", h.accountPage)
+	authed.HandleFunc("POST /account/password", h.accountPassword)
+	authed.HandleFunc("POST /account/logout-everywhere", h.accountLogoutEverywhere)
+	authed.HandleFunc("POST /account/mfa/setup", h.mfaSetup)
+	authed.HandleFunc("POST /account/mfa/enable", h.mfaEnable)
+	authed.HandleFunc("POST /account/mfa/codes", h.mfaNewCodes)
+	authed.HandleFunc("POST /account/mfa/disable", h.mfaDisable)
+	admin("GET /users", h.usersPage)
+	admin("POST /users/{id}/role", h.userSetRole)
+	admin("POST /users/{id}/logout-everywhere", h.userLogoutEverywhere)
+	admin("GET /audit", h.auditPage)
 	authed.HandleFunc("POST /logout", h.logout)
 	authed.HandleFunc("POST /scope", h.setScope)
 	authed.HandleFunc("GET /{$}", h.overview)
 	authed.HandleFunc("GET /projects", h.projectList)
-	authed.HandleFunc("GET /projects/new", h.projectNew)
-	authed.HandleFunc("POST /projects", h.projectCreate)
-	authed.HandleFunc("GET /projects/{id}", h.projectShow)
-	authed.HandleFunc("POST /projects/{id}", h.projectUpdate)
-	authed.HandleFunc("POST /projects/{id}/status", h.projectSetStatus)
-	authed.HandleFunc("POST /projects/{id}/key", h.projectRotateKey)
+	admin("GET /projects/new", h.projectNew)
+	admin("POST /projects", h.projectCreate)
+	admin("GET /projects/{id}", h.projectShow)
+	admin("POST /projects/{id}", h.projectUpdate)
+	admin("POST /projects/{id}/status", h.projectSetStatus)
+	admin("POST /projects/{id}/key", h.projectRotateKey)
 	authed.HandleFunc("GET /issues", h.issueList)
 	authed.HandleFunc("GET /issues/{id}", h.issueShow)
 	authed.HandleFunc("POST /issues/{id}/status", h.issueSetStatus)
@@ -133,26 +164,26 @@ func New(opts Options) (*Handler, error) {
 	authed.HandleFunc("GET /outgoing", h.outgoingPage)
 	authed.HandleFunc("GET /outgoing/{host}", h.outgoingHost)
 	authed.HandleFunc("GET /redis", h.redisPage)
-	authed.HandleFunc("GET /redis/new", h.redisNew)
-	authed.HandleFunc("POST /redis", h.redisSave)
+	admin("GET /redis/new", h.redisNew)
+	admin("POST /redis", h.redisSave)
 	authed.HandleFunc("GET /redis/{id}", h.redisTargetPage)
-	authed.HandleFunc("GET /redis/{id}/edit", h.redisEdit)
-	authed.HandleFunc("POST /redis/test", h.redisTestNew)
-	authed.HandleFunc("POST /redis/{id}", h.redisSave)
-	authed.HandleFunc("POST /redis/{id}/test", h.redisTestExisting)
-	authed.HandleFunc("POST /redis/{id}/delete", h.redisDelete)
-	authed.HandleFunc("GET /notifications", h.notificationsPage)
-	authed.HandleFunc("GET /notifications/channels/new", h.channelNew)
-	authed.HandleFunc("POST /notifications/channels", h.channelCreate)
-	authed.HandleFunc("GET /notifications/channels/{id}", h.channelShow)
-	authed.HandleFunc("POST /notifications/channels/{id}", h.channelUpdate)
-	authed.HandleFunc("POST /notifications/channels/{id}/enabled", h.channelSetEnabled)
-	authed.HandleFunc("POST /notifications/channels/{id}/delete", h.channelDelete)
-	authed.HandleFunc("POST /notifications/channels/{id}/test", h.channelTest)
-	authed.HandleFunc("POST /notifications/channels/{id}/secret", h.channelRotateSecret)
-	authed.HandleFunc("POST /notifications/history/{id}/retry", h.notificationRetry)
-	authed.HandleFunc("GET /settings", h.settings)
-	authed.HandleFunc("POST /settings/retention", h.settingsRetention)
+	admin("GET /redis/{id}/edit", h.redisEdit)
+	admin("POST /redis/test", h.redisTestNew)
+	admin("POST /redis/{id}", h.redisSave)
+	admin("POST /redis/{id}/test", h.redisTestExisting)
+	admin("POST /redis/{id}/delete", h.redisDelete)
+	admin("GET /notifications", h.notificationsPage)
+	admin("GET /notifications/channels/new", h.channelNew)
+	admin("POST /notifications/channels", h.channelCreate)
+	admin("GET /notifications/channels/{id}", h.channelShow)
+	admin("POST /notifications/channels/{id}", h.channelUpdate)
+	admin("POST /notifications/channels/{id}/enabled", h.channelSetEnabled)
+	admin("POST /notifications/channels/{id}/delete", h.channelDelete)
+	admin("POST /notifications/channels/{id}/test", h.channelTest)
+	admin("POST /notifications/channels/{id}/secret", h.channelRotateSecret)
+	admin("POST /notifications/history/{id}/retry", h.notificationRetry)
+	admin("GET /settings", h.settings)
+	admin("POST /settings/retention", h.settingsRetention)
 	authed.HandleFunc("/", h.notFound)
 	mux.Handle("/", h.requireUser(authed))
 
@@ -179,6 +210,7 @@ var pageNames = []string{
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
 	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "jobs",
 	"outgoing", "outgoing_host",
+	"login_code", "account", "account_mfa", "account_codes", "users", "audit",
 }
 
 // assetURL returns a function mapping a static path to its URL with a
@@ -253,6 +285,7 @@ func (h *Handler) parseTemplates() error {
 			}
 			return "±0"
 		},
+		"auditLabel": auditLabel,
 		"triggerLabel": func(t string) string {
 			switch t {
 			case store.TriggerNewIssue:
@@ -320,6 +353,10 @@ type page struct {
 	// Scope is the project and environment switcher, on full dashboard pages.
 	Scope *scopeView
 }
+
+// IsAdmin reports whether to show the controls only admins may use. The
+// routes check the role themselves.
+func (p page) IsAdmin() bool { return p.User != nil && p.User.Admin() }
 
 func (h *Handler) newPage(r *http.Request, title, nav string, data any) page {
 	p := page{Title: title, Nav: nav, CSRF: csrfFrom(r.Context()), Version: h.opts.Version, Data: data}
@@ -573,5 +610,5 @@ func csrfFrom(ctx context.Context) string {
 
 // clientIP is the rate-limit key for login attempts.
 func (h *Handler) clientIP(r *http.Request) string {
-	return httpx.ClientIP(r, h.opts.TrustProxy)
+	return httpx.ClientIP(r, h.opts.TrustProxy, h.opts.ClientIPHeader)
 }

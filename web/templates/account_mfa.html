@@ -1,0 +1,33 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/account">Account</a> /</p>
+    <h1>Set up two-factor login</h1>
+  </div>
+</header>
+<section class="card">
+  <h2>Add Faultbox to your authenticator app</h2>
+  <p>In the app, choose to enter a setup key by hand. Use your email as the account name, the key below, and a time-based code.</p>
+  <div class="stack narrow">
+    <label>Setup key
+      <span class="copy-row"><input id="mfa-key" class="mono" type="text" value="{{.Data.Key}}" readonly><button class="btn" type="button" data-copy="#mfa-key" aria-label="Copy setup key">Copy</button></span>
+    </label>
+    <label>Setup link
+      <span class="copy-row"><input id="mfa-url" class="mono" type="text" value="{{.Data.URL}}" readonly><button class="btn" type="button" data-copy="#mfa-url" aria-label="Copy setup link">Copy</button></span>
+      <span class="hint">For password managers that accept an otpauth link.</span>
+    </label>
+  </div>
+  <p class="muted small">Keep both private: anyone who has them can make your codes.</p>
+  <div class="card-part">
+    <h3>Check that it works</h3>
+    {{template "form_error" .Data.Error}}
+    <form method="post" action="/account/mfa/enable" class="stack narrow">
+      {{template "csrf" .CSRF}}
+      <label>Code from the app
+        <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus>
+      </label>
+      <div class="row"><button class="btn btn-primary" type="submit">Turn on</button><a class="btn btn-ghost" href="/account">Cancel</a></div>
+    </form>
+  </div>
+</section>
+{{end}}

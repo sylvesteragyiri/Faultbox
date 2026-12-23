@@ -257,6 +257,7 @@ func (p *Processor) prepare(ev *Event) store.NewEvent {
 	sample := map[string]json.RawMessage{}
 	if r := ev.Request; r != nil {
 		r.Headers = ScrubHeaders(r.Headers)
+		r.URL = ScrubURL(r.URL)
 		ne.RequestURL, ne.HTTPMethod = r.URL, r.Method
 		if r.StatusCode != nil {
 			ne.HTTPStatus = *r.StatusCode

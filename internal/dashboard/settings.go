@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -128,6 +129,7 @@ func (h *Handler) settingsRetention(w http.ResponseWriter, r *http.Request) {
 			h.serverError(w, err)
 			return
 		}
+		h.audit(r, "retention_from_env", "", "")
 		http.Redirect(w, r, "/settings?saved=reset", http.StatusSeeOther)
 		return
 	}
@@ -188,6 +190,7 @@ func (h *Handler) settingsRetention(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	h.audit(r, "retention_changed", "", fmt.Sprintf("%d hours, %d days", short, days))
 	http.Redirect(w, r, "/settings?saved=retention", http.StatusSeeOther)
 }
 

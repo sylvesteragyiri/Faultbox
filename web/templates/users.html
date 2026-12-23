@@ -1,0 +1,47 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/settings">Settings</a> /</p>
+    <h1>Users</h1>
+    <p class="page-sub">Admins manage everything. Members see telemetry and work on issues.</p>
+  </div>
+</header>
+{{template "form_error" .Data.Error}}
+<section class="card table-wrap">
+  <table>
+    <thead><tr><th>User</th><th>Two-factor</th><th class="hide-sm">Last login</th><th>Role</th><th class="num">Sessions</th></tr></thead>
+    <tbody>
+    {{range .Data.Users}}
+      <tr>
+        <td><strong>{{.Email}}</strong>{{if eq .ID $.User.ID}} <span class="tag">You</span>{{end}}</td>
+        <td>{{if .MFA}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</td>
+        <td class="muted hide-sm">{{if .LastLoginAt.IsZero}}Never{{else}}<time datetime="{{isoTime .LastLoginAt}}" title="{{datetime .LastLoginAt}}">{{timeago .LastLoginAt}}</time>{{end}}</td>
+        <td>
+          <form method="post" action="/users/{{.ID}}/role" class="role-form">
+            {{template "csrf" $.CSRF}}
+            <select name="role" aria-label="Role of {{.Email}}">
+              <option value="admin" {{if .Admin}}selected{{end}}>Admin</option>
+              <option value="member" {{if not .Admin}}selected{{end}}>Member</option>
+            </select>
+            <button class="btn btn-sm" type="submit" aria-label="Save role of {{.Email}}">Save</button>
+          </form>
+        </td>
+        <td class="num">
+          <form method="post" action="/users/{{.ID}}/logout-everywhere" data-confirm="Log {{.Email}} out everywhere?">
+            {{template "csrf" $.CSRF}}
+            <button class="btn btn-sm btn-danger" type="submit" aria-label="Log {{.Email}} out everywhere">Log out</button>
+          </form>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>On the command line</h2>
+  <p class="muted small">Add a user, or help someone who lost their password or phone.</p>
+  <pre>echo 'a-long-password' | faultbox user create --email you@example.com --role member
+echo 'a-long-password' | faultbox user reset-password --email you@example.com
+faultbox user disable-mfa --email you@example.com</pre>
+</section>
+{{end}}

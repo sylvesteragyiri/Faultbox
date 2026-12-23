@@ -76,6 +76,9 @@ func (n *Notifier) sendWebhook(ctx context.Context, c store.Channel, secret []by
 		req.Header.Set(SignatureHeader, Sign(secret, ts, body))
 	}
 	resp, err := n.opts.HTTPClient.Do(req) //nolint:gosec // G704: the URL is an admin-configured webhook target
+	if errors.Is(err, errBlockedAddress) {
+		return permanent(err)
+	}
 	if err != nil {
 		return fmt.Errorf("webhook request failed: %w", err)
 	}
