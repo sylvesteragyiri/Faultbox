@@ -143,6 +143,46 @@ func prepareOutgoing(ctx context.Context, st *store.Store, t target, projects, h
 	return nil
 }
 
+// prepareRequests stores what `projects` projects that answer `routes` routes
+// all day would hold: 48 hours of totals per minute, 30 days of daily ones
+// and examples.
+func prepareRequests(ctx context.Context, st *store.Store, t target, projects, routes int, now time.Time, progress io.Writer) error {
+	g := newGenerator(3)
+	for i, p := range t.Projects[:projects] {
+		post := func(b ingest.TelemetryBatch, at time.Time) error {
+			valid, err := ingest.ValidateTelemetry(&b, environments, at)
+			if err != nil {
+				return err
+			}
+			_, _, err = st.IngestTelemetry(ctx, p.ID, valid)
+			return err
+		}
+		for _, env := range environments {
+			for d := 29; d >= 0; d-- {
+				at := now.AddDate(0, 0, -d)
+				for _, b := range g.requests(env, at, routes) {
+					b.RequestMinutes = nil // below
+					if err := post(b, at); err != nil {
+						return err
+					}
+				}
+			}
+			for at := now.Add(-48 * time.Hour); at.Before(now); at = at.Add(time.Hour) {
+				b := ingest.TelemetryBatch{BatchID: newUUID(), Environment: env}
+				for m := range 60 {
+					one := g.requests(env, at.Add(time.Duration(m-59)*time.Minute), 20)
+					b.RequestMinutes = append(b.RequestMinutes, one[0].RequestMinutes...)
+				}
+				if err := post(b, at); err != nil {
+					return err
+				}
+			}
+		}
+		_, _ = fmt.Fprintf(progress, "  requests for %d of %d projects\n", i+1, projects)
+	}
+	return nil
+}
+
 func readTarget(path string) (target, error) {
 	var t target
 	b, err := os.ReadFile(path) //nolint:gosec // G304: the path is the operator's own flag

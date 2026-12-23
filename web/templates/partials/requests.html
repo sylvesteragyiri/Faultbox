@@ -1,0 +1,39 @@
+{{/* Shared by the Requests page and its per-route page. "Form" is a
+     requestForm. */}}
+
+{{define "request_range"}}{{$f := .}}
+<nav class="seg" id="range-nav" aria-label="Time range">
+  {{range $f.Ranges}}<a href="{{$f.RangeURL .}}" {{if eq $f.Range.Value .Value}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+</nav>
+{{end}}
+
+{{/* request_charts is the two chart cards. Arg: the page's data. */}}
+{{define "request_charts"}}{{$s := .Summary}}
+<section class="request-charts" aria-label="Request metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Requests</span><strong class="metric-chart-value">{{compact $s.Requests}}</strong></div>
+      <div class="metric-chart-legend">
+        <span><i class="status-success"></i>1/2/3xx <b>{{compact $s.OK}}</b></span>
+        <span><i class="status-client"></i>4xx <b>{{compact $s.ClientError}}</b></span>
+        <span title="{{$s.ServerError}} of {{$s.Requests}} requests"><i class="status-failure"></i>5xx <b>{{compact $s.ServerError}} ({{$s.ErrorPercent}}%)</b></span>
+      </div>
+    </div>
+    {{template "bar_chart" .StatusChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration, p95</span><strong class="metric-chart-value">{{duration $s.P95Ms}}</strong></div>
+      <div class="metric-chart-legend">
+        <span><i class="series-1"></i>Average <b>{{duration $s.AvgMs}}</b></span>
+        <span><i class="series-2"></i>p95 <b>{{duration $s.P95Ms}}</b></span>
+      </div>
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
+</section>
+{{if and (eq .Form.Range.Value "24h") (lt .ShortHours 24)}}<p class="muted small">Detail per minute is kept for {{.ShortHours}} hours, so earlier hours are empty. Admins can change this in Settings.</p>{{end}}
+{{end}}
+
+{{/* request_group explains the two groups in brackets. Args: Route, NotFound, Other, RouteCap. */}}
+{{define "request_group"}}{{if eq .Route .NotFound}}Requests that matched no route, or were turned away before routing{{else if eq .Route .Other}}Routes past the first {{.RouteCap}} of a day{{end}}{{end}}

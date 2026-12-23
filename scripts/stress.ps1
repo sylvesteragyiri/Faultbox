@@ -5,13 +5,14 @@
 .DESCRIPTION
   Builds the server and the load tools, prepares a database of 1,000,000
   events, and runs the server limited to 128 MB and half a CPU core under 30
-  minutes of load, twice: without outgoing calls, then with ten projects that
-  each call 200 hosts. If the server doesn't survive a run, the run is
+  minutes of load, three times: on its own, with ten projects that each call
+  200 hosts, and with a project that answers 2,000 routes on three app
+  servers. If the server doesn't survive a run, the run is
   repeated with 256 MB to see how much it needed. Nothing needs your attention in between, and the PC is
   kept awake. See docs/operations/load-testing.md.
 
-    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1 -Quick   # 6-minute rehearsal
-    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1          # the real one, 2 to 3.5 hours
+    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1 -Quick   # 9-minute rehearsal
+    powershell -ExecutionPolicy Bypass -File .\scripts\stress.ps1          # the real one, 3 to 5 hours
 
   Results go to data\stress\results\. Nothing outside data\stress is touched.
 
@@ -91,19 +92,25 @@ try {
     $env:GOMEMLIMIT = '64MiB'
     $env:GOMAXPROCS = '2'
 
-    # Each run is: how many projects make outgoing calls, and the memory limit.
+    # Each run is: how many projects make outgoing calls, how many report
+    # requests, and the memory limit.
     $runs = New-Object System.Collections.Queue
-    $runs.Enqueue(@(0, 128))
-    $runs.Enqueue(@($projects, 128))
+    $runs.Enqueue(@(0, 0, 128))
+    $runs.Enqueue(@($projects, 0, 128))
+    $runs.Enqueue(@(0, 1, 128))
     while ($runs.Count) {
-        $outgoing, $memory = $runs.Dequeue()
-        $label = (& { if ($outgoing) { 'with-outgoing' } else { 'without-outgoing' } }) + $(if ($memory -ne 128) { "-$($memory)mb" })
+        $outgoing, $requests, $memory = $runs.Dequeue()
+        $label = (& { if ($requests) { 'with-requests' } elseif ($outgoing) { 'with-outgoing' } else { 'without-outgoing' } }) + $(if ($memory -ne 128) { "-$($memory)mb" })
         Write-Step "$label`: copying the database"
         Copy-Item -LiteralPath $base -Destination $copy
         Copy-Item -LiteralPath "$base.json" -Destination "$copy.json"
         if ($outgoing) {
             Write-Step "$label`: adding outgoing calls for $outgoing project(s)"
             Invoke-Tool $load @('prepare', '-db', $copy, '-events', '0', '-outgoing', "$outgoing")
+        }
+        if ($requests) {
+            Write-Step "$label`: adding requests for $requests project(s)"
+            Invoke-Tool $load @('prepare', '-db', $copy, '-events', '0', '-requests', "$requests")
         }
         # Windows writes a copied file to disk later on. Wait for it, or the
         # first minutes of the run would measure that instead of the server.
@@ -117,7 +124,7 @@ try {
         Write-Step "$label`: running the load$(if (-not $Quick) { ' (30 minutes)' })"
         $url = "http://127.0.0.1:$Port"
         $limitArgs = @('-mem', "$memory", '-cpu', '0.5', '-ready', "$url/ready", '-log', (Join-Path $results "$label.server.log"), $server, '--',
-            $load, 'run', '-target', "$copy.json", '-url', $url, '-outgoing', "$outgoing") + $loadArgs
+            $load, 'run', '-target', "$copy.json", '-url', $url, '-outgoing', "$outgoing", '-requests', "$requests") + $loadArgs
         $out = @(& $limit @limitArgs)
         $code = $LASTEXITCODE
         $verdict = switch ($code) {
@@ -130,7 +137,7 @@ try {
         Remove-Database $copy
         if ($code -eq 2 -and $memory -eq 128) {
             # See how much memory it would have taken.
-            $runs.Enqueue(@($outgoing, 256))
+            $runs.Enqueue(@($outgoing, $requests, 256))
         }
     }
     Write-Step "Done. Results: $results"

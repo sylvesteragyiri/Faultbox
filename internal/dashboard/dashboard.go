@@ -155,7 +155,8 @@ func New(opts Options) (*Handler, error) {
 	authed.HandleFunc("GET /queue-failures", h.queueDashboard)
 	authed.HandleFunc("GET /queue-failures/jobs", h.failedJobList)
 	authed.HandleFunc("GET /queue-failures/{id}", h.failedJobShow)
-	authed.HandleFunc("GET /requests", h.requestPage)
+	authed.HandleFunc("GET /requests", h.requestsPage)
+	authed.HandleFunc("GET /requests/route", h.requestRoute)
 	authed.HandleFunc("GET /jobs", h.jobsPage)
 	authed.HandleFunc("GET /app-notifications", h.appNotifications)
 	authed.HandleFunc("GET /mail", h.mail)
@@ -209,7 +210,7 @@ func cacheStatic(next http.Handler) http.Handler {
 var pageNames = []string{
 	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
-	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "jobs",
+	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "request_route", "jobs",
 	"outgoing", "outgoing_host", "octane",
 	"login_code", "account", "account_mfa", "account_codes", "users", "audit",
 }

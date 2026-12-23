@@ -11,13 +11,15 @@
 //	go run ./scripts/seed -events 0          # telemetry only
 //	go run ./scripts/seed -telemetry=false   # events only
 //	go run ./scripts/seed -jobs-only         # queue job runs only, e.g. on a database seeded before them
+//	go run ./scripts/seed -requests-only     # requests only, likewise
 //	go run ./scripts/seed -octane-only       # Octane workers only, likewise
 //	go run ./scripts/seed -octane-only -live # and keep reporting every minute, until Ctrl+C
 //
 // Besides events, it adds telemetry for the same projects and days: Laravel
 // notifications, mail, artisan command runs, cache totals and queue job runs
-// (successful ones included, with retries, timeouts and queue waits), one
-// batch per project and hour, with a short incident in each of the first two projects
+// (successful ones included, with retries, timeouts and queue waits),
+// outgoing calls and the requests the apps answered per route, one batch per
+// project and hour, with a short incident in each of the first two projects
 // (telemetry.go). -telemetry-scale multiplies its volume. The Shop API also
 // reports its Octane workers (octane.go).
 //
@@ -156,16 +158,20 @@ func main() {
 	total := flag.Int("events", 1500, "number of events to add")
 	days := flag.Int("days", 28, "spread events over this many days (keep under the retention period)")
 	fixtures := flag.String("fixtures", "tests/fixtures/laravel", "directory of Laravel event fixtures")
-	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache, job runs, outgoing calls and Octane workers")
+	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache, job runs, outgoing calls, requests and Octane workers")
 	scale := flag.Float64("telemetry-scale", 1, "multiply the telemetry volume")
 	jobsOnly := flag.Bool("jobs-only", false, "seed only queue job runs: no events and no other telemetry")
+	requestsOnly := flag.Bool("requests-only", false, "seed only requests: no events and no other telemetry")
 	octaneOnly := flag.Bool("octane-only", false, "seed only Octane workers: no events and no other telemetry")
 	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers every minute until Ctrl+C")
 	flag.Parse()
 
-	o := options{events: *total, days: *days, scale: *scale, telemetry: *telemetry, jobsOnly: *jobsOnly, octane: *telemetry && !*jobsOnly, live: *live}
+	o := options{events: *total, days: *days, scale: *scale, telemetry: *telemetry, octane: *telemetry && !*jobsOnly && !*requestsOnly, live: *live}
 	if *jobsOnly {
-		o.events, o.telemetry = 0, true
+		o.events, o.telemetry, o.only = 0, true, onlyJobs
+	}
+	if *requestsOnly {
+		o.events, o.telemetry, o.only = 0, true, onlyRequests
 	}
 	if *octaneOnly {
 		o.events, o.telemetry, o.octane = 0, false, true
@@ -180,10 +186,11 @@ func main() {
 
 // options is what to seed.
 type options struct {
-	events, days        int
-	scale               float64
-	telemetry, jobsOnly bool
-	octane, live        bool
+	events, days int
+	scale        float64
+	telemetry    bool
+	only         string // onlyJobs or onlyRequests; "" for all telemetry
+	octane, live bool
 }
 
 func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
@@ -349,11 +356,11 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 	fmt.Printf("Seeded %d events into %d issues across %d projects (%d days) in %s\n",
 		metrics.Processed.Load(), len(list), len(projects), days, dbPath)
 	if o.telemetry {
-		batches, items, err := seedTelemetry(ctx, st, rng, days, scale, o.jobsOnly)
+		batches, items, err := seedTelemetry(ctx, st, rng, days, scale, o.only)
 		if err != nil {
 			return fmt.Errorf("seed telemetry: %w", err)
 		}
-		fmt.Printf("Seeded %d telemetry batches (%d notifications, mails, command runs, cache totals and job runs)\n", batches, items)
+		fmt.Printf("Seeded %d telemetry batches (%d notifications, mails, command runs, cache, outgoing and request totals, and job runs)\n", batches, items)
 	}
 	var sim *octaneSim
 	if o.octane {

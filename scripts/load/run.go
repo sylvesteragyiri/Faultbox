@@ -42,6 +42,8 @@ type runOptions struct {
 	think      time.Duration
 	outgoing   int // projects sending outgoing calls
 	hosts      int
+	requests   int // projects sending requests, from appServers servers each
+	routes     int
 }
 
 // The states of the load, which the results are kept apart by.
@@ -64,7 +66,8 @@ type results struct {
 	state    string
 	answered time.Time          // when the last event got an answer
 	events   map[string]*timing // by state
-	batches  timing
+	batches  timing             // outgoing calls
+	requests timing             // batches of requests
 	pages    map[string]*timing // by label
 	backlogs []time.Duration
 	problems []string
@@ -143,6 +146,11 @@ func run(ctx context.Context, t target, opt runOptions, out io.Writer) (ok bool,
 	for p := range opt.outgoing {
 		for e := range environments {
 			wg.Go(func() { r.sendOutgoing(ctx, p, e) })
+		}
+	}
+	for p := range opt.requests {
+		for server := range appServers {
+			wg.Go(func() { r.sendRequests(ctx, p, server) })
 		}
 	}
 	r.res.answered = time.Now()
@@ -326,6 +334,29 @@ func (r *runner) sendOutgoing(ctx context.Context, project, env int) {
 	}
 }
 
+// sendRequests sends one app server's requests once a minute: a batch after
+// the other, as a queue worker or the SDK's own connection would.
+func (r *runner) sendRequests(ctx context.Context, project, server int) {
+	g := newGenerator(uint64(500 + project*10 + server)) //nolint:gosec // G115: small
+	if !pause(ctx, time.Duration(g.rng.Int64N(int64(min(time.Minute, r.opt.duration/2))))) {
+		return
+	}
+	for {
+		for _, b := range g.requests(environments[0], time.Now(), r.opt.routes) {
+			status, took, _ := r.post(ctx, "/api/v1/telemetry", r.target.Projects[project].Key, mustJSON(b))
+			if ctx.Err() != nil {
+				return
+			}
+			r.res.mu.Lock()
+			r.res.requests.add(took, status, status == http.StatusAccepted)
+			r.res.mu.Unlock()
+		}
+		if !pause(ctx, time.Minute) {
+			return
+		}
+	}
+}
+
 // browse is one person going from page to page, reading each for a moment.
 func (r *runner) browse(ctx context.Context, c *http.Client, seed uint64) {
 	rng := rand.New(rand.NewPCG(seed, 3)) //nolint:gosec // G404: reproducible load, not a secret
@@ -356,6 +387,17 @@ func (r *runner) browse(ctx context.Context, c *http.Client, seed uint64) {
 				[2]string{"/outgoing?project=N&range=24h", "/outgoing?range=24h&project=" + busy},
 				[2]string{"/outgoing/H", host},
 				[2]string{"/outgoing/H?range=24h", host + "?range=24h"})
+		}
+		if r.opt.requests > 0 {
+			busy := strconv.FormatInt(r.target.Projects[rng.IntN(r.opt.requests)].ID, 10)
+			route := "/requests/route?method=GET&route=" + url.QueryEscape(requestRoute(rng.IntN(r.opt.routes)))
+			pages = append(pages,
+				[2]string{"/requests", "/requests"},
+				[2]string{"/requests?range=1h", "/requests?range=1h"},
+				[2]string{"/requests?range=24h", "/requests?range=24h"},
+				[2]string{"/requests?project=N", "/requests?project=" + busy},
+				[2]string{"/requests?q=S", "/requests?q=section" + strconv.Itoa(rng.IntN(r.opt.routes))},
+				[2]string{"/requests/route", route})
 		}
 		p := pages[rng.IntN(len(pages))]
 		status, body, took := r.get(ctx, c, p[1])
@@ -453,6 +495,9 @@ func (r *results) report(out io.Writer) bool {
 	if len(r.batches.took) > 0 {
 		row("outgoing batches", &r.batches)
 	}
+	if len(r.requests.took) > 0 {
+		row("request batches", &r.requests)
+	}
 	var labels []string
 	pages := &timing{status: map[int]int{}}
 	for label, t := range r.pages {
@@ -487,6 +532,7 @@ func (r *results) report(out io.Writer) bool {
 	check(r.events[steady].failed == 0, "events refused at the steady rate: %d", r.events[steady].failed)
 	check(busy == full, "events refused in or after bursts: %d, %d of them because the queue was full", busy, full)
 	check(r.batches.failed == 0, "outgoing batches refused: %d", r.batches.failed)
+	check(r.requests.failed == 0, "request batches refused: %d", r.requests.failed)
 	if len(r.backlogs) > 0 {
 		check(slices.Max(r.backlogs) < backlogTarget, "longest backlog after a burst: %s, target %s", slices.Max(r.backlogs).Round(100*time.Millisecond), backlogTarget)
 	}

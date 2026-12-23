@@ -14,7 +14,8 @@ import (
 // Telemetry is what the monitored apps do besides throwing: the Laravel
 // notifications and mail they send, the artisan commands they run and how
 // they use the cache (cache.go), every queue job they run (jobruns.go), the
-// calls they make to other services (outgoing.go) and the state of their Octane
+// calls they make to other services (outgoing.go), the requests they answer
+// (requests.go) and the state of their Octane
 // workers (octane.go). It arrives in batches (POST /api/v1/telemetry); daily rollups keep the
 // dashboard cheap, and failures (plus every command run) are kept one by one.
 
@@ -73,7 +74,13 @@ type TelemetryBatch struct {
 	Outgoing      []NewOutgoingCount
 	// OutgoingSamples are slow and failed calls, already counted in Outgoing.
 	OutgoingSamples []NewOutgoingSample
-	Octane          *NewOctaneReport // nil without Octane
+	// Requests are per route and hour, RequestMinutes the same requests per
+	// minute for the whole app, and RequestSamples single ones, already
+	// counted in both.
+	Requests       []NewRequestCount
+	RequestMinutes []NewRequestMinute
+	RequestSamples []NewRequestSample
+	Octane         *NewOctaneReport // nil without Octane
 }
 
 // IngestTelemetry stores a batch in one transaction. A batch ID that was
@@ -145,6 +152,9 @@ func (s *Store) IngestTelemetry(ctx context.Context, projectID int64, b Telemetr
 			return err
 		}
 		if err := ingestOutgoing(ctx, tx, projectID, b.Outgoing, b.OutgoingSamples); err != nil {
+			return err
+		}
+		if err := ingestRequests(ctx, tx, projectID, b); err != nil {
 			return err
 		}
 		return ingestOctane(ctx, tx, projectID, now, b.Octane)
@@ -835,6 +845,7 @@ func (s *Store) KnownEnvironments(ctx context.Context, projectID int64) ([]strin
 	            UNION SELECT environment FROM app_cache_daily_counts WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT environment FROM queue_job_daily_counts WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT environment FROM app_outgoing_daily_counts WHERE ?1 = 0 OR project_id = ?1
+	            UNION SELECT environment FROM app_request_daily_totals WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT name FROM project_environments WHERE ?1 = 0 OR project_id = ?1
 	          ) ORDER BY 1 LIMIT 50`
 	return s.strings(ctx, query, projectID)

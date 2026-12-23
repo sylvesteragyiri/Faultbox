@@ -21,7 +21,7 @@ type TelemetryResponse struct {
 // telemetryHandler serves POST /api/v1/telemetry (and its older alias
 // POST /api/v1/notifications): the Laravel notifications, mail, artisan
 // commands, cache totals, queue job runs and outgoing calls one request, job
-// or command produced. It shares the events' size limit and error format but
+// or command produced, and totals of the requests the app answered. It shares the events' size limit and error format but
 // has a rate limit of its own. A batch is a handful of counter updates, so it
 // is written straight away in one short transaction instead of going through
 // the event queue.

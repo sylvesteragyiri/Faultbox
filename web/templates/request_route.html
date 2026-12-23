@@ -1,0 +1,81 @@
+{{define "content"}}
+{{with .Data}}{{$f := .Form}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="{{$f.ListURL}}">Requests</a> /</p>
+    <h1 class="mono host-title">{{with $f.Route.Method}}{{.}} {{end}}{{$f.Route.Route}}</h1>
+    <p class="page-sub">{{if $f.Route.Method}}Requests your app answered on this route{{else}}{{template "request_group" (dict "Route" $f.Route.Route "NotFound" .NotFound "Other" .Other "RouteCap" .RouteCap)}}{{end}}{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}.</p>
+  </div>
+  {{if or .Summary.Requests (not $f.Longest)}}{{template "request_range" $f}}{{end}}
+</header>
+
+{{if .Summary.Requests}}
+{{template "request_charts" .}}
+
+<form class="filter-bar route-section" method="get" action="{{$f.Path}}"
+      hx-get="{{$f.Path}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit">
+  {{range $name, $value := $f.Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+  <div class="filter-row">
+    <fieldset class="seg seg-radio">
+      <legend class="sr-only">Kind</legend>
+      <label><input type="radio" name="kind" value="" {{if eq $f.Kind ""}}checked{{end}}><span>All</span></label>
+      <label><input type="radio" name="kind" value="failed" {{if eq $f.Kind "failed"}}checked{{end}}><span>Failed</span></label>
+      <label><input type="radio" name="kind" value="slow" {{if eq $f.Kind "slow"}}checked{{end}}><span>Slow</span></label>
+      <label><input type="radio" name="kind" value="sampled" {{if eq $f.Kind "sampled"}}checked{{end}}><span>Sampled</span></label>
+    </fieldset>
+    <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
+  </div>
+</form>
+
+{{template "request_samples" $}}
+{{else}}
+<section class="card empty">
+  <h2>No requests on this route in the last {{$f.Range.Text}}</h2>
+  <p class="muted">{{if $f.Longest}}Check the project and environment selected at the top left, or <a href="{{$f.ListURL}}">see every route</a>.{{else}}There may be older ones. <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>
+</section>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "request_samples"}}
+{{with .Data}}{{$f := .Form}}
+<section id="sample-results" class="card table-wrap" aria-live="polite">
+  <div class="section-head table-title"><h2>Example requests</h2><span class="muted small">At most {{.SampleCap}} a day: failed, slow and a few picked at random. Failed ones are kept as long as issues, the rest for {{.ShortHours}} hours.</span></div>
+  {{if .Samples}}
+  <table class="jobs-table">
+    <thead><tr><th class="wide-col">When</th><th>Request</th><th>Result</th><th class="num">Duration</th></tr></thead>
+    <tbody>
+    {{range .Samples}}
+      <tr>
+        <td class="nowrap muted wide-col"><time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time></td>
+        <td class="issue-cell">{{if eq .Kind "failed"}}Failed{{else if eq .Kind "slow"}}Slow{{else}}Picked at random{{end}}
+          <div class="muted small truncate">{{.ProjectName}} · {{.Environment}}{{with .Release}} · {{.}}{{end}}{{with .CorrelationID}} · <span class="mono">{{.}}</span>{{end}}</div>
+          <div class="muted small only-sm">{{timeago .At}}</div>
+          {{if .IssueID}}<div class="small"><a href="/issues/{{.IssueID}}">Issue from the same request</a></div>{{end}}</td>
+        <td class="nowrap"><span class="badge {{if ge .Status 500}}badge-off{{else if ge .Status 400}}badge-warn{{else}}badge-ok{{end}}">{{.Status}}</span></td>
+        <td class="num nowrap">{{duration .DurationMs}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <nav class="pager" aria-label="Pages">
+    <span class="muted small">{{.First}}–{{.Last}}</span>
+    <span class="row">
+      {{if gt .Page.Page 1}}<a class="btn" href="{{$f.PageURL (sub .Page.Page 1)}}" hx-get="{{$f.PageURL (sub .Page.Page 1)}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{end}}
+      {{if .Page.HasNext}}<a class="btn" href="{{$f.PageURL (add .Page.Page 1)}}" hx-get="{{$f.PageURL (add .Page.Page 1)}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true">Next</a>{{end}}
+    </span>
+  </nav>
+  {{else}}
+  <div class="empty">
+    {{if $f.Kind}}
+      <h2>No matching examples</h2>
+      <p class="muted">None of this kind in the last {{$f.Range.Text}}. <a href="{{$f.ClearURL}}">Show every kind</a></p>
+    {{else}}
+      <h2>No examples stored</h2>
+      <p class="muted">No request on this route was slow, failed or picked at random in the last {{$f.Range.Text}}, or those kept for {{.ShortHours}} hours are gone. They're still counted above.</p>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{end}}

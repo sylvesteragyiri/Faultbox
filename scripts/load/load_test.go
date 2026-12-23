@@ -71,6 +71,30 @@ func TestOutgoingBatchesAreValidAtTheCap(t *testing.T) {
 	}
 }
 
+func TestRequestBatchesAreValidAtTheCap(t *testing.T) {
+	now := time.Now()
+	batches := newGenerator(1).requests("production", now, store.RequestRouteCap)
+	if len(batches) != store.RequestRouteCap/routesPerBatch {
+		t.Fatalf("%d batches", len(batches))
+	}
+	var routes, minute int64
+	for i, b := range batches {
+		valid, err := ingest.ValidateTelemetry(&b, environments, now)
+		if err != nil {
+			t.Fatalf("batch %d: %v", i, err)
+		}
+		for _, r := range valid.Requests {
+			routes += r.Requests()
+		}
+		for _, m := range valid.RequestMinutes {
+			minute += m.Requests()
+		}
+	}
+	if routes == 0 || routes != minute {
+		t.Errorf("%d requests per route, %d in the minute", routes, minute)
+	}
+}
+
 func TestPrepareAndRun(t *testing.T) {
 	ctx := context.Background()
 	cfg := testutil.Config(t)
@@ -84,6 +108,9 @@ func TestPrepareAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := prepareOutgoing(ctx, st, tgt, 1, 5, time.Now().UTC(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareRequests(ctx, st, tgt, 1, 5, time.Now().UTC(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
@@ -101,14 +128,14 @@ func TestPrepareAndRun(t *testing.T) {
 	var out strings.Builder
 	_, err = run(ctx, tgt, runOptions{
 		url: a.Server.URL, duration: 5 * time.Second, rate: 20, burstRate: 60, burstEvery: 5 * time.Second, burstFor: time.Second,
-		users: 2, think: 50 * time.Millisecond, outgoing: 1, hosts: 5,
+		users: 2, think: 50 * time.Millisecond, outgoing: 1, hosts: 5, requests: 1, routes: 5,
 	}, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// How fast this machine is isn't the point here; that everything was
 	// accepted and measured is.
-	for _, want := range []string{"events refused at the steady rate: 0", "events refused in or after bursts: 0", "outgoing batches refused: 0", "longest backlog after a burst", "/outgoing?range=24h"} {
+	for _, want := range []string{"events refused at the steady rate: 0", "events refused in or after bursts: 0", "outgoing batches refused: 0", "request batches refused: 0", "request batches  ", "longest backlog after a burst", "/outgoing?range=24h"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, out.String())
 		}
@@ -137,6 +164,8 @@ func TestRefusesBadFlags(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"other"}, {"prepare"}, {"run"},
 		{"prepare", "-db", "x.db", "-outgoing", "11"},
+		{"prepare", "-db", "x.db", "-requests", "11"},
+		{"prepare", "-db", "x.db", "-requests", "1", "-routes", "0"},
 		{"run", "-target", "x.json", "-burst-for", "10m"},
 		{"run", "-target", filepath.Join(t.TempDir(), "missing.json")},
 	} {

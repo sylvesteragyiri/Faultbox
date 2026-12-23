@@ -29,7 +29,7 @@ var exceptionTypes = []string{
 	`App\Exceptions\PaymentFailed`, `LogicException`,
 }
 
-// generator makes events and outgoing batches. It isn't safe for concurrent use.
+// generator makes events, and batches of outgoing calls and requests. It isn't safe for concurrent use.
 type generator struct {
 	rng  *mrand.Rand
 	zipf *mrand.Zipf
@@ -174,6 +174,64 @@ func (g *generator) outgoing(env string, at time.Time, hosts, samples int) inges
 		b.OutgoingSamples = append(b.OutgoingSamples, s)
 	}
 	return b
+}
+
+// The SDK sends at most routesPerBatch routes a batch; a project with
+// requests has appServers servers that each report on their own.
+const (
+	routesPerBatch = 250
+	appServers     = 3
+)
+
+// requestRoute names the i-th route an app answers.
+func requestRoute(i int) string { return fmt.Sprintf("/admin/section%d/{record}/edit", i) }
+
+// requests is what one app server that answered every one of its routes
+// since its last report sends: totals per route for the hour, the whole app's
+// for the minute, and up to 60 examples.
+func (g *generator) requests(env string, at time.Time, routes int) []ingest.TelemetryBatch {
+	at = at.UTC()
+	hour, exact := at.Truncate(time.Hour).Format(time.RFC3339Nano), at.Format(time.RFC3339Nano)
+	minute := ingest.RequestMinute{Timestamp: at.Truncate(time.Minute).Format(time.RFC3339Nano)}
+	minute.Buckets = make([]int64, len(store.JobBucketBounds)+1)
+	var batches []ingest.TelemetryBatch
+	for from := 0; from < routes; from += routesPerBatch {
+		b := ingest.TelemetryBatch{BatchID: newUUID(), Environment: env, Release: "2026.12.4"}
+		for i := from; i < min(from+routesPerBatch, routes); i++ {
+			it := ingest.RequestItem{Timestamp: hour, Method: "GET", Route: requestRoute(i)}
+			it.Buckets = make([]int64, len(store.JobBucketBounds)+1)
+			bucket := 3 + i%6
+			it.OK = 1 + g.rng.Int64N(10)
+			if i%20 == 0 {
+				it.ServerError = 1
+			}
+			n := it.OK + it.ServerError
+			it.Buckets[bucket] = n
+			it.MaxMs = store.JobBucketBounds[bucket]
+			it.TotalMs = it.MaxMs * (n + 1) / 2
+			b.Requests = append(b.Requests, it)
+
+			minute.OK += it.OK
+			minute.ServerError += it.ServerError
+			minute.Buckets[bucket] += n
+			minute.TotalMs += it.TotalMs
+			minute.MaxMs = max(minute.MaxMs, it.MaxMs)
+		}
+		batches = append(batches, b)
+	}
+	batches[0].RequestMinutes = []ingest.RequestMinute{minute}
+	for range min(60, routes) {
+		ms := 1000 + g.rng.Int64N(5000)
+		s := ingest.RequestSample{
+			Timestamp: exact, Method: "GET", Route: requestRoute(g.rng.IntN(routes)), Status: 500,
+			Kind: store.RequestFailed, DurationMs: &ms, CorrelationID: newUUID(),
+		}
+		if g.rng.IntN(2) == 0 {
+			s.Status, s.Kind = 200, store.RequestSlow
+		}
+		batches[0].RequestSamples = append(batches[0].RequestSamples, s)
+	}
+	return batches
 }
 
 func mustJSON(v any) json.RawMessage {

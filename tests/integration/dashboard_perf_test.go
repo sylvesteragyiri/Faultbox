@@ -84,6 +84,7 @@ func TestDashboardPerformance(t *testing.T) {
 	seeded := time.Since(start)
 	seedTelemetry(t, st, projectIDs, now, events/10)
 	seedOutgoing(t, st, projectIDs[0], now)
+	seedRequests(t, st, projectIDs[0], now)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +138,12 @@ func TestDashboardPerformance(t *testing.T) {
 		"/outgoing?range=24h&sort=slowest&q=host1",
 		"/outgoing/host1.example.com",
 		"/outgoing/host1.example.com?range=24h&kind=failed",
+		"/requests",
+		"/requests?range=1h",
+		"/requests?range=24h",
+		"/requests?sort=busiest",
+		"/requests?sort=slowest&q=section1",
+		"/requests/route?method=GET&route=" + url.QueryEscape("/admin/section1/{record}/edit"),
 	}
 	var failed []string
 	for _, path := range pages {
@@ -192,6 +199,39 @@ func seedOutgoing(t *testing.T, st *store.Store, projectID int64, now time.Time)
 	}
 	for d := range 30 {
 		post(now.AddDate(0, 0, -d), 2*store.OutgoingSampleCap)
+	}
+}
+
+// seedRequests stores requests at the route cap: every route busy on every
+// one of 30 days in two environments, the whole app in every minute of the
+// last 48 hours, and a full set of examples a day.
+func seedRequests(t *testing.T, st *store.Store, projectID int64, now time.Time) {
+	t.Helper()
+	post := func(b store.TelemetryBatch) {
+		b.BatchID = testutil.NewEventID()
+		if _, _, err := st.IngestTelemetry(context.Background(), projectID, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, env := range []string{"production", "staging"} {
+		for d := range 30 {
+			for from := 0; from < store.RequestRouteCap; from += 250 {
+				var b store.TelemetryBatch
+				for i := from; i < from+250; i++ {
+					c := routeCount(fmt.Sprintf("/admin/section%d/{record}/edit", i), int64(20+i%700), int64(40+i), now.AddDate(0, 0, -d))
+					c.Environment, c.ServerError = env, int64(i%5)
+					c.D[9] = c.ServerError
+					b.Requests = append(b.Requests, c)
+					b.RequestSamples = append(b.RequestSamples, exampleRequest(c.Route, store.RequestKinds[i%3], c.At))
+				}
+				post(b)
+			}
+		}
+		var b store.TelemetryBatch
+		for at := now.Add(-48 * time.Hour); at.Before(now); at = at.Add(time.Minute) {
+			b.RequestMinutes = append(b.RequestMinutes, store.NewRequestMinute{Environment: env, At: at, RequestCounts: requestTotal(50, 80)})
+		}
+		post(b)
 	}
 }
 

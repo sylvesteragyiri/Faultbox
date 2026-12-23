@@ -65,7 +65,7 @@ docker run -d --name faultbox -p 8080:8080   -v faultbox-data:/data   -e FAULTBO
 | `FAULTBOX_CLIENT_IP_HEADER` | unset | Header holding the visitor's address, for installs behind more than one proxy: `CF-Connecting-IP` for Cloudflare in front of Nginx. Replaces `X-Forwarded-For`, and needs `FAULTBOX_TRUST_PROXY=true`. |
 | `FAULTBOX_TURNSTILE_SITE_KEY` / `FAULTBOX_TURNSTILE_SECRET_KEY` | unset | Optional Cloudflare Turnstile protection for dashboard login. Set both or neither. |
 | `FAULTBOX_RETENTION_DAYS` | `30` | Issue and history retention, in days: events, failed jobs, failed and retried job runs, failed notifications and mail, command runs, Redis samples and daily rollups. Issue summaries are kept. The Settings page can override it. |
-| `FAULTBOX_SHORT_RETENTION_HOURS` | `48` | Short-lived data retention, 1 to 168 hours, no longer than `FAULTBOX_RETENTION_DAYS`: successful job runs, outgoing-call totals per 5 minutes, slow outgoing calls, Octane workers with their memory samples, and telemetry batch IDs. The Settings page can override it. |
+| `FAULTBOX_SHORT_RETENTION_HOURS` | `48` | Short-lived data retention, 1 to 168 hours, no longer than `FAULTBOX_RETENTION_DAYS`: successful job runs, outgoing-call totals per 5 minutes, slow outgoing calls, request totals per minute, slow and sampled requests, Octane workers with their memory samples, and telemetry batch IDs. The Settings page can override it. |
 | `FAULTBOX_MAX_EVENT_KB` | `256` | Largest event body after decompression. |
 | `FAULTBOX_RATE_LIMIT` / `FAULTBOX_RATE_BURST` | `50` / `200` | Events per second per project, and the burst size. Telemetry batches have a separate limit of the same size. |
 | `FAULTBOX_QUEUE_SIZE` / `FAULTBOX_QUEUE_MAX_MB` | `1000` / `32` | Ingestion queue limits. When either is reached, the API answers `503`. |
@@ -210,7 +210,7 @@ See the package README for queue options, manual reporting, context and `Faultbo
 | `GET /ready` | none | Readiness: the database answers and the ingestion queue has room. |
 | `POST /api/v1/events` | project API key | Report an exception or a message. Answers `202` right away; the event is stored a moment later. |
 | `POST /api/v1/queue-failures` | project API key | Report a failed queue job. |
-| `POST /api/v1/telemetry` | project API key | Report a batch of Laravel notifications, mail, artisan command runs, cache totals, queue job runs, outgoing-call totals and the state of Octane workers. A retried batch (same `batch_id`) is counted once. Each failed notification is also stored as an issue, grouped by notification class, channel and error type, so it can be opened, resolved and alerted on like an exception. `POST /api/v1/notifications` is the older name for the same endpoint. |
+| `POST /api/v1/telemetry` | project API key | Report a batch of Laravel notifications, mail, artisan command runs, cache totals, queue job runs, outgoing-call totals, request totals per route and the state of Octane workers. A retried batch (same `batch_id`) is counted once. Each failed notification is also stored as an issue, grouped by notification class, channel and error type, so it can be opened, resolved and alerted on like an exception. `POST /api/v1/notifications` is the older name for the same endpoint. |
 | `GET /api/v1/projects/me` | project API key | Shows which project a key belongs to. |
 
 Send the key as `Authorization: Bearer fbx_…` or in the `X-Faultbox-Key` header.
@@ -245,13 +245,14 @@ go test ./...                # see tests/README.md for the suites
 golangci-lint run ./...
 ```
 
-To fill a local database with demo data, run the seeder from the repo root. It adds issues and queue failures, plus app notifications, mail, artisan command runs, cache totals, job runs, outgoing calls and Octane workers, for three demo projects over 28 days. It can run while the server is up; restart the server first if it has new migrations.
+To fill a local database with demo data, run the seeder from the repo root. It adds issues and queue failures, plus app notifications, mail, artisan command runs, cache totals, job runs, outgoing calls, requests and Octane workers, for three demo projects over 28 days. It can run while the server is up; restart the server first if it has new migrations.
 
 ```bash
 go run ./scripts/seed                        # data/faultbox.db: ~1,500 events, plus telemetry
 go run ./scripts/seed -events 0              # telemetry only
 go run ./scripts/seed -telemetry=false       # events only
 go run ./scripts/seed -telemetry-scale 5     # five times the notifications, mail, commands and cache
+go run ./scripts/seed -requests-only         # requests only, for a database seeded before they existed
 go run ./scripts/seed -octane-only -live     # Octane workers only, then a report every minute until Ctrl+C
 ```
 

@@ -12,7 +12,8 @@
 // the limits you want to test, then run. Read the server's memory where it
 // runs (docs/operations/load-testing.md). -outgoing is how many of the ten
 // projects call 200 hosts, the most Faultbox keeps per project; 0 leaves
-// outgoing calls out.
+// outgoing calls out. -requests is how many answer 2,000 routes, the most
+// Faultbox keeps per project and day, on three app servers each.
 //
 // Use it on a server of your own that nothing else depends on.
 package main
@@ -51,6 +52,8 @@ func command(ctx context.Context, args []string) (ok bool, err error) {
 	fs := flag.NewFlagSet("load "+args[0], flag.ContinueOnError)
 	outgoing := fs.Int("outgoing", 0, "projects that make outgoing calls (0 to 10)")
 	hosts := fs.Int("hosts", store.OutgoingHostCap, "hosts each of them calls")
+	requests := fs.Int("requests", 0, "projects that report the requests they answer (0 to 10)")
+	routes := fs.Int("routes", store.RequestRouteCap, "routes each of them answers")
 	switch args[0] {
 	case "prepare":
 		db := fs.String("db", "", "database to fill")
@@ -61,10 +64,13 @@ func command(ctx context.Context, args []string) (ok bool, err error) {
 		if err := checkOutgoing(*outgoing, *hosts); err != nil {
 			return false, err
 		}
+		if err := checkRequests(*requests, *routes); err != nil {
+			return false, err
+		}
 		if *db == "" || *events < 0 {
 			return false, errUsage
 		}
-		return true, prepare(ctx, *db, *events, *outgoing, *hosts)
+		return true, prepare(ctx, *db, *events, *outgoing, *hosts, *requests, *routes)
 	case "run":
 		file := fs.String("target", "", "the .json file prepare wrote")
 		opt := runOptions{}
@@ -82,11 +88,14 @@ func command(ctx context.Context, args []string) (ok bool, err error) {
 		if err := checkOutgoing(*outgoing, *hosts); err != nil {
 			return false, err
 		}
+		if err := checkRequests(*requests, *routes); err != nil {
+			return false, err
+		}
 		if *file == "" || opt.url == "" || opt.duration <= 0 || opt.rate < 1 || opt.burstRate < 0 || opt.users < 0 || opt.think < 0 ||
 			opt.burstFor <= 0 || opt.burstEvery < 5*time.Second || opt.burstFor >= opt.burstEvery {
 			return false, errUsage
 		}
-		opt.outgoing, opt.hosts = *outgoing, *hosts
+		opt.outgoing, opt.hosts, opt.requests, opt.routes = *outgoing, *hosts, *requests, *routes
 		t, err := readTarget(*file)
 		if err != nil {
 			return false, err
@@ -106,7 +115,17 @@ func checkOutgoing(projects, hosts int) error {
 	return nil
 }
 
-func prepare(ctx context.Context, db string, events, outgoing, hosts int) error {
+func checkRequests(projects, routes int) error {
+	if projects < 0 || projects > projectCount {
+		return fmt.Errorf("-requests must be from 0 to %d", projectCount)
+	}
+	if routes < 1 || routes > 5000 {
+		return errors.New("-routes must be from 1 to 5000")
+	}
+	return nil
+}
+
+func prepare(ctx context.Context, db string, events, outgoing, hosts, requests, routes int) error {
 	st, err := store.Open(ctx, db)
 	if err != nil {
 		return err
@@ -126,6 +145,11 @@ func prepare(ctx context.Context, db string, events, outgoing, hosts int) error 
 	}
 	if outgoing > 0 {
 		if err := prepareOutgoing(ctx, st, t, outgoing, hosts, now, os.Stderr); err != nil {
+			return err
+		}
+	}
+	if requests > 0 {
+		if err := prepareRequests(ctx, st, t, requests, routes, now, os.Stderr); err != nil {
 			return err
 		}
 	}

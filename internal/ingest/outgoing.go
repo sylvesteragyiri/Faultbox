@@ -76,36 +76,47 @@ func (v *telemetryValidator) outgoing(i int, it OutgoingItem, env string) store.
 			valid = false
 		}
 	}
-	maxCall := maxCommandDuration.Milliseconds()
-	switch {
-	case it.MaxMs < 0 || it.MaxMs > maxCall:
-		v.fail(at("max_ms"), "must be from 0 to %d", maxCall)
-	case it.TotalMs < it.MaxMs || (valid && it.TotalMs/max(c.Calls(), 1) > it.MaxMs):
-		v.fail(at("total_ms"), "must be at least max_ms and at most max_ms for every call")
-	}
+	v.durations(at, it.TotalMs, it.MaxMs, c.Calls(), valid, "call")
 	if !valid {
 		return c
 	}
 	if c.Calls() == 0 {
 		v.fail(at("ok"), "at least one call must be counted")
 	}
-	if len(it.Buckets) != len(c.Buckets) {
-		v.fail(at("buckets"), "must hold %d counts", len(c.Buckets))
-		return c
+	v.buckets(at("buckets"), it.Buckets, c.Buckets[:], c.Calls(), "calls")
+	return c
+}
+
+// durations checks the total and longest duration of n counted things.
+// counted is false when n itself was invalid.
+func (v *telemetryValidator) durations(at func(string) string, totalMs, maxMs, n int64, counted bool, noun string) {
+	longest := maxCommandDuration.Milliseconds()
+	switch {
+	case maxMs < 0 || maxMs > longest:
+		v.fail(at("max_ms"), "must be from 0 to %d", longest)
+	case totalMs < maxMs || (counted && totalMs/max(n, 1) > maxMs):
+		v.fail(at("total_ms"), "must be at least max_ms and at most max_ms for every %s", noun)
 	}
-	left := c.Calls()
-	for j, n := range it.Buckets {
-		if n < 0 || n > left { // also keeps the sum from overflowing
+}
+
+// buckets copies duration buckets to dst, checking that they add up to n.
+func (v *telemetryValidator) buckets(field string, src, dst []int64, n int64, noun string) {
+	if len(src) != len(dst) {
+		v.fail(field, "must hold %d counts", len(dst))
+		return
+	}
+	left := n
+	for i, c := range src {
+		if c < 0 || c > left { // also keeps the sum from overflowing
 			left = -1
 			break
 		}
-		left -= n
-		c.Buckets[j] = n
+		left -= c
+		dst[i] = c
 	}
 	if left != 0 {
-		v.fail(at("buckets"), "must add up to the number of calls (%d)", c.Calls())
+		v.fail(field, "must add up to the number of %s (%d)", noun, n)
 	}
-	return c
 }
 
 func (v *telemetryValidator) outgoingSample(i int, it OutgoingSample, env, release string) store.NewOutgoingSample {

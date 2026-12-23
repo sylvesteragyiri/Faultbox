@@ -1,0 +1,161 @@
+package feature
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sylvesteragyiri/faultbox/tests/testutil"
+)
+
+// requestsPayload is 4 requests to one route, one of them failed, as the SDK
+// sends them.
+func requestsPayload(method, route string) map[string]any {
+	now := time.Now().UTC()
+	totals := func(at time.Time) map[string]any {
+		return map[string]any{
+			"timestamp": at.Format(time.RFC3339Nano), "ok": 2, "client_error": 1, "server_error": 1, "total_ms": 2100, "max_ms": 1800,
+			"buckets": []int{0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0},
+		}
+	}
+	item := totals(now)
+	item["method"], item["route"] = method, route
+	return map[string]any{
+		"batch_id": testutil.NewEventID(), "environment": "production", "release": "1.2",
+		"requests": []any{item}, "request_minutes": []any{totals(now)},
+		"request_samples": []any{map[string]any{
+			"timestamp": now.Format(time.RFC3339Nano), "method": method, "route": route, "status": 503, "kind": "failed",
+			"duration_ms": 1800, "correlation_id": "req-42",
+		}},
+	}
+}
+
+func routeURL(method, route string) string {
+	v := url.Values{"route": {route}}
+	if method != "" {
+		v.Set("method", method)
+	}
+	return "/requests/route?" + v.Encode()
+}
+
+func TestRequestsAreAcceptedAndValidated(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	_, key := testutil.NewProjectKey(t, a.Store(), "Shop")
+	body := testutil.MustJSON(t, requestsPayload("GET", "/bookings/{id}"))
+	if resp := a.Post(telemetryPath, key, body); resp.StatusCode != http.StatusAccepted || !contains(resp.Body, `"status":"accepted","count":3`) {
+		t.Fatalf("accept: %d %s", resp.StatusCode, resp.Body)
+	}
+	if resp := a.Post(telemetryPath, key, body); !contains(resp.Body, `"status":"duplicate"`) {
+		t.Fatalf("retry: %s", resp.Body)
+	}
+	resp := a.Post(telemetryPath, key, testutil.MustJSON(t, requestsPayload("GET", "/bookings/1?token=hunter2")))
+	if resp.StatusCode != http.StatusUnprocessableEntity || !contains(resp.Body, "requests[0].route") || contains(resp.Body, "hunter2") {
+		t.Fatalf("query string in a route: %d %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestRequestsPageBeforeAnyRequests(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	if resp := a.Get("/requests"); contains(resp.Body, "FAULTBOX_REQUESTS_ENABLED") {
+		t.Error("the page should need a login")
+	}
+	a.LoginAdmin()
+	body := a.Get("/requests").Body
+	for _, want := range []string{"<h1>Requests</h1>", "Nothing yet", "FAULTBOX_REQUESTS_ENABLED", `href="/requests" aria-current="page"`} {
+		if !contains(body, want) {
+			t.Errorf("empty page is missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"metric-chart-value", "stats-rows", "range-nav"} { // no invented numbers
+		if contains(body, unwanted) {
+			t.Errorf("empty page shows %q", unwanted)
+		}
+	}
+	if body := a.Get("/requests?range=1h").Body; !contains(body, "No requests in the last hour") || !contains(body, `href="/requests">Show the last 30 days`) {
+		t.Error("an empty short range should offer the longest one")
+	}
+	if resp := a.Get(routeURL("GET", "/nope")); resp.StatusCode != http.StatusOK || !contains(resp.Body, "No requests on this route in the last 30 days") {
+		t.Errorf("unknown route: %d", resp.StatusCode)
+	}
+	for _, bad := range []string{"/requests/route", routeURL("GET", "/"+strings.Repeat("a", 300)), routeURL(strings.Repeat("A", 20), "/")} {
+		if resp := a.Get(bad); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%.40s: %d", bad, resp.StatusCode)
+		}
+	}
+}
+
+func TestRequestsAppearOnTheirPages(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	shop, key := testutil.NewProjectKey(t, a.Store(), "Shop")
+	_, billingKey := testutil.NewProjectKey(t, a.Store(), "Billing")
+	sendOutgoing(t, a, key, requestsPayload("GET", "/bookings/{id}"))
+	sendOutgoing(t, a, key, requestsPayload("", "(not found)"))
+	sendOutgoing(t, a, billingKey, requestsPayload("POST", "{tenant}.example.com/invoices"))
+	event := testutil.Stamp(testutil.Fixture(t, "model_not_found")) // from the failed example's request
+	event["correlation_id"] = "req-42"
+	a.PostEvent(eventsPath, key, event)
+	a.WaitProcessed()
+	a.LoginAdmin()
+
+	for _, rg := range []string{"", "?range=1h", "?range=24h", "?range=7d", "?range=nonsense"} {
+		body := a.Get("/requests" + rg).Body
+		for _, want := range []string{"/bookings/{id}", "{tenant}.example.com/invoices", "(not found)", "matched no route",
+			`<strong class="metric-chart-value">12</strong>`, "3 (25%)", "5xx: 3", "Average: 525 ms · p95: 1.8 s"} {
+			if !contains(body, want) {
+				t.Errorf("/requests%s is missing %q", rg, want)
+			}
+		}
+		if short := rg == "?range=1h" || rg == "?range=24h"; short != contains(body, "Routes are totalled per day") {
+			t.Errorf("/requests%s: only a short range explains which days its routes cover", rg)
+		}
+	}
+	if body := a.Get("/requests?range=7d").Body; !contains(body, `href="/requests/route?method=GET&amp;range=7d&amp;route=%2Fbookings%2F%7Bid%7D"`) {
+		t.Error("route links should keep a range of days")
+	}
+	if body := a.Get("/requests?q=INVOICES&sort=slowest").Body; contains(body, "/bookings/{id}") || !contains(body, "{tenant}.example.com/invoices") {
+		t.Error("the search should narrow the routes table")
+	}
+	if body := a.Get("/requests?q=%3Cscript%3E").Body; !contains(body, "Nothing matches") || contains(body, "<script>”") {
+		t.Error("an unmatched search should say so, escaped")
+	}
+
+	// One route: its totals, its example and the issue from the same request.
+	body := a.Get(routeURL("GET", "/bookings/{id}")).Body
+	for _, want := range []string{"GET /bookings/{id}</h1>", `<strong class="metric-chart-value">4</strong>`, ">503</span>", "1.8 s", "req-42", "Issue from the same request"} {
+		if !contains(body, want) {
+			t.Errorf("route page is missing %q", want)
+		}
+	}
+	if contains(body, "invoices") || contains(body, "1 hour") {
+		t.Error("the route page should only show its route, over ranges of days")
+	}
+	if body := a.Get(routeURL("GET", "/bookings/{id}") + "&kind=slow").Body; !contains(body, "No matching examples") {
+		t.Error("no slow example was sent")
+	}
+	if body := a.Get(routeURL("", "(not found)")).Body; !contains(body, "turned away before routing") || !contains(body, ">503</span>") {
+		t.Error("the not-found group should have a page")
+	}
+
+	// Filters swap only the examples.
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, a.Server.URL+routeURL("GET", "/bookings/{id}")+"&kind=failed", nil)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "sample-results")
+	if part := testutil.Do(t, a.Client, req).Body; contains(part, "<html") || !contains(part, `id="sample-results"`) || !contains(part, "req-42") {
+		t.Error("a filter change should return just the examples")
+	}
+
+	// The project switcher applies to both pages.
+	a.PostForm("/scope", url.Values{"project": {strconv.FormatInt(shop.ID, 10)}}, a.CSRF("/requests"))
+	if body := a.Get("/requests").Body; contains(body, "invoices") || !contains(body, "in Shop") || !contains(body, `<strong class="metric-chart-value">8</strong>`) {
+		t.Error("the Requests page should follow the project switcher")
+	}
+	if body := a.Get(routeURL("POST", "{tenant}.example.com/invoices")).Body; !contains(body, "No requests on this route") {
+		t.Error("another project's route should be empty")
+	}
+}

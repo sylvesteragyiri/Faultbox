@@ -65,3 +65,40 @@ func TestSeededOutgoingCallsAreValid(t *testing.T) {
 		}
 	}
 }
+
+// Seeded requests too: the totals per route and minute agree, in a past hour
+// and in the one still going.
+func TestSeededRequestsAreValid(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: deterministic demo data, not security
+	now := time.Now().UTC().Truncate(time.Hour).Add(20 * time.Minute)
+	normal := func(_ string, r float64) float64 { return r }
+	for pi, specs := range requestsFor {
+		for _, hour := range []time.Time{now.Add(-5 * time.Hour).Truncate(time.Hour), now.Truncate(time.Hour)} {
+			b := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production"}
+			addRequests(b, specs, rng, hour, now, 5, normal)
+			valid, err := ingest.ValidateTelemetry(b, projects[pi].envs, hour.Add(2*time.Hour))
+			if err != nil {
+				t.Fatalf("%s: %v", projects[pi].name, err)
+			}
+			var routes, minutes int64
+			for _, r := range valid.Requests {
+				routes += r.Requests()
+			}
+			for _, m := range valid.RequestMinutes {
+				minutes += m.Requests()
+				if m.At.After(now) {
+					t.Fatalf("requests in the future: %v", m.At)
+				}
+			}
+			if routes == 0 || routes != minutes || len(valid.RequestSamples) == 0 {
+				t.Errorf("%s: %d requests per route, %d per minute, %d examples", projects[pi].name, routes, minutes, len(valid.RequestSamples))
+			}
+		}
+	}
+	b := &ingest.TelemetryBatch{}
+	addRequests(b, requestsFor[0], rng, now.Add(-100*time.Hour).Truncate(time.Hour), now, 1, normal)
+	if len(b.Requests) == 0 || len(b.RequestMinutes) != 0 {
+		t.Error("old hours keep their totals per route only")
+	}
+}

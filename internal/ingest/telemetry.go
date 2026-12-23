@@ -49,7 +49,13 @@ type TelemetryBatch struct {
 	// OutgoingSamples are single slow or failed calls, already counted in
 	// Outgoing.
 	OutgoingSamples []OutgoingSample `json:"outgoing_samples"`
-	Octane          *OctaneReport    `json:"octane"`
+	// Requests total the requests the app answered, per route and hour, and
+	// RequestMinutes the same requests per minute for the whole app.
+	Requests       []RequestItem   `json:"requests"`
+	RequestMinutes []RequestMinute `json:"request_minutes"`
+	// RequestSamples are single requests, already counted in both.
+	RequestSamples []RequestSample `json:"request_samples"`
+	Octane         *OctaneReport   `json:"octane"`
 }
 
 // lists gives the size of every list in the batch.
@@ -57,6 +63,7 @@ func (b *TelemetryBatch) lists() map[string]int {
 	lists := map[string]int{
 		"notifications": len(b.Notifications), "mails": len(b.Mails), "commands": len(b.Commands), "cache": len(b.Cache),
 		"jobs": len(b.Jobs), "outgoing": len(b.Outgoing), "outgoing_samples": len(b.OutgoingSamples),
+		"requests": len(b.Requests), "request_minutes": len(b.RequestMinutes), "request_samples": len(b.RequestSamples),
 	}
 	if o := b.Octane; o != nil {
 		lists["octane.workers"], lists["octane.samples"] = len(o.Workers), len(o.Samples)
@@ -182,7 +189,7 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 	}
 	release := truncate(strings.TrimSpace(b.Release), 200)
 	if b.Len() == 0 {
-		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, outgoing call or Octane worker")
+		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, outgoing call, request or Octane worker")
 	}
 	for name, n := range b.lists() {
 		if n > MaxItemsPerList {
@@ -293,6 +300,24 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 			break
 		}
 		out.OutgoingSamples = append(out.OutgoingSamples, v.outgoingSample(i, it, env, release))
+	}
+	for i, it := range b.Requests {
+		if v.full() {
+			break
+		}
+		out.Requests = append(out.Requests, v.request(i, it, env))
+	}
+	for i, it := range b.RequestMinutes {
+		if v.full() {
+			break
+		}
+		out.RequestMinutes = append(out.RequestMinutes, v.requestMinute(i, it, env))
+	}
+	for i, it := range b.RequestSamples {
+		if v.full() {
+			break
+		}
+		out.RequestSamples = append(out.RequestSamples, v.requestSample(i, it, env, release))
 	}
 	out.Octane = v.octane(b.Octane, env)
 	if len(v.errs) > 0 {

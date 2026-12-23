@@ -13,7 +13,7 @@ import (
 )
 
 // Telemetry demo data: the Laravel notifications, mail, artisan commands,
-// cache use, queue job runs and outgoing calls of the demo projects. One batch per project and hour, built the
+// cache use, queue job runs, outgoing calls and requests of the demo projects. One batch per project and hour, built the
 // way the SDK builds them and stored through the real validation and ingest
 // code (ValidateTelemetry, IngestTelemetry), each against its own backdated
 // clock.
@@ -77,8 +77,9 @@ type projectTelemetry struct {
 	cache         []cacheSpec
 	jobs          []jobSpec
 	outgoing      []outgoingSpec // from outgoingFor
+	requests      []requestSpec  // from requestsFor
 	incident      incident
-	// which specs the incident hits, by name: a class, mailable, command, key, job or host
+	// which specs the incident hits, by name: a class, mailable, command, key, job, host or route
 	hit map[string]bool
 }
 
@@ -133,7 +134,7 @@ var telemetryFor = []projectTelemetry{
 		},
 		incident: incident{startAgo: 80, hours: 5, failRate: 0.35},
 		hit: map[string]bool{`App\Notifications\OrderOtp`: true, `App\Mail\Auth\EmailOTP`: true, "cart:*": true, failingNow: true,
-			`App\Jobs\SyncInventoryItem`: true},
+			`App\Jobs\SyncInventoryItem`: true, incidentRoute: true},
 	},
 	{ // Billing Worker
 		notifications: []notificationSpec{
@@ -197,20 +198,30 @@ var telemetryFor = []projectTelemetry{
 	},
 }
 
+// What seedTelemetry can be narrowed to.
+const (
+	onlyJobs     = "jobs"
+	onlyRequests = "requests"
+)
+
 // seedTelemetry stores one batch per project and hour over the last `days`
-// days. scale multiplies every rate. jobsOnly keeps only the job runs.
-func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days int, scale float64, jobsOnly bool) (batches, items int, err error) {
+// days. scale multiplies every rate. only keeps one kind: onlyJobs or
+// onlyRequests, or "" for all.
+func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days int, scale float64, only string) (batches, items int, err error) {
 	now := time.Now().UTC()
 	period := time.Duration(days) * 24 * time.Hour
 	first := now.Add(-period).Truncate(time.Hour)
 	for pi, p := range projects {
 		spec := telemetryFor[pi]
-		spec.outgoing = outgoingFor[pi]
+		spec.outgoing, spec.requests = outgoingFor[pi], requestsFor[pi]
 		for hour := first; !hour.After(now); hour = hour.Add(time.Hour) {
 			b := spec.batch(rng, p, hour, now, period, scale)
-			if jobsOnly {
-				b.Notifications, b.Mails, b.Commands, b.Cache = nil, nil, nil, nil
-				b.Outgoing, b.OutgoingSamples = nil, nil
+			switch only {
+			case onlyJobs:
+				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release, Jobs: b.Jobs}
+			case onlyRequests:
+				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release,
+					Requests: b.Requests, RequestMinutes: b.RequestMinutes, RequestSamples: b.RequestSamples}
 			}
 			// The API takes at most 500 job runs a batch, as the SDK sends them.
 			list := []*ingest.TelemetryBatch{b}
@@ -232,7 +243,7 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 					return batches, items, err
 				}
 				batches++
-				items += len(valid.Notifications) + len(valid.Mails) + len(valid.Commands) + len(valid.Cache) + len(valid.Jobs) + len(valid.Outgoing)
+				items += len(valid.Notifications) + len(valid.Mails) + len(valid.Commands) + len(valid.Cache) + len(valid.Jobs) + len(valid.Outgoing) + len(valid.Requests)
 			}
 		}
 		fmt.Fprintf(os.Stderr, "  telemetry for %s stored\n", p.name)
@@ -320,6 +331,7 @@ func (s projectTelemetry) batch(rng *rand.Rand, p *project, hour, now time.Time,
 		items, samples := o.outgoing(rng, hour, now, load, failRate(o.host, o.failRate))
 		b.Outgoing, b.OutgoingSamples = append(b.Outgoing, items...), append(b.OutgoingSamples, samples...)
 	}
+	addRequests(b, s.requests, rng, hour, now, load, failRate)
 	for _, c := range s.cache {
 		reads := int64(math.Round(c.readsPerHour * load * (0.8 + 0.4*rng.Float64())))
 		if reads == 0 {

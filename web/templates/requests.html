@@ -1,22 +1,52 @@
 {{define "content"}}
-<header class="page-head"><div><h1>Requests</h1><p class="page-sub">Route volume, status codes and response duration.</p></div></header>
-
-<section class="request-charts" aria-label="Request metrics">
-  <article class="metric-chart-card">
-    <div class="metric-chart-head"><div><span class="metric-chart-label">Requests</span><strong class="metric-chart-value">0</strong></div><div class="metric-chart-legend"><span><i class="status-success"></i>1/2/3xx <b>0</b></span><span><i class="status-client"></i>4xx <b>0</b></span><span><i class="status-failure"></i>5xx <b>0</b></span></div></div>
-    <div class="chart-empty" role="img" aria-label="No request telemetry has been received"><p>No request telemetry yet</p><span>Route counts will appear when the Laravel SDK reports requests.</span></div>
-  </article>
-  <article class="metric-chart-card">
-    <div class="metric-chart-head"><div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">—</strong></div><div class="metric-chart-legend"><span><i class="status-success"></i>AVG <b>—</b></span><span><i class="status-client"></i>P95 <b>—</b></span></div></div>
-    <div class="chart-empty" role="img" aria-label="No request duration telemetry has been received"><p>No duration data yet</p><span>Average and p95 response times will appear here.</span></div>
-  </article>
-</section>
-
-<section class="route-section" aria-labelledby="routes-title">
-  <div class="section-head route-heading"><h2 id="routes-title">{{template "icon" "activity"}} 0 Routes</h2><label class="search-field route-search">{{template "icon" "search"}}<span class="sr-only">Search routes</span><input type="search" placeholder="Search routes" disabled aria-describedby="route-empty"></label></div>
-  <div class="table-wrap route-table-wrap">
-    <table class="data-table route-table"><thead><tr><th>Method</th><th>Path</th><th class="num">1/2/3xx</th><th class="num">4xx</th><th class="num">5xx</th><th class="num">Total</th><th class="num">Avg</th><th class="num">P95</th></tr></thead><tbody></tbody></table>
-    <div id="route-empty" class="table-empty empty-state compact-empty"><h2>No routes found</h2><p>Request route data will appear after M10 telemetry is enabled.</p></div>
+{{with .Data}}{{$f := .Form}}
+<header class="page-head">
+  <div>
+    <h1>Requests</h1>
+    <p class="page-sub">Requests your app answered{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, per route: how many, how they ended and how long they took.</p>
   </div>
+  {{if or .Summary.Requests (not $f.Longest)}}{{template "request_range" $f}}{{end}}
+</header>
+
+{{if .Summary.Requests}}
+{{template "request_charts" .}}
+
+<section class="card table-wrap route-section">
+  <div class="section-head table-title"><h2>By route</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search routes")}}</div>
+  {{if .Routes}}
+  <table id="stats-rows" class="route-table">
+    <thead><tr><th>Method</th><th>Path</th><th class="num">1/2/3xx</th><th class="num">4xx</th><th class="num">5xx</th><th class="num">Total</th><th class="num">Average</th><th class="num">p95</th></tr></thead>
+    <tbody>
+    {{range .Routes}}
+      <tr>
+        <td class="mono nowrap">{{with .Method}}{{.}}{{else}}<span class="muted">Any</span>{{end}}</td>
+        <td class="issue-cell"><a class="issue-title mono" href="{{$f.RouteURL .RequestRoute}}" title="{{.Route}}">{{.Route}}</a>
+          {{if not .Method}}<div class="muted small">{{template "request_group" (dict "Route" .Route "NotFound" $.Data.NotFound "Other" $.Data.Other "RouteCap" $.Data.RouteCap)}}</div>{{end}}</td>
+        <td class="num nowrap">{{if .OK}}{{compact .OK}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num nowrap">{{if .ClientError}}{{compact .ClientError}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num nowrap">{{if .ServerError}}<strong class="error-text" title="{{.ErrorPercent}}% of this route's requests">{{compact .ServerError}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num nowrap">{{compact .Requests}}</td>
+        <td class="num nowrap">{{duration .AvgMs}}</td>
+        <td class="num nowrap">{{duration .P95Ms}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+    <tfoot><tr><td colspan="8" class="muted small">{{if gt .RouteCount (len .Routes)}}{{len .Routes}} of {{.RouteCount}} routes; search to find others. {{end}}{{with .RoutesFrom}}Routes are totalled per day, so this table covers everything since {{datetime .}}. {{end}}p95 is approximate.</td></tr></tfoot>
+  </table>
+  {{else if $f.Q}}{{template "stats_none" $f.Q}}{{else}}<p id="stats-rows" class="muted table-empty">No routes in this period.</p>{{end}}
 </section>
+{{else if not $f.Longest}}
+<section class="card empty">
+  <h2>No requests in the last {{$f.Range.Text}}</h2>
+  <p class="muted">There may be older ones. <a href="{{$f.LongestURL}}">Show the last 30 days</a></p>
+</section>
+{{else}}
+<section class="card empty">
+  <span class="badge">Nothing yet</span>
+  <h2>See which routes are busy, slow or failing</h2>
+  <p class="muted">Update the Laravel package (<code>composer update faultbox/laravel</code>) and every request is counted per route: how many, how they ended and how long they took. Only the method, route pattern, status and duration are sent, never URLs, parameters, headers, bodies or users.</p>
+  <p class="muted">Already updated? Check that <code>FAULTBOX_REQUESTS_ENABLED</code> isn't <code>false</code>. Totals arrive about a minute after a request, with the next one.</p>
+</section>
+{{end}}
+{{end}}
 {{end}}

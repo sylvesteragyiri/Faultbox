@@ -13,10 +13,11 @@ import (
 //
 //   - Short-lived data is high-volume detail only useful for a day or two:
 //     successful job runs, 5-minute outgoing-call totals, slow outgoing calls,
+//     per-minute request totals, slow and sampled requests,
 //     Octane workers with their memory samples, and telemetry batch IDs.
 //   - Issue and history data is everything else that grows with use: events
 //     (and with them failed jobs), failed notifications and mail, command
-//     runs, failed and retried job runs, failed outgoing calls, stuck Octane requests, Redis samples
+//     runs, failed and retried job runs, failed outgoing calls, failed requests, stuck Octane requests, Redis samples
 //     and the telemetry rollups.
 //
 // Issue summaries survive: an issue keeps its title, counts, first and last
@@ -160,12 +161,15 @@ var prunedSets = []pruned{
 	{"Outgoing calls per 5 minutes", "app_outgoing_counts", true, `period < ?`, "period, project_id, environment, host", 0},
 	{"Outgoing calls per hour", "app_outgoing_hourly_counts", true, `hour < ?`, "hour, project_id, environment, host", 0},
 	{"Slow outgoing calls", "app_outgoing_samples", true, `failed = 0 AND occurred_at < ?`, "id", 0},
+	{"Requests per minute", "app_request_minute_totals", true, `minute < ?`, "minute, project_id, environment", 0},
+	{"Slow and sampled requests", "app_request_samples", true, `kind IN ('slow', 'sampled') AND occurred_at < ?`, "id", 0},
 	{"Octane memory samples", "octane_samples", true, `sampled_at < ?`, "worker_id, sampled_at", 0},
 	{"Octane workers", "octane_workers", true, `reported_at < ?`, "id", 0},
 	{"Octane hosts", "octane_hosts", true, `reported_at < ?`, "project_id, environment, host", 0},
 	{"Stuck Octane requests", "octane_requests", false, `started_at < ?`, "id", 0},
 	{"Octane totals per hour", "octane_hourly_counts", false, `hour < ?`, "hour, project_id, environment, host", 0},
 	{"Failed outgoing calls", "app_outgoing_samples", false, `failed = 1 AND occurred_at < ?`, "id", 0},
+	{"Failed requests", "app_request_samples", false, `kind = 'failed' AND occurred_at < ?`, "id", 0},
 	{"Failed and retried job runs", "queue_job_runs", false, `outcome IN ('released', 'failed', 'timed_out') AND finished_at < ?`, "id", 0},
 	{"Events and failed jobs", "events", false, `occurred_at < ?`, "id", 0}, // queue_failures rows go with their event
 	{"Failed notifications", "app_notification_failures", false, `occurred_at < ?`, "id", 0},
@@ -180,6 +184,8 @@ var prunedSets = []pruned{
 	{"Command rollup", "app_command_daily_counts", false, `day < ?`, "", 0},
 	{"Cache rollup", "app_cache_daily_counts", false, `day < ?`, "", 0},
 	{"Outgoing call rollup", "app_outgoing_daily_counts", false, `day < ?`, "", 0},
+	{"Request rollup per route", "app_request_daily_counts", false, `day < ?`, "", 0},
+	{"Request rollup", "app_request_daily_totals", false, `day < ?`, "", 0},
 }
 
 // cutoff is the first value a pruned set keeps: a time in milliseconds, or
@@ -249,6 +255,8 @@ func (s *Store) PrunedTableSizes(ctx context.Context) ([]TableSize, error) {
 			ts.Label = "Job runs"
 		case "app_outgoing_samples":
 			ts.Label = "Slow and failed outgoing calls"
+		case "app_request_samples":
+			ts.Label = "Example requests"
 		}
 		for _, name := range names {
 			var n int64

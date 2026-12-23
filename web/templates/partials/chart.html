@@ -1,6 +1,6 @@
 {{define "bar_chart"}}
 <figure class="chart" data-chart>
-  {{if gt (len .Series) 1}}
+  {{if and (gt (len .Series) 1) (not .HideLegend)}}
   <ul class="legend" aria-label="Legend">
     {{range .Series}}<li><span class="swatch {{.Class}}" aria-hidden="true"></span>{{.Name}}</li>{{end}}
   </ul>
@@ -12,6 +12,10 @@
       <text class="tick" x="{{$.TickX}}" y="{{.Y}}" dy="0.32em" text-anchor="end">{{.Label}}</text>
       {{end}}
       <line class="baseline" x1="{{.PlotLeft}}" x2="{{.PlotRight}}" y1="{{.PlotBottom}}" y2="{{.PlotBottom}}"></line>
+      {{range .Lines}}{{$class := .Class}}
+      <path class="chart-line {{$class}}" d="{{.Path}}"></path>
+      {{range .Dots}}<circle class="chart-dot {{$class}}" cx="{{index . 0}}" cy="{{index . 1}}" r="3"></circle>{{end}}
+      {{end}}
       {{range .Bars}}
       <g class="bar" tabindex="0" data-tip="{{.Tip}}" aria-label="{{.Tip}}">
         <title>{{.Tip}}</title>

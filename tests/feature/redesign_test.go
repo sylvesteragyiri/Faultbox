@@ -146,7 +146,7 @@ func TestV2InsightPagesShowHonestEmptyStates(t *testing.T) {
 	a := testutil.NewApp(t)
 	a.LoginAdmin()
 	requests := a.Get("/requests")
-	for _, want := range []string{"Requests", "0 Routes", "No request telemetry yet", "No duration data yet", "No routes found"} {
+	for _, want := range []string{"Requests", "See which routes are busy, slow or failing", "never URLs"} {
 		if !contains(requests.Body, want) {
 			t.Errorf("Requests page is missing %q", want)
 		}

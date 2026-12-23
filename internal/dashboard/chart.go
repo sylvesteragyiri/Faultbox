@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
@@ -28,7 +29,9 @@ type BarChart struct {
 	Bars        []Bar
 	Ticks       []Tick
 	XLabels     []XLabel
+	Lines       []ChartLine // drawn over the columns
 	Series      []Series
+	HideLegend  bool // the page shows one of its own
 	Rows        []TableRow
 	Empty       bool
 	TotalLatest int64
@@ -51,6 +54,28 @@ type Bar struct {
 type Segment struct {
 	Path  string
 	Class string
+}
+
+// ChartLine is one series drawn as a line. Steps without a value break it.
+type ChartLine struct {
+	Class string
+	Path  string       // SVG path
+	Dots  [][2]float64 // points with no neighbour to draw a line to
+	alone bool         // the last point is one, so far
+}
+
+// add continues the line, or starts a new part of it after a gap.
+func (l *ChartLine) add(x, y float64, connected bool) {
+	if !connected {
+		l.Path += fmt.Sprintf("M%g %g", x, y)
+		l.Dots = append(l.Dots, [2]float64{x, y})
+		l.alone = true
+		return
+	}
+	l.Path += fmt.Sprintf("L%g %g", x, y)
+	if l.alone {
+		l.Dots, l.alone = l.Dots[:len(l.Dots)-1], false
+	}
 }
 
 // Tick is a horizontal gridline with its value label.
@@ -166,18 +191,52 @@ func newSizedBarChart(label string, days []store.DayCount, names []string, width
 }
 
 func newScaledBarChart(label string, days []store.DayCount, names []string, width, height float64, axis chartScale) BarChart {
+	classes := []string{"series-1", "series-2"}
+	var series []Series
+	for i, n := range names {
+		series = append(series, Series{Name: n, Class: classes[i]})
+	}
+	steps := make([]chartStep, len(days))
+	for i, d := range days {
+		steps[i] = chartStep{d.Day, []int64{d.Errors}}
+		if len(names) > 1 {
+			steps[i].Values = append(steps[i].Values, d.QueueFailures)
+		}
+	}
+	c := newStackedChart(label, steps, series, width, height, axis)
+	if n := len(days); n > 0 {
+		c.TotalLatest = days[n-1].Errors + days[n-1].QueueFailures
+	}
+	return c
+}
+
+// chartStep is one step of a chart's time axis, with a value per series.
+type chartStep struct {
+	At     time.Time
+	Values []int64
+}
+
+func (s chartStep) total() int64 {
+	var n int64
+	for _, v := range s.Values {
+		n += v
+	}
+	return n
+}
+
+// newStackedChart stacks each step's values in the order of series. One
+// value without a series is a count of events.
+func newStackedChart(label string, steps []chartStep, series []Series, width, height float64, axis chartScale) BarChart {
 	c := BarChart{
-		Label: label, Unit: axis.unit, Width: width, Height: height,
+		Label: label, Unit: axis.unit, Width: width, Height: height, Series: series,
 		PlotLeft: padLeft, PlotTop: padTop, PlotBottom: height - padBottom, PlotRight: width - padRight,
 	}
-	classes := []string{"series-1", "series-2"}
-	for i, n := range names {
-		c.Series = append(c.Series, Series{Name: n, Class: classes[i]})
+	if len(series) == 0 {
+		series = []Series{{Name: "Events", Class: "series-1"}}
 	}
-
 	var maxTotal int64
-	for _, d := range days {
-		maxTotal = max(maxTotal, d.Errors+d.QueueFailures)
+	for _, s := range steps {
+		maxTotal = max(maxTotal, s.total())
 	}
 	c.Empty = maxTotal == 0
 	top, step := niceScale(maxTotal)
@@ -189,15 +248,11 @@ func newScaledBarChart(label string, days []store.DayCount, names []string, widt
 		c.Ticks = append(c.Ticks, Tick{Y: round1(c.PlotBottom - scale(v)), Label: compact(v)})
 	}
 
-	slot := (c.PlotRight - c.PlotLeft) / float64(max(len(days), 1))
+	slot := (c.PlotRight - c.PlotLeft) / float64(max(len(steps), 1))
 	barW := math.Min(maxBarWidth, math.Floor(slot*0.62))
-	for i, d := range days {
+	for i, s := range steps {
 		x := c.PlotLeft + float64(i)*slot + (slot-barW)/2
-		values := []int64{d.Errors}
-		if len(names) > 1 {
-			values = append(values, d.QueueFailures)
-		}
-
+		values := s.Values
 		bar := Bar{HitX: round1(c.PlotLeft + float64(i)*slot), HitW: round1(slot)}
 		// Find the topmost non-zero segment: only it gets the rounded end.
 		topIdx := -1
@@ -225,19 +280,15 @@ func newScaledBarChart(label string, days []store.DayCount, names []string, widt
 			// 2px at the bottom is the surface gap above the part below.
 			bar.Segments = append(bar.Segments, Segment{
 				Path:  columnPath(x, y, barW, segH, j == topIdx),
-				Class: classes[j],
+				Class: series[j].Class,
 			})
 			base = y
 		}
 
-		tip := []string{d.Day.Format(axis.tip)}
-		row := TableRow{Day: d.Day.Format(axis.row)}
+		tip := []string{s.At.Format(axis.tip)}
+		row := TableRow{Day: s.At.Format(axis.row)}
 		for j, v := range values {
-			name := "Events"
-			if j < len(names) {
-				name = names[j]
-			}
-			tip = append(tip, fmt.Sprintf("%s: %d", name, v))
+			tip = append(tip, fmt.Sprintf("%s: %d", series[j].Name, v))
 			row.Values = append(row.Values, v)
 		}
 		bar.Tip = strings.Join(tip, " · ")
@@ -245,12 +296,9 @@ func newScaledBarChart(label string, days []store.DayCount, names []string, widt
 		c.Rows = append(c.Rows, row)
 
 		// Labels are counted back from the latest step, so it always has one.
-		if (len(days)-1-i)%axis.every == 0 {
-			c.XLabels = append(c.XLabels, XLabel{X: round1(x + barW/2), Label: d.Day.Format(axis.label)})
+		if (len(steps)-1-i)%axis.every == 0 {
+			c.XLabels = append(c.XLabels, XLabel{X: round1(x + barW/2), Label: s.At.Format(axis.label)})
 		}
-	}
-	if n := len(days); n > 0 {
-		c.TotalLatest = days[n-1].Errors + days[n-1].QueueFailures
 	}
 	return c
 }

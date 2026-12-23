@@ -711,6 +711,14 @@ fieldset > legend { font-weight: 500; font-size: .84rem; padding: 0 .35rem; }
 .chart-svg .tick, .chart-svg .xlabel { fill: var(--muted); font-size: 11px; font-family: var(--font); }
 .chart-svg path.series-1 { fill: var(--series-1); }
 .chart-svg path.series-2 { fill: var(--series-2); }
+.chart-svg path.status-success { fill: var(--status-success); }
+.chart-svg path.status-client { fill: var(--status-client); }
+.chart-svg path.status-failure { fill: var(--status-failure); }
+.chart-svg path.chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-svg path.chart-line.series-1 { stroke: var(--series-1); }
+.chart-svg path.chart-line.series-2 { stroke: var(--series-2); }
+.chart-svg .chart-dot.series-1 { fill: var(--series-1); }
+.chart-svg .chart-dot.series-2 { fill: var(--series-2); }
 .chart-svg path { transition: opacity .15s var(--ease); }
 .chart-svg:hover .bar:not(:hover):not(.active) path { opacity: .55; }
 .chart-svg .hit { fill: transparent; }
@@ -1357,16 +1365,9 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i { width: 4px; height: 10px; border-radius: 3px; background: var(--status-success); }
 .metric-chart-legend i.status-client { background: var(--status-client); }
 .metric-chart-legend i.status-failure { background: var(--status-failure); }
-.chart-empty { min-height: 165px; display: grid; align-content: center; justify-items: center; gap: .25rem; padding: 1rem; border-radius: 5px; background: repeating-linear-gradient(to bottom, transparent 0, transparent 39px, var(--grid) 40px, transparent 41px); text-align: center; }
-.chart-empty p { margin: 0; color: var(--text-2); font-size: .8rem; font-weight: 550; }
-.chart-empty span { max-width: 360px; color: var(--muted); font-size: .72rem; }
-.route-section { margin-top: 2rem; }
-.route-heading { min-height: 38px; }
-.route-heading h2 { display: flex; align-items: center; gap: .45rem; margin: 0; font-size: .95rem; }
-.route-heading h2 .icon { color: var(--muted); width: 16px; height: 16px; }
-.route-search { flex: none; width: min(260px, 40%); }
-.route-search input:disabled { cursor: not-allowed; opacity: .7; }
-.route-table-wrap { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.metric-chart-legend i.series-1 { background: var(--series-1); }
+.metric-chart-legend i.series-2 { background: var(--series-2); }
+.route-section { margin-top: 1.25rem; }
 .route-table { min-width: 720px; }
 .route-table thead th { white-space: nowrap; }
 .compact-empty { min-height: 180px; border: 0; border-radius: 0; }
@@ -1459,5 +1460,4 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
   .request-charts { grid-template-columns: minmax(0, 1fr); }
   .metric-chart-head { flex-wrap: wrap; }
   .metric-chart-legend { justify-content: flex-start; }
-  .route-search { width: min(190px, 52%); }
 }
