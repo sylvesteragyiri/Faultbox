@@ -48,6 +48,7 @@ func TestSeededOctaneWorkersFillThePage(t *testing.T) {
 		"all busy today":          `SELECT SUM(saturated) > 0 FROM octane_hourly_counts WHERE hour > (unixepoch() - 86400) * 1000`,
 		"no leak on web-1":        `SELECT COUNT(*) = 0 FROM octane_workers WHERE leak > 0 AND host = 'web-1'`,
 		"twelve workers now":      `SELECT COUNT(*) = 12 FROM octane_workers WHERE state IN ('idle', 'busy')`,
+		"busy workers add up":     `SELECT (SELECT SUM(busy) FROM octane_hosts) = COUNT(*) FROM octane_workers WHERE state = 'busy'`,
 		"history isn't all today": `SELECT MIN(started_at) < (unixepoch() - 6 * 86400) * 1000 FROM octane_requests`,
 	} {
 		var ok bool

@@ -22,14 +22,30 @@ type OctaneTotals struct {
 	MaxMemory int64
 }
 
-// OctaneOverview totals a window and returns, per step, the most busy
-// workers (Errors) and the minutes with every worker busy (QueueFailures).
-func (s *Store) OctaneOverview(ctx context.Context, sc TelemetryScope, w OutgoingWindow) (OctaneTotals, []DayCount, error) {
+func (t *OctaneTotals) add(o OctaneTotals) {
+	t.Reports += o.Reports
+	t.Busy, t.Workers, t.MaxMemory = max(t.Busy, o.Busy), max(t.Workers, o.Workers), max(t.MaxMemory, o.MaxMemory)
+	t.Saturated += o.Saturated
+	t.Starts += o.Starts
+	t.Stops += o.Stops
+	t.Crashes += o.Crashes
+	t.Stuck += o.Stuck
+	t.Abandoned += o.Abandoned
+}
+
+// OctaneStep is one step of a window's trend.
+type OctaneStep struct {
+	At time.Time
+	OctaneTotals
+}
+
+// OctaneOverview totals a window, and each of its steps, oldest first.
+func (s *Store) OctaneOverview(ctx context.Context, sc TelemetryScope, w OutgoingWindow) (OctaneTotals, []OctaneStep, error) {
 	var t OctaneTotals
 	step, from := w.Step(), w.from(s.now())
-	trend := make([]DayCount, w.steps())
+	trend := make([]OctaneStep, w.steps())
 	for i := range trend {
-		trend[i].Day = from.Add(time.Duration(i) * step)
+		trend[i].At = from.Add(time.Duration(i) * step)
 	}
 	where, args := sc.where("hour", from.UnixMilli())
 	//nolint:gosec // G202: where is built from constants
@@ -49,16 +65,9 @@ func (s *Store) OctaneOverview(ctx context.Context, sc TelemetryScope, w Outgoin
 			return t, nil, err
 		}
 		if i >= 0 && i < len(trend) {
-			trend[i].Errors, trend[i].QueueFailures = p.Busy, p.Saturated
+			trend[i].OctaneTotals = p
 		}
-		t.Reports += p.Reports
-		t.Busy, t.Workers, t.MaxMemory = max(t.Busy, p.Busy), max(t.Workers, p.Workers), max(t.MaxMemory, p.MaxMemory)
-		t.Saturated += p.Saturated
-		t.Starts += p.Starts
-		t.Stops += p.Stops
-		t.Crashes += p.Crashes
-		t.Stuck += p.Stuck
-		t.Abandoned += p.Abandoned
+		t.add(p)
 	}
 	return t, trend, rows.Err()
 }
@@ -113,17 +122,41 @@ type OctaneWorker struct {
 	Trend []int64
 }
 
-// OctaneWorkers lists the running workers: busy ones first, then by memory.
-func (s *Store) OctaneWorkers(ctx context.Context, sc TelemetryScope, limit int) ([]OctaneWorker, error) {
+// The columns of the workers table that no other table has.
+const (
+	SortState   StatsSort = "state" // busy ones first
+	SortMemory  StatsSort = "memory"
+	SortStarted StatsSort = "started"
+)
+
+var octaneWorkerOrders = map[StatsSort]string{
+	SortHost:    `w.host`,
+	SortState:   `w.state = 'busy'`,
+	SortBusiest: `w.requests`,
+	SortMemory:  `w.memory`,
+	SortStarted: `w.started_at`,
+}
+
+// OctaneRunningTotals counts the running workers.
+type OctaneRunningTotals struct {
+	Workers int
+	Leaking int
+}
+
+// OctaneWorkers lists the running workers and counts them all. By default,
+// busy ones come first, then the ones using most memory. q.Search is unused.
+func (s *Store) OctaneWorkers(ctx context.Context, sc TelemetryScope, q StatsQuery) ([]OctaneWorker, OctaneRunningTotals, error) {
+	var totals OctaneRunningTotals
 	now := s.now()
 	where, args := sc.whereOn("w.", "reported_at", now.Add(-OctaneFresh).UnixMilli())
 	//nolint:gosec // G202: where is built from constants
-	query := `SELECT w.id, w.project_id, w.environment, w.host, w.uuid, w.state, w.started_at, w.active_at, w.requests, w.streams, w.memory, w.leak
+	query := `SELECT w.id, w.project_id, w.environment, w.host, w.uuid, w.state, w.started_at, w.active_at, w.requests, w.streams, w.memory, w.leak,
+		          COUNT(*) OVER (), COUNT(*) FILTER (WHERE w.leak > 0) OVER ()
 		   FROM octane_workers w` + where + ` AND w.state IN ('idle', 'busy')
-		  ORDER BY w.state = 'busy' DESC, w.memory DESC, w.id LIMIT ?`
-	rows, err := s.reader.QueryContext(ctx, query, append(args, limit)...)
+		  ORDER BY ` + q.order(octaneWorkerOrders, SortState) + `, w.state = 'busy' DESC, w.memory DESC, w.id LIMIT ?`
+	rows, err := s.reader.QueryContext(ctx, query, append(args, q.Limit)...)
 	if err != nil {
-		return nil, err
+		return nil, totals, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []OctaneWorker
@@ -133,20 +166,20 @@ func (s *Store) OctaneWorkers(ctx context.Context, sc TelemetryScope, limit int)
 			w               OctaneWorker
 			started, active int64
 		)
-		if err := rows.Scan(&w.ID, &w.ProjectID, &w.Environment, &w.Host, &w.UUID, &w.State, &started, &active, &w.Requests, &w.Streams, &w.Memory, &w.Leak); err != nil {
-			return nil, err
+		if err := rows.Scan(&w.ID, &w.ProjectID, &w.Environment, &w.Host, &w.UUID, &w.State, &started, &active, &w.Requests, &w.Streams, &w.Memory, &w.Leak, &totals.Workers, &totals.Leaking); err != nil {
+			return nil, totals, err
 		}
 		w.StartedAt, w.ActiveAt = fromMs(started), fromMs(active)
 		index[w.ID] = len(out)
 		out = append(out, w)
 	}
 	if err := rows.Err(); err != nil || len(out) == 0 {
-		return nil, err
+		return nil, totals, err
 	}
 	if err := s.octaneTrends(ctx, out, index, now.Add(-time.Hour)); err != nil {
-		return nil, err
+		return nil, totals, err
 	}
-	return out, s.octaneCurrent(ctx, sc, out, now)
+	return out, totals, s.octaneCurrent(ctx, sc, out, now)
 }
 
 // octaneTrends adds the memory samples of every listed worker in one query.

@@ -63,19 +63,6 @@ func TestFailureRateChart(t *testing.T) {
 	}
 }
 
-func TestPairCharts(t *testing.T) {
-	charts := newScaledPairCharts("Mail", days(7, func(i int) (int64, int64) { return 1000, int64(i % 2) }), "Sent", "Failed", dayScale)
-	if top := charts[1].Ticks[len(charts[1].Ticks)-1].Label; top != "1" {
-		t.Errorf("failures should have their own scale, top tick is %s", top)
-	}
-	if c := charts[1].Bars[1].Segments[0].Class; c != "series-2" || charts[1].Series[0].Class != "series-2" {
-		t.Errorf("failures keep the failure color, got %s", c)
-	}
-	if charts[0].Bars[0].Segments[0].Class == "series-2" {
-		t.Error("the first chart should keep its own color")
-	}
-}
-
 func TestCacheCharts(t *testing.T) {
 	trend := make([]store.CacheDay, 4)
 	for i, c := range []store.CacheTotals{{Hits: 2, Misses: 1, Writes: 4, Deletes: 3, Failures: 2}, {Writes: 1}, {Hits: 5}, {Misses: 5}} {

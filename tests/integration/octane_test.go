@@ -126,7 +126,7 @@ func TestOctaneReportsCountChangesOnce(t *testing.T) {
 	if got.Starts != 1 || got.Stuck != 1 || got.Saturated != 3 || got.Busy != 1 || got.Crashes != 0 || got.MaxMemory != 30<<20 {
 		t.Errorf("totals = %+v", got)
 	}
-	workers, err := r.st.OctaneWorkers(ctx, store.TelemetryScope{ProjectID: r.shop.ID, Environment: "production"}, 10)
+	workers, _, err := r.st.OctaneWorkers(ctx, store.TelemetryScope{ProjectID: r.shop.ID, Environment: "production"}, store.StatsQuery{Limit: 10})
 	if err != nil || len(workers) != 1 || workers[0].Route != "/orders/{order}" || workers[0].DurationMs != 180_000 {
 		t.Fatalf("workers = %+v, %v", workers, err)
 	}
@@ -141,7 +141,7 @@ func TestOctaneReportsCountChangesOnce(t *testing.T) {
 	if got := r.totals(); got.Crashes != 1 || got.Starts != 1 || got.Stuck != 1 {
 		t.Errorf("after the crash: %+v", got)
 	}
-	if workers, _ = r.st.OctaneWorkers(ctx, store.TelemetryScope{}, 10); len(workers) != 0 {
+	if workers, _, _ = r.st.OctaneWorkers(ctx, store.TelemetryScope{}, store.StatsQuery{Limit: 10}); len(workers) != 0 {
 		t.Errorf("a crashed worker is still listed: %+v", workers)
 	}
 	list, err := r.st.OctaneRequests(ctx, store.TelemetryScope{}, store.OutgoingWindow{Days: 7}, store.OctaneKindCrashed, 10)
@@ -183,6 +183,61 @@ func TestOctaneStreamsAndStaleReports(t *testing.T) {
 	}
 }
 
+func TestOctaneWorkersSortAndTrend(t *testing.T) {
+	t.Parallel()
+	r := newOctaneRig(t)
+	ctx := context.Background()
+	names := map[string]string{}
+	worker := func(name, host, state string, requests, memory int64, age time.Duration) store.NewOctaneWorker {
+		w := r.worker(testutil.NewEventID(), state)
+		names[w.UUID] = name
+		w.Host, w.Requests, w.Memory, w.StartedAt = host, requests, memory<<20, r.now().Add(-age)
+		return w
+	}
+	r.report(store.NewOctaneReport{
+		Workers: []store.NewOctaneWorker{
+			worker("a", "web-1", store.OctaneIdle, 500, 90, 3*time.Minute),
+			worker("b", "web-2", store.OctaneBusy, 100, 40, 2*time.Minute),
+			worker("c", "web-3", store.OctaneIdle, 900, 60, time.Minute),
+		},
+		Saturation: []store.NewOctaneSaturation{{Host: "web-2", At: r.now(), Busy: 1, Total: 1}},
+	})
+	for _, tt := range []struct {
+		sort store.StatsSort
+		asc  bool
+		want string
+	}{
+		{store.SortState, false, "bac"}, // then by memory
+		{"unknown", false, "bac"},
+		{store.SortState, true, "acb"},
+		{store.SortHost, true, "abc"},
+		{store.SortBusiest, false, "cab"},
+		{store.SortMemory, false, "acb"},
+		{store.SortMemory, true, "bca"},
+		{store.SortStarted, false, "cba"},
+	} {
+		workers, _, err := r.st.OctaneWorkers(ctx, store.TelemetryScope{}, store.StatsQuery{Sort: tt.sort, Asc: tt.asc, Limit: 10})
+		got := ""
+		for _, w := range workers {
+			got += names[w.UUID]
+		}
+		if err != nil || got != tt.want {
+			t.Errorf("sort %s (asc %v) = %s, want %s (%v)", tt.sort, tt.asc, got, tt.want, err)
+		}
+	}
+	if workers, running, err := r.st.OctaneWorkers(ctx, store.TelemetryScope{}, store.StatsQuery{Limit: 1}); err != nil || len(workers) != 1 || running.Workers != 3 {
+		t.Errorf("one of three = %d of %+v, %v", len(workers), running, err)
+	}
+
+	_, trend, err := r.st.OctaneOverview(ctx, store.TelemetryScope{}, store.OutgoingWindow{Recent: 24 * time.Hour})
+	if err != nil || len(trend) != 24 {
+		t.Fatalf("trend = %d steps, %v", len(trend), err)
+	}
+	if last := trend[23]; last.Busy != 1 || last.Saturated != 1 || last.MaxMemory != 90<<20 || last.Reports == 0 || trend[0].Reports != 0 {
+		t.Errorf("last step = %+v", last)
+	}
+}
+
 func TestOctaneLeakIsFlaggedFromSamples(t *testing.T) {
 	t.Parallel()
 	r := newOctaneRig(t)
@@ -198,8 +253,8 @@ func TestOctaneLeakIsFlaggedFromSamples(t *testing.T) {
 		})
 		r.minutes(1)
 	}
-	workers, err := r.st.OctaneWorkers(context.Background(), store.TelemetryScope{}, 10)
-	if err != nil || len(workers) != 2 {
+	workers, running, err := r.st.OctaneWorkers(context.Background(), store.TelemetryScope{}, store.StatsQuery{Limit: 10})
+	if err != nil || len(workers) != 2 || running != (store.OctaneRunningTotals{Workers: 2, Leaking: 1}) {
 		t.Fatalf("workers = %+v, %v", workers, err)
 	}
 	for _, w := range workers {

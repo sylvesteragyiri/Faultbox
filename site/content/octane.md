@@ -14,6 +14,10 @@ The **Octane** page shows problems that can take an app down without an exceptio
 | Rising memory | A worker uses more memory with every request |
 | Crashes | A worker stopped unexpectedly, and the request it was serving |
 
+Charts at the top show busy workers, stuck requests and crashes, and the most memory one worker used, for the last 24 hours up to 30 days. Steps in which every worker of a host was busy stand out.
+
+Below them are the workers running now, busy ones first; select a column heading to sort by it. The last list has the stuck and crashed requests.
+
 RoadRunner and Swoole aren't supported on this page. Everything else in Faultbox works with them.
 
 ## Set it up

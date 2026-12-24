@@ -9,15 +9,6 @@
 </nav>
 {{end}}
 
-{{/* chart_pair shows two charts side by side. Expects "First" and "Second"
-     (BarChart), "FirstTitle", "SecondTitle" and "SecondNote". */}}
-{{define "chart_pair"}}
-<div class="chart-pair">
-  <section class="card"><div class="section-head"><h2>{{.FirstTitle}}</h2></div>{{template "bar_chart" .First}}</section>
-  <section class="card"><div class="section-head"><h2>{{.SecondTitle}}</h2><span class="muted small">{{.SecondNote}}</span></div>{{template "bar_chart" .Second}}</section>
-</div>
-{{end}}
-
 {{/* range_empty is the card of a page whose shorter range is empty: there
      may be data further back. Arg: the form. */}}
 {{define "range_empty"}}

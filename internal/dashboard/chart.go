@@ -101,8 +101,6 @@ const (
 	chartH      = 200.0
 	sideChartW  = 270.0
 	sideChartH  = 140.0
-	pairChartW  = 400.0
-	pairChartH  = 140.0
 	padLeft     = 40.0
 	padRight    = 8.0
 	padTop      = 10.0
@@ -135,26 +133,6 @@ func newBarChart(label string, days []store.DayCount, names []string) BarChart {
 // drawing, so a wide chart squeezed into a small space would be unreadable.
 func newSideChart(label string, days []store.DayCount, names []string) BarChart {
 	return newSizedBarChart(label, days, names, sideChartW, sideChartH)
-}
-
-// newScaledPairCharts draws a trend's two counts as two charts side by side, each
-// on its own scale. Stacked, a handful of failures on top of thousands of
-// successes is too thin to see. Each count keeps the color it has in a
-// stacked chart.
-func newScaledPairCharts(label string, days []store.DayCount, good, bad string, scale chartScale) [2]BarChart {
-	ok, failed := make([]store.DayCount, len(days)), make([]store.DayCount, len(days))
-	for i, d := range days {
-		ok[i] = store.DayCount{Day: d.Day, Errors: d.Errors}
-		failed[i] = store.DayCount{Day: d.Day, Errors: d.QueueFailures}
-	}
-	second := newScaledBarChart(label+": "+strings.ToLower(bad), failed, []string{bad}, pairChartW, pairChartH, scale)
-	second.Series[0].Class = "series-2"
-	for i := range second.Bars {
-		for j := range second.Bars[i].Segments {
-			second.Bars[i].Segments[j].Class = "series-2"
-		}
-	}
-	return [2]BarChart{newScaledBarChart(label+": "+strings.ToLower(good), ok, []string{good}, pairChartW, pairChartH, scale), second}
 }
 
 func newSizedBarChart(label string, days []store.DayCount, names []string, width, height float64) BarChart {
@@ -241,7 +219,7 @@ func newStackedChart(label string, steps []chartStep, series []Series, width, he
 			h := scale(v)
 			y := base - h
 			segH := h
-			if j > 0 {
+			if base < c.PlotBottom {
 				segH -= segmentGap // surface gap between stacked parts
 			}
 			if segH < 1 {

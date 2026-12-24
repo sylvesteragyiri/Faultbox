@@ -42,7 +42,7 @@ func TestOctanePageBeforeAnyWorkers(t *testing.T) {
 			t.Errorf("empty page is missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"Busy workers", "range-nav", "Workers now"} {
+	for _, unwanted := range []string{"metric-chart-card", "range-nav", "row-table"} {
 		if contains(body, unwanted) {
 			t.Errorf("empty page shows %q", unwanted)
 		}
@@ -63,7 +63,7 @@ func TestOctaneReportsAppearOnThePage(t *testing.T) {
 	}
 	a.LoginAdmin()
 	page := a.Get("/octane").Body
-	for _, want := range []string{"1 of 1", "Every worker is busy", "GET /feed/{channel}", "Still running", "45 s", "48.0 MiB", "Shop", "Faultbox::stream("} {
+	for _, want := range []string{"1 of 1", "Every worker is busy", "GET /feed/{channel}", "Still running", "45 s", "48.0 MiB", "Shop", "Faultbox::stream(", "1 worker running", "user 42", "1 of 1 busy on one host · every worker busy for 1 min"} {
 		if !contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
@@ -78,8 +78,12 @@ func TestOctaneReportsAppearOnThePage(t *testing.T) {
 			t.Errorf("%s should list nothing", u)
 		}
 	}
-	if !contains(a.Get("/octane?range=7d").Body, `href="/octane?kind=streams&amp;range=7d"`) {
+	if !contains(a.Get("/octane?range=7d").Body, `href="/octane?kind=streams&amp;range=7d#runs"`) {
 		t.Error("the filter should keep the range")
+	}
+	sorted := a.Get("/octane?sort=memory&kind=streams").Body
+	if !contains(sorted, `aria-sort="descending"`) || !contains(sorted, `/octane?dir=asc&amp;kind=streams&amp;sort=memory`) || !contains(sorted, `href="/octane?kind=streams&amp;range=7d&amp;sort=memory"`) {
+		t.Error("the workers should sort by memory, and links keep the order")
 	}
 }
 
@@ -135,7 +139,7 @@ func TestOctanePageIsFast(t *testing.T) {
 		var took []time.Duration
 		for range 20 {
 			start := time.Now()
-			if resp := a.Get(u); !contains(resp.Body, "Workers now") {
+			if resp := a.Get(u); !contains(resp.Body, "32 workers running") {
 				t.Fatalf("%s: no workers", u)
 			}
 			took = append(took, time.Since(start))

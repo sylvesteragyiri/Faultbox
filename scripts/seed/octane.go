@@ -65,6 +65,7 @@ type octaneWorker struct {
 	base            int64 // memory once warmed up
 	leaked          int64
 	current         *octaneRequest
+	brief           bool // a normal request was running at the last check
 }
 
 // octaneSim holds the workers between reports.
@@ -123,6 +124,7 @@ func (w *octaneWorker) request(r *octaneRequest, end string, until time.Time) in
 func (s *octaneSim) step(r *ingest.OctaneReport, at time.Time, load, stuckRate float64, sample bool) {
 	busy := map[string]int64{}
 	for i, w := range s.workers {
+		w.brief = false
 		if c := w.current; c != nil && !c.ends.After(at) {
 			r.Requests = append(r.Requests, w.request(c, c.end, c.ends))
 			w.current, w.active = nil, c.ends
@@ -164,6 +166,7 @@ func (s *octaneSim) step(r *ingest.OctaneReport, at time.Time, load, stuckRate f
 			continue
 		}
 		if s.rng.Float64() < 0.2*load {
+			w.brief = true
 			busy[w.host]++
 		}
 		if sample {
@@ -221,6 +224,8 @@ func (s *octaneSim) report(to time.Time) *ingest.OctaneReport {
 			if q := w.request(w.current, store.OctaneRunning, to); q.Stuck {
 				r.Requests = append(r.Requests, q)
 			}
+		} else if w.brief {
+			state = store.OctaneBusy
 		}
 		r.Workers = append(r.Workers, w.item(state, ""))
 	}

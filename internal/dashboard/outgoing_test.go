@@ -91,7 +91,7 @@ func TestChartScales(t *testing.T) {
 		{"hours", steps(24, time.Hour), hourScale, "Hour (UTC)", "2026-12-14 10:00", "Mon 10:00 UTC · Calls: 1", "08:00"},
 		{"days", steps(7, 24*time.Hour), dayScale, "Day", "2026-12-15", "Tue 15 Dec · Calls: 1", "20 Dec"},
 	} {
-		c := newScaledPairCharts("Calls", tt.points, "Calls", "Failed", tt.scale)[0]
+		c := newScaledBarChart("Calls", tt.points, []string{"Calls"}, jobChartW, requestChartH, tt.scale)
 		if c.Unit != tt.unit || c.Rows[1].Day != tt.row || c.Bars[1].Tip != tt.tip || c.XLabels[len(c.XLabels)-1].Label != tt.last {
 			t.Errorf("%s: unit %q, row %q, tip %q, last label %q", tt.name, c.Unit, c.Rows[1].Day, c.Bars[1].Tip, c.XLabels[len(c.XLabels)-1].Label)
 		}
