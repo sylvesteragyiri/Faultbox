@@ -90,7 +90,7 @@ func TestQueriesPageBeforeAnyQueries(t *testing.T) {
 			t.Errorf("empty page is missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"metric-chart-value", "query-results", "range-nav", "connection-menu"} { // no invented numbers
+	for _, unwanted := range []string{"metric-chart-value", "table-results", "range-nav", "connection-menu"} { // no invented numbers
 		if contains(body, unwanted) {
 			t.Errorf("empty page shows %q", unwanted)
 		}

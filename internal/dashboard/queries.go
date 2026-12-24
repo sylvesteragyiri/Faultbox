@@ -21,18 +21,9 @@ const (
 	queriesViewSources = "sources"
 )
 
-// queryColumn is a column of one of the two tables, which orders it.
-type queryColumn struct {
-	Sort  store.StatsSort
-	Label string
-	Class string
-	Title string
-	Text  bool // names, which start with A; numbers start with the highest
-}
-
 // The columns of the two tables, and the one they are ordered by at first.
 var (
-	queryColumns = []queryColumn{
+	queryColumns = []sortColumn{
 		{Sort: store.SortQuery, Label: "Query", Text: true},
 		{Sort: store.SortConnection, Label: "Connection", Class: "wide-col", Text: true},
 		{Sort: store.SortCalls, Label: "Calls", Class: "num hide-sm"},
@@ -40,7 +31,7 @@ var (
 		{Sort: store.SortAverage, Label: "Avg", Class: "num hide-sm"},
 		{Sort: store.SortP95, Label: "p95", Class: "num", Title: "Approximate"},
 	}
-	querySourceColumns = []queryColumn{
+	querySourceColumns = []sortColumn{
 		{Sort: store.SortSource, Label: "Request, job or command", Text: true},
 		{Sort: store.SortRuns, Label: "Runs", Class: "num hide-sm", Title: "Runs that used the database"},
 		{Sort: store.SortPerRun, Label: "Queries per run", Class: "num"},
@@ -59,10 +50,9 @@ type queryForm struct {
 	Q          string
 	Connection string // only this one; "" for all, and always for sources
 	Repeated   bool   // only possible N+1s, likewise
-	Sort       store.StatsSort
-	Asc        bool
 	Kind       string // one of store.QueryKinds or ""
 	Page       int
+	sortOrder
 }
 
 func parseQueryForm(r *http.Request, shape int64) queryForm {
@@ -73,19 +63,7 @@ func parseQueryForm(r *http.Request, shape int64) queryForm {
 	} else if shape == 0 {
 		f.Connection, f.Repeated = searchText(q.Get("connection")), q.Get("repeated") == "1"
 	}
-	f.Sort = f.defaultSort()
-	for _, c := range f.Columns() {
-		if string(c.Sort) == q.Get("sort") {
-			f.Sort = c.Sort
-		}
-	}
-	f.Asc = f.startsAsc(f.Sort)
-	switch q.Get("dir") {
-	case "asc":
-		f.Asc = true
-	case "desc":
-		f.Asc = false
-	}
+	f.sortOrder = parseSortOrder(q, f.Columns(), f.defaultSort())
 	for _, rg := range f.Ranges() {
 		if rg.Value == q.Get("range") {
 			f.Range = rg
@@ -143,12 +121,7 @@ func (f queryForm) Hidden() map[string]string {
 		if f.Repeated {
 			out["repeated"] = "1"
 		}
-		if f.Sort != "" && f.Sort != f.defaultSort() {
-			out["sort"] = string(f.Sort)
-		}
-		if f.Sort != "" && f.Asc != f.startsAsc(f.Sort) {
-			out["dir"] = map[bool]string{true: "asc", false: "desc"}[f.Asc]
-		}
+		f.addTo(out, f.Columns(), f.defaultSort())
 	}
 	if !f.Longest() {
 		out["range"] = f.Range.Value
@@ -203,17 +176,10 @@ func (f queryForm) ConnectionURL(name string) string { f.Connection = name; retu
 func (f queryForm) RepeatedURL() string { f.Repeated = !f.Repeated; return f.url() }
 
 // SortURL orders the table by a column, or reverses it if it already is.
-func (f queryForm) SortURL(c queryColumn) string {
-	if c.Sort == f.Sort {
-		f.Asc = !f.Asc
-	} else {
-		f.Sort, f.Asc = c.Sort, c.Text
-	}
-	return f.url()
-}
+func (f queryForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
 
 // Columns lists the shown table's columns.
-func (f queryForm) Columns() []queryColumn {
+func (f queryForm) Columns() []sortColumn {
 	if f.View == queriesViewSources {
 		return querySourceColumns
 	}
@@ -225,10 +191,6 @@ func (f queryForm) defaultSort() store.StatsSort {
 		return store.SortPerRun
 	}
 	return store.SortTotal
-}
-
-func (f queryForm) startsAsc(sort store.StatsSort) bool {
-	return slices.ContainsFunc(f.Columns(), func(c queryColumn) bool { return c.Sort == sort && c.Text })
 }
 
 // queryOverview loads what both pages show above their tables.
@@ -277,8 +239,8 @@ func (h *Handler) queriesPage(w http.ResponseWriter, r *http.Request) {
 	if summary.Queries > 0 {
 		window := form.Range.Window
 		q := store.QueryList{
-			StatsQuery: store.StatsQuery{Search: form.Q, Sort: form.Sort, Limit: statsLimit},
-			Asc:        form.Asc, Connection: form.Connection, Repeated: form.Repeated,
+			StatsQuery: store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit},
+			Connection: form.Connection, Repeated: form.Repeated,
 		}
 		var total int
 		if form.View == queriesViewSources {

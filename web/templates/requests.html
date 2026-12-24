@@ -11,30 +11,34 @@
 {{if .Summary.Requests}}
 {{template "request_charts" .}}
 
-<section class="card table-wrap route-section">
-  <div class="section-head table-title"><h2>By route</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search routes")}}</div>
+<div class="table-bar">
+  <h2 id="table-count">{{template "icon" "activity"}}{{.RouteCount}} {{if eq .RouteCount 1}}route{{else}}routes{{end}}</h2>
+  <div class="row" id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search routes")}}</div>
+</div>
+
+<div id="table-results">
   {{if .Routes}}
-  <table id="stats-rows" class="route-table">
-    <thead><tr><th>Method</th><th>Path</th><th class="num">1/2/3xx</th><th class="num">4xx</th><th class="num">5xx</th><th class="num">Total</th><th class="num">Average</th><th class="num">p95</th></tr></thead>
+  <table class="row-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
     <tbody>
     {{range .Routes}}
       <tr>
-        <td class="mono nowrap">{{with .Method}}{{.}}{{else}}<span class="muted">Any</span>{{end}}</td>
-        <td class="issue-cell"><a class="issue-title mono" href="{{$f.RouteURL .RequestRoute}}" title="{{.Route}}">{{.Route}}</a>
-          {{if not .Method}}<div class="muted small">{{template "request_group" (dict "Route" .Route "NotFound" $.Data.NotFound "Other" $.Data.Other "RouteCap" $.Data.RouteCap)}}</div>{{end}}</td>
-        <td class="num nowrap">{{if .OK}}{{compact .OK}}{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num nowrap">{{if .ClientError}}{{compact .ClientError}}{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num nowrap">{{if .ServerError}}<strong class="error-text" title="{{.ErrorPercent}}% of this route's requests">{{compact .ServerError}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num nowrap">{{compact .Requests}}</td>
-        <td class="num nowrap">{{duration .AvgMs}}</td>
-        <td class="num nowrap">{{duration .P95Ms}}</td>
+        <td class="mono">{{with .Method}}{{.}}{{else}}<span class="muted">Any</span>{{end}}</td>
+        <td class="row-cell"><div class="row-line"><a class="row-text" href="{{$f.RouteURL .RequestRoute}}" title="{{.Route}}">{{.Route}}</a>{{if not .Method}}<span class="muted small">{{template "request_group" (dict "Route" .Route "NotFound" $.Data.NotFound "Other" $.Data.Other "RouteCap" $.Data.RouteCap)}}</span>{{end}}</div></td>
+        <td class="num wide-col">{{if .OK}}{{compact .OK}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num wide-col">{{if .ClientError}}{{compact .ClientError}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num">{{if .ServerError}}<strong class="error-text" title="{{.ErrorPercent}}% of this route's requests">{{compact .ServerError}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num hide-sm">{{compact .Requests}}</td>
+        <td class="num hide-sm">{{duration .AvgMs}}</td>
+        <td class="num">{{duration .P95Ms}}</td>
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
       </tr>
     {{end}}
     </tbody>
-    <tfoot><tr><td colspan="8" class="muted small">{{if gt .RouteCount (len .Routes)}}{{len .Routes}} of {{.RouteCount}} routes; search to find others. {{end}}{{with .RoutesFrom}}Routes are totalled per day, so this table covers everything since {{datetime .}}. {{end}}p95 is approximate.</td></tr></tfoot>
   </table>
-  {{else if $f.Q}}{{template "stats_none" $f.Q}}{{else}}<p id="stats-rows" class="muted table-empty">No routes in this period.</p>{{end}}
-</section>
+  {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else}}No routes in this period.{{end}}</p>{{end}}
+  <p class="muted small table-foot">{{if gt .RouteCount (len .Routes)}}The first {{len .Routes}} of {{.RouteCount}} routes; search to find others. {{end}}{{with .RoutesFrom}}Routes are totalled per day, so this table covers everything since {{datetime .}}. {{end}}p95 is approximate.</p>
+</div>
 {{else if not $f.Longest}}
 <section class="card empty">
   <h2>No requests in the last {{$f.Range.Text}}</h2>

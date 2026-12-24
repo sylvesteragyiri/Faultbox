@@ -71,7 +71,7 @@ func TestRequestsPageBeforeAnyRequests(t *testing.T) {
 			t.Errorf("empty page is missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"metric-chart-value", "stats-rows", "range-nav"} { // no invented numbers
+	for _, unwanted := range []string{"metric-chart-value", "table-results", "range-nav"} { // no invented numbers
 		if contains(body, unwanted) {
 			t.Errorf("empty page shows %q", unwanted)
 		}
@@ -106,7 +106,7 @@ func TestRequestsAppearOnTheirPages(t *testing.T) {
 	for _, rg := range []string{"", "?range=1h", "?range=24h", "?range=7d", "?range=nonsense"} {
 		body := a.Get("/requests" + rg).Body
 		for _, want := range []string{"/bookings/{id}", "{tenant}.example.com/invoices", "(not found)", "matched no route",
-			`<strong class="metric-chart-value">12</strong>`, "3 (25%)", "5xx: 3", "Average: 525 ms · p95: 1.8 s"} {
+			`<strong class="metric-chart-value">12</strong>`, "3 (25%)", "5xx: 3", "Average: 525 ms · p95: 1.8 s", "</svg>3 routes</h2>", `aria-sort="descending"><a id="sort-failing"`} {
 			if !contains(body, want) {
 				t.Errorf("/requests%s is missing %q", rg, want)
 			}
@@ -121,12 +121,31 @@ func TestRequestsAppearOnTheirPages(t *testing.T) {
 	if body := a.Get("/requests?q=INVOICES&sort=slowest").Body; contains(body, "/bookings/{id}") || !contains(body, "{tenant}.example.com/invoices") {
 		t.Error("the search should narrow the routes table")
 	}
+	body := a.Get("/requests?q=bookings&sort=p95&range=7d").Body
+	for _, want := range []string{
+		"</svg>1 route</h2>", `aria-sort="descending" title="Approximate"><a id="sort-p95"`,
+		`href="/requests?dir=asc&amp;q=bookings&amp;range=7d&amp;sort=p95"`, // the same column reverses
+		`href="/requests?q=bookings&amp;range=7d&amp;sort=route"`,           // another starts its own way
+		`href="/requests?q=bookings&amp;range=7d"`,                          // the default order
+		`name="sort" value="p95"`, `name="range" value="7d"`,                // the search keeps them
+	} {
+		if !contains(body, want) {
+			t.Errorf("the sorted table is missing %q", want)
+		}
+	}
+	if body := a.Get("/requests?sort=route").Body; !contains(body, `aria-sort="ascending"><a id="sort-route"`) ||
+		strings.Index(body, `title="(not found)"`) > strings.Index(body, `title="/bookings/{id}"`) {
+		t.Error("paths should start with the first by name")
+	}
+	if body := a.Get("/requests?sort=nonsense&dir=up").Body; !contains(body, `aria-sort="descending"><a id="sort-failing"`) {
+		t.Error("an unknown order should fall back to failures")
+	}
 	if body := a.Get("/requests?q=%3Cscript%3E").Body; !contains(body, "Nothing matches") || contains(body, "<script>”") {
 		t.Error("an unmatched search should say so, escaped")
 	}
 
 	// One route: its totals, its example and the issue from the same request.
-	body := a.Get(routeURL("GET", "/bookings/{id}")).Body
+	body = a.Get(routeURL("GET", "/bookings/{id}")).Body
 	for _, want := range []string{"GET /bookings/{id}</h1>", `<strong class="metric-chart-value">4</strong>`, ">503</span>", "1.8 s", "req-42", "Issue from the same request"} {
 		if !contains(body, want) {
 			t.Errorf("route page is missing %q", want)

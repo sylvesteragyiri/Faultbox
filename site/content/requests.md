@@ -6,7 +6,7 @@ The **Requests** page shows which routes are busy, slow or failing. Every reques
 
 - **Requests by status:** 1xx to 3xx, 4xx and 5xx over time.
 - **Duration:** the average and the p95.
-- **A table of routes**, which you can search and sort.
+- **A table of routes**, which you can search. Select a column heading to sort by it, and again to reverse the order.
 - **A page per route**, with example requests. An example links to an issue when the same request raised one.
 
 Requests are listed under their route pattern, such as `/bookings/{id}`. The ones that match no route are counted together as `(not found)`, so bots trying random addresses don't fill the list.

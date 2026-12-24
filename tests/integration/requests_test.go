@@ -166,6 +166,7 @@ func TestRequestStats(t *testing.T) {
 	broken.D[3] += 2
 	staging := routeCount("/orders/100%_off", 1, 9000, now)
 	staging.Environment = "staging"
+	staging.D = [len(staging.D)]int64{len(staging.D) - 1: 1} // over the last bound
 	ingestCalls(t, st, shop.ID, store.TelemetryBatch{
 		Requests: []store.NewRequestCount{
 			routeCount("/orders", 50, 20, now), broken, staging,
@@ -225,6 +226,14 @@ func TestRequestStats(t *testing.T) {
 		{store.StatsQuery{}, "3 POST/checkout GET/orders GET/orders/100%_off"},
 		{store.StatsQuery{Sort: store.SortBusiest}, "3 GET/orders POST/checkout GET/orders/100%_off"},
 		{store.StatsQuery{Sort: store.SortSlowest}, "3 GET/orders/100%_off POST/checkout GET/orders"},
+		{store.StatsQuery{Sort: store.SortBusiest, Asc: true}, "3 GET/orders/100%_off POST/checkout GET/orders"},
+		{store.StatsQuery{Sort: store.SortP95}, "3 GET/orders/100%_off POST/checkout GET/orders"},
+		{store.StatsQuery{Sort: store.SortP95, Asc: true}, "3 GET/orders POST/checkout GET/orders/100%_off"},
+		{store.StatsQuery{Sort: store.SortOK}, "3 GET/orders POST/checkout GET/orders/100%_off"},
+		{store.StatsQuery{Sort: store.SortClientError}, "3 GET/orders POST/checkout GET/orders/100%_off"}, // a tie: the busiest first
+		{store.StatsQuery{Sort: store.SortMethod}, "3 POST/checkout GET/orders GET/orders/100%_off"},
+		{store.StatsQuery{Sort: store.SortRoute, Asc: true}, "3 POST/checkout GET/orders GET/orders/100%_off"},
+		{store.StatsQuery{Sort: "nonsense"}, "3 POST/checkout GET/orders GET/orders/100%_off"},
 		{store.StatsQuery{Search: "ORDERS"}, "2 GET/orders GET/orders/100%_off"},
 		{store.StatsQuery{Search: "post /check"}, "1 POST/checkout"},
 		{store.StatsQuery{Search: "%_"}, "1 GET/orders/100%_off"},

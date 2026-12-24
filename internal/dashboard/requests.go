@@ -43,22 +43,36 @@ const (
 	maxRequestRoute  = 255 // bytes
 )
 
+// requestColumns are the routes table's columns. The most failures come first
+// until another one is chosen.
+var requestColumns = []sortColumn{
+	{Sort: store.SortMethod, Label: "Method", Text: true},
+	{Sort: store.SortRoute, Label: "Path", Text: true},
+	{Sort: store.SortOK, Label: "1/2/3xx", Class: "num wide-col"},
+	{Sort: store.SortClientError, Label: "4xx", Class: "num wide-col"},
+	{Sort: store.SortFailing, Label: "5xx", Class: "num"},
+	{Sort: store.SortBusiest, Label: "Total", Class: "num hide-sm"},
+	{Sort: store.SortSlowest, Label: "Avg", Class: "num hide-sm"},
+	{Sort: store.SortP95, Label: "p95", Class: "num", Title: "Approximate"},
+}
+
 // requestForm is the state of both pages, from the query string: the time
 // range, the routes table's search and order, and one route's examples.
 type requestForm struct {
 	Route store.RequestRoute // zero on the page of all routes
 	Range requestRange
 	Q     string
-	Sort  string
 	Kind  string // one of store.RequestKinds or ""
 	Page  int
+	sortOrder
 }
 
 func parseRequestForm(r *http.Request, route store.RequestRoute) requestForm {
 	q := r.URL.Query()
 	f := requestForm{
 		Route: route, Range: requestRanges[len(requestRanges)-1],
-		Q: searchText(q.Get("q")), Sort: sortValue(q.Get("sort"), runSorts), Kind: q.Get("kind"),
+		Q: searchText(q.Get("q")), Kind: q.Get("kind"),
+		sortOrder: parseSortOrder(q, requestColumns, store.SortFailing),
 	}
 	for _, rg := range f.Ranges() {
 		if rg.Value == q.Get("range") {
@@ -87,14 +101,10 @@ func (f requestForm) url() string {
 	for k, val := range f.Hidden() {
 		v.Set(k, val)
 	}
-	if f.Route.Route == "" {
-		if f.Q != "" {
-			v.Set("q", f.Q)
-		}
-		if f.Sort != "" && f.Sort != runSorts[0].Value {
-			v.Set("sort", f.Sort)
-		}
-	} else {
+	switch {
+	case f.Route.Route == "" && f.Q != "":
+		v.Set("q", f.Q)
+	case f.Route.Route != "":
 		if f.Kind != "" {
 			v.Set("kind", f.Kind)
 		}
@@ -116,6 +126,8 @@ func (f requestForm) Hidden() map[string]string {
 		if f.Route.Method != "" {
 			out["method"] = f.Route.Method
 		}
+	} else {
+		f.addTo(out, requestColumns, store.SortFailing)
 	}
 	if !f.Longest() {
 		out["range"] = f.Range.Value
@@ -160,8 +172,11 @@ func (f requestForm) PageURL(page int) string { f.Page = page; return f.url() }
 // ClearURL drops the examples' filter.
 func (f requestForm) ClearURL() string { return f.RouteURL(f.Route) }
 
-// Sorts lists the routes table's orders.
-func (f requestForm) Sorts() []choice { return runSorts }
+// Columns lists the routes table's columns.
+func (f requestForm) Columns() []sortColumn { return requestColumns }
+
+// SortURL orders the table by a column, or reverses it if it already is.
+func (f requestForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
 
 // requestOverview loads what both pages show above their table.
 func (h *Handler) requestOverview(r *http.Request, sc store.TelemetryScope, form requestForm, data map[string]any) (store.RequestCounts, error) {
@@ -207,7 +222,7 @@ func (h *Handler) requestsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if summary.Requests() > 0 {
 		routes, total, err := h.store.RequestRoutes(r.Context(), sc, form.Range.Window,
-			store.StatsQuery{Search: form.Q, Sort: store.StatsSort(form.Sort), Limit: statsLimit})
+			store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
 		if err != nil {
 			h.serverError(w, err)
 			return

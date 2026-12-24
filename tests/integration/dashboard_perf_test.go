@@ -148,6 +148,8 @@ func TestDashboardPerformance(t *testing.T) {
 		"/requests?range=24h",
 		"/requests?sort=busiest",
 		"/requests?sort=slowest&q=section1",
+		"/requests?sort=p95",
+		"/requests?sort=route&dir=desc",
 		"/requests/route?method=GET&route=" + url.QueryEscape("/admin/section1/{record}/edit"),
 		"/queries",
 		"/queries?range=1h",

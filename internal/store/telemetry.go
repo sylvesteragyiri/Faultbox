@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -413,7 +414,34 @@ const (
 type StatsQuery struct {
 	Search string // matches part of any name column, ignoring case
 	Sort   StatsSort
+	Asc    bool // the lowest first; only in tables ordered by any column
 	Limit  int
+}
+
+// order is an ORDER BY of one of the expressions, or of the fallback's.
+func (q StatsQuery) order(by map[StatsSort]string, fallback StatsSort) string {
+	expr, ok := by[q.Sort]
+	if !ok {
+		expr = by[fallback]
+	}
+	if q.Asc {
+		return expr + " ASC"
+	}
+	return expr + " DESC"
+}
+
+// p95SQL is percentileOf's 95th percentile as an aggregate over the bucket
+// columns d0, d1 and so on, to order by. total and maxSeen are aggregates.
+func p95SQL(bounds []int64, total, maxSeen string) string {
+	seen, whens := "", ""
+	for i, bound := range bounds {
+		if i > 0 {
+			seen += " + "
+		}
+		seen += "SUM(d" + strconv.Itoa(i) + ")"
+		whens += " WHEN " + seen + " >= (" + total + " * 95 + 99) / 100 THEN MIN(" + strconv.FormatInt(bound, 10) + ", " + maxSeen + ")"
+	}
+	return "CASE" + whens + " ELSE " + maxSeen + " END"
 }
 
 // search returns a clause matching q.Search in any of the columns.

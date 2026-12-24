@@ -143,35 +143,9 @@ const (
 // QueryList narrows and orders the queries table and the one of what ran them.
 type QueryList struct {
 	StatsQuery        // the default order is SortTotal, or SortPerRun for sources
-	Asc        bool   // the lowest first
 	Connection string // only this one; not for sources, which aren't stored by connection
 	Repeated   bool   // only what was repeated many times in one run, likewise
 }
-
-// order is an ORDER BY of one of the expressions, or of the fallback's.
-func (q QueryList) order(by map[StatsSort]string, fallback StatsSort) string {
-	expr, ok := by[q.Sort]
-	if !ok {
-		expr = by[fallback]
-	}
-	if q.Asc {
-		return expr + " ASC"
-	}
-	return expr + " DESC"
-}
-
-// queryP95 is QueryCounts.P95Us in SQL, to order by.
-var queryP95 = func() string {
-	seen, whens := "", ""
-	for i, bound := range QueryBucketBounds {
-		if i > 0 {
-			seen += " + "
-		}
-		seen += "SUM(d" + strconv.Itoa(i) + ")"
-		whens += " WHEN " + seen + " >= (SUM(queries) * 95 + 99) / 100 THEN MIN(" + strconv.FormatInt(bound, 10) + ", MAX(max_us))"
-	}
-	return "CASE" + whens + " ELSE MAX(max_us) END"
-}()
 
 var queryShapeOrders = map[StatsSort]string{
 	SortQuery:      `(SELECT LOWER(q.sql) FROM app_query_shapes q WHERE q.id = shape_id)`,
@@ -179,7 +153,7 @@ var queryShapeOrders = map[StatsSort]string{
 	SortCalls:      `SUM(queries)`,
 	SortTotal:      `SUM(total_us)`,
 	SortAverage:    `SUM(total_us) / MAX(SUM(queries), 1)`,
-	SortP95:        queryP95,
+	SortP95:        p95SQL(QueryBucketBounds[:], `SUM(queries)`, `MAX(max_us)`),
 }
 
 var querySourceOrders = map[StatsSort]string{

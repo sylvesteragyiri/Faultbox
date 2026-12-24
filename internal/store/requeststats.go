@@ -143,6 +143,25 @@ type RequestRouteStat struct {
 	RequestRoute
 }
 
+// The columns of the routes table that no other table has.
+const (
+	SortMethod      StatsSort = "method"
+	SortRoute       StatsSort = "route"
+	SortOK          StatsSort = "ok"
+	SortClientError StatsSort = "client_error"
+)
+
+var requestRouteOrders = map[StatsSort]string{
+	SortMethod:      `method`,
+	SortRoute:       `LOWER(route)`,
+	SortOK:          `SUM(ok)`,
+	SortClientError: `SUM(client_error)`,
+	SortFailing:     `SUM(server_error)`,
+	SortBusiest:     `SUM(requests)`,
+	SortSlowest:     `SUM(total_ms) / MAX(SUM(requests), 1)`,
+	SortP95:         p95SQL(JobBucketBounds[:], `SUM(requests)`, `MAX(max_ms)`),
+}
+
 // RequestRoutes lists the routes of a window's days, by default the ones
 // failing most first, and how many matched in all.
 func (s *Store) RequestRoutes(ctx context.Context, sc TelemetryScope, w RequestWindow, q StatsQuery) ([]RequestRouteStat, int, error) {
@@ -169,20 +188,13 @@ func (s *Store) RequestRoutes(ctx context.Context, sc TelemetryScope, w RequestW
 func (s *Store) requestRoutesQuery(sc TelemetryScope, w RequestWindow, q StatsQuery) (string, []any) {
 	where, scope := sc.where("day", w.RoutesFrom(s.now()).UnixMilli()/dayMs)
 	match, args := q.search(slices.Clone(scope), "method || ' ' || route")
-	order := `SUM(server_error) DESC, SUM(requests) DESC`
-	switch q.Sort {
-	case SortBusiest:
-		order = `SUM(requests) DESC`
-	case SortSlowest:
-		order = `SUM(total_ms) / MAX(SUM(requests), 1) DESC, SUM(requests) DESC`
-	}
 	// Up to 2,000 routes a day per project add up to a lot of rows, so they are
 	// ranked by the few columns that takes, and only the routes shown have all
 	// their counters summed. The unary pluses keep SQLite reading the window by
 	// day instead of every row in route order (see outgoingHostsQuery).
 	args = append(append(args, q.Limit), scope...)
 	return `WITH ranked AS (
-	          SELECT COUNT(*) OVER () AS total, method AS m, route AS r, ROW_NUMBER() OVER (ORDER BY ` + order + `, route, method) AS pos
+	          SELECT COUNT(*) OVER () AS total, method AS m, route AS r, ROW_NUMBER() OVER (ORDER BY ` + q.order(requestRouteOrders, SortFailing) + `, SUM(requests) DESC, route, method) AS pos
 	            FROM app_request_daily_counts` + where + match + ` GROUP BY +route, +method)
 	        SELECT total, m, r, ` + requestCountsSelect + `
 	          FROM (SELECT * FROM ranked WHERE pos <= ?) CROSS JOIN app_request_daily_counts INDEXED BY idx_app_request_daily_counts_route` +

@@ -275,11 +275,11 @@ func TestQueryStats(t *testing.T) {
 	}{
 		{store.QueryList{}, "3 orders 100%_off loop"},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: "nonsense"}}, "3 orders 100%_off loop"},
-		{store.QueryList{Asc: true}, "3 loop 100%_off orders"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Asc: true}}, "3 loop 100%_off orders"},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortCalls}}, "3 loop orders 100%_off"},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortAverage}}, "3 100%_off orders loop"},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortP95}}, "3 100%_off orders loop"},
-		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortQuery}, Asc: true}, "3 100%_off loop orders"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortQuery, Asc: true}}, "3 100%_off loop orders"},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortConnection}}, "3 loop orders 100%_off"},
 		{store.QueryList{Repeated: true}, "1 loop"},
 		{store.QueryList{Connection: "tenant"}, "1 loop"},
@@ -327,12 +327,12 @@ func TestQueryStats(t *testing.T) {
 		want string
 	}{
 		{store.QueryList{}, `2 App\Jobs\Sync GET /orders`},
-		{store.QueryList{Asc: true}, `2 GET /orders App\Jobs\Sync`},
+		{store.QueryList{StatsQuery: store.StatsQuery{Asc: true}}, `2 GET /orders App\Jobs\Sync`},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortTotal}}, `2 GET /orders App\Jobs\Sync`},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortRuns}}, `2 GET /orders App\Jobs\Sync`},
 		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortSource}}, `2 GET /orders App\Jobs\Sync`},
-		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortMost}, Asc: true}, ``},
-		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortTimePerRun}, Asc: true}, ``},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortMost, Asc: true}}, ``},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortTimePerRun, Asc: true}}, ``},
 		{store.QueryList{StatsQuery: store.StatsQuery{Search: "jobs"}}, `1 App\Jobs\Sync`},
 	} {
 		tc.q.Limit = 50

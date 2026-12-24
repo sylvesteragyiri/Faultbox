@@ -39,11 +39,6 @@
 </details>
 {{end}}
 
-{{/* query_head is a table's heading row, whose columns order it. Args: Form, Project, Last. */}}
-{{define "query_head"}}{{$f := .Form}}{{$project := .Project}}
-<thead><tr>{{range $i, $c := $f.Columns}}{{$on := eq $c.Sort $f.Sort}}<th class="{{$c.Class}}"{{if $on}} aria-sort="{{if $f.Asc}}ascending{{else}}descending{{end}}"{{end}}{{with $c.Title}} title="{{.}}"{{end}}><a id="sort-{{$c.Sort}}" href="{{$f.SortURL $c}}" hx-get="{{$f.SortURL $c}}" hx-target="#query-results" hx-select="#query-results" hx-select-oob="#range-nav,#connection-menu,#query-tools" hx-swap="outerHTML" hx-push-url="true">{{$c.Label}}<span class="sort-mark" aria-hidden="true">{{if $on}}{{if $f.Asc}}↑{{else}}↓{{end}}{{else}}↕{{end}}</span></a></th>{{if and $project (eq $i 0)}}<th class="wide-col">Project</th>{{end}}{{end}}{{if .Last}}<th class="open-col"><span class="sr-only">Open</span></th>{{end}}</tr></thead>
-{{end}}
-
 {{/* sql_text colors a statement. Arg: the statement. */}}
 {{define "sql_text"}}{{range sql .}}{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 
