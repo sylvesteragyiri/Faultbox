@@ -34,6 +34,15 @@ type RedisSample struct {
 	UptimeSeconds    int64
 }
 
+// Percent is the share of maxmemory in use, rounded down like the alerts'
+// thresholds, and at most 100. It is 0 without a limit.
+func (p RedisSample) Percent() int64 {
+	if p.MaxMemory <= 0 {
+		return 0
+	}
+	return min(100, p.UsedMemory*100/p.MaxMemory)
+}
+
 // RedisStatus pairs a target with its latest successful sample, when present.
 type RedisStatus struct {
 	Target RedisTarget
@@ -199,29 +208,19 @@ func (s *Store) LatestRedisSample(ctx context.Context, targetID int64) (RedisSam
 	return p, err
 }
 
-// RedisHistory returns samples since `since`, oldest first for charting.
-func (s *Store) RedisHistory(ctx context.Context, targetID int64, since time.Time) ([]RedisSample, error) {
-	// Keep chart memory bounded for long retention windows while preserving
-	// peak memory within each bucket. The raw samples remain stored in SQLite.
-	rows, err := s.reader.QueryContext(ctx, `WITH numbered AS (
-			SELECT p.target_id, t.name, p.sampled_at, p.used_memory, p.maxmemory, p.connected_clients, p.key_count, p.uptime_seconds,
-		       ROW_NUMBER() OVER (ORDER BY p.sampled_at, p.id) AS rn, COUNT(*) OVER () AS total
-			  FROM redis_samples p JOIN redis_targets t ON t.id = p.target_id
-			 WHERE p.target_id = ? AND p.sampled_at >= ?
-		)
-		SELECT target_id, name, MAX(sampled_at), MAX(used_memory), MAX(maxmemory), MAX(connected_clients), MAX(key_count), MAX(uptime_seconds)
-		  FROM numbered
-		 GROUP BY CAST((rn - 1) * 1000 / total AS INTEGER)
-	 ORDER BY MAX(sampled_at)`, targetID, since.UTC().UnixMilli())
+// RedisSamples returns a target's newest samples, the latest first.
+func (s *Store) RedisSamples(ctx context.Context, targetID int64, limit int) ([]RedisSample, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT sampled_at, used_memory, maxmemory, connected_clients, key_count, uptime_seconds
+		FROM redis_samples WHERE target_id = ? ORDER BY sampled_at DESC, id DESC LIMIT ?`, targetID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []RedisSample
 	for rows.Next() {
-		var p RedisSample
+		p := RedisSample{TargetID: targetID}
 		var at int64
-		if err := rows.Scan(&p.TargetID, &p.TargetName, &at, &p.UsedMemory, &p.MaxMemory, &p.ConnectedClients, &p.KeyCount, &p.UptimeSeconds); err != nil {
+		if err := rows.Scan(&at, &p.UsedMemory, &p.MaxMemory, &p.ConnectedClients, &p.KeyCount, &p.UptimeSeconds); err != nil {
 			return nil, err
 		}
 		p.SampledAt = fromMs(at)
@@ -230,35 +229,63 @@ func (s *Store) RedisHistory(ctx context.Context, targetID int64, since time.Tim
 	return out, rows.Err()
 }
 
-// RedisTrends returns the memory used by every target over the last `hours`
-// hours as one peak per half hour, oldest first. A half hour without a
-// sample repeats the one before it; targets with no samples are absent.
-func (s *Store) RedisTrends(ctx context.Context, hours int) (map[int64][]int64, error) {
-	const bucket = int64(30 * 60 * 1000)
-	last := s.nowMs() / bucket
-	first := last - int64(hours)*2 + 1
-	rows, err := s.reader.QueryContext(ctx, `SELECT p.target_id, p.sampled_at / ?1 AS slot, MAX(p.used_memory)
-		  FROM redis_targets t JOIN redis_samples p ON p.target_id = t.id AND p.sampled_at >= ?2
-		 GROUP BY 1, 2 ORDER BY 1, 2`, bucket, first*bucket)
+// RedisWindow is a time range of samples: Steps steps, the current one last.
+type RedisWindow struct {
+	Step  time.Duration
+	Steps int
+}
+
+func (w RedisWindow) from(now time.Time) time.Time {
+	return now.UTC().Truncate(w.Step).Add(-time.Duration(w.Steps-1) * w.Step)
+}
+
+// RedisPoint is the highest of each figure in one step of a window.
+type RedisPoint struct {
+	At         time.Time
+	Checks     int64 // successful ones; without any, the figures are 0
+	UsedMemory int64
+	MaxMemory  int64
+	Percent    int64 // of maxmemory, like RedisSample.Percent
+	Clients    int64
+	Keys       int64
+}
+
+// RedisTrends returns every step of a window, oldest first, for one target or,
+// with ID 0, for all. Targets without a sample in the window are absent.
+func (s *Store) RedisTrends(ctx context.Context, w RedisWindow, targetID int64) (map[int64][]RedisPoint, error) {
+	from, step := w.from(s.now()), w.Step.Milliseconds()
+	rows, err := s.reader.QueryContext(ctx, `SELECT p.target_id, (p.sampled_at - ?1) / ?2 AS step, COUNT(*), MAX(p.used_memory), MAX(p.maxmemory),
+		       MAX(CASE WHEN p.maxmemory > 0 THEN MIN(100, p.used_memory * 100 / p.maxmemory) ELSE 0 END), MAX(p.connected_clients), MAX(p.key_count)
+		  FROM redis_targets t JOIN redis_samples p ON p.target_id = t.id AND p.sampled_at >= ?1
+		 WHERE ?3 = 0 OR t.id = ?3
+		 GROUP BY 1, 2`, from.UnixMilli(), step, targetID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[int64][]int64{}
-	next := map[int64]int64{} // the slot each target's next value belongs to
+	out := map[int64][]RedisPoint{}
 	for rows.Next() {
-		var target, slot, used int64
-		if err := rows.Scan(&target, &slot, &used); err != nil {
+		var (
+			target int64
+			i      int
+			p      RedisPoint
+		)
+		if err := rows.Scan(&target, &i, &p.Checks, &p.UsedMemory, &p.MaxMemory, &p.Percent, &p.Clients, &p.Keys); err != nil {
 			return nil, err
 		}
-		if slot > last {
+		if i >= w.Steps { // the clock was set back
 			continue
 		}
-		values := out[target]
-		for at := next[target]; len(values) > 0 && at < slot; at++ {
-			values = append(values, values[len(values)-1])
+		points := out[target]
+		if points == nil {
+			points = make([]RedisPoint, w.Steps)
+			for j := range points {
+				points[j].At = from.Add(time.Duration(j) * w.Step)
+			}
+			out[target] = points
 		}
-		out[target], next[target] = append(values, used), slot+1
+		p.At = points[i].At
+		points[i] = p
 	}
 	return out, rows.Err()
 }

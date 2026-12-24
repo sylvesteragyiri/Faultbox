@@ -304,7 +304,7 @@ func TestRedisTrends(t *testing.T) {
 	st := testutil.OpenStore(t)
 	now := time.Date(2026, 5, 4, 12, 10, 0, 0, time.UTC)
 	st.SetClock(func() time.Time { return now })
-	ids := make([]int64, 2)
+	ids := make([]int64, 3)
 	for i := range ids {
 		var err error
 		if ids[i], err = st.SaveRedisTarget(ctx, store.RedisTarget{Name: fmt.Sprintf("r%d", i), Endpoint: []byte("sealed"), Enabled: true}); err != nil {
@@ -312,25 +312,38 @@ func TestRedisTrends(t *testing.T) {
 		}
 	}
 	for _, s := range []struct {
-		ago  time.Duration
-		used int64
+		target      int
+		ago         time.Duration
+		used, limit int64
 	}{
-		{30 * time.Hour, 999},                       // before the window
-		{2 * time.Hour, 10}, {125 * time.Minute, 7}, // the same half hour: its peak counts
-		{30 * time.Minute, 40}, {0, 50}, // two half hours were missed in between
+		{0, 30 * time.Hour, 999, 0},                                   // before the window
+		{0, 125 * time.Minute, 90, 1000}, {0, 2 * time.Hour, 80, 100}, // the same half hour: the highest of each figure counts
+		{0, 0, 50, 0},
+		{1, 0, 5, 10},
 	} {
-		if err := st.RecordRedisCheck(ctx, store.RedisSample{TargetID: ids[0], SampledAt: now.Add(-s.ago), UsedMemory: s.used}, ""); err != nil {
+		if err := st.RecordRedisCheck(ctx, store.RedisSample{TargetID: ids[s.target], SampledAt: now.Add(-s.ago), UsedMemory: s.used, MaxMemory: s.limit, ConnectedClients: s.used / 10, KeyCount: s.used * 2}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	trends, err := st.RedisTrends(ctx, 24)
-	if err != nil {
-		t.Fatal(err)
+	w := store.RedisWindow{Step: 30 * time.Minute, Steps: 48}
+	trends, err := st.RedisTrends(ctx, w, 0)
+	if err != nil || len(trends) != 2 { // the third has no samples
+		t.Fatalf("trends = %+v, %v", trends, err)
 	}
-	if got := trends[ids[0]]; !slices.Equal(got, []int64{10, 10, 10, 40, 50}) {
-		t.Errorf("trend = %v", got)
+	got := trends[ids[0]]
+	if len(got) != 48 || !got[47].At.Equal(now.Truncate(30*time.Minute)) || !got[0].At.Equal(got[47].At.Add(-47*30*time.Minute)) {
+		t.Fatalf("steps = %+v", got)
 	}
-	if _, ok := trends[ids[1]]; ok {
-		t.Error("a server without samples has no trend")
+	if want := (store.RedisPoint{At: got[43].At, Checks: 2, UsedMemory: 90, MaxMemory: 1000, Percent: 80, Clients: 9, Keys: 180}); got[43] != want {
+		t.Errorf("two checks = %+v, want %+v", got[43], want)
+	}
+	if want := (store.RedisPoint{At: got[44].At}); got[44] != want {
+		t.Errorf("no checks = %+v", got[44])
+	}
+	if want := (store.RedisPoint{At: got[47].At, Checks: 1, UsedMemory: 50, Clients: 5, Keys: 100}); got[47] != want {
+		t.Errorf("without a limit = %+v", got[47])
+	}
+	if one, err := st.RedisTrends(ctx, w, ids[1]); err != nil || len(one) != 1 || one[ids[1]][47].Percent != 50 {
+		t.Errorf("one server = %+v, %v", one, err)
 	}
 }

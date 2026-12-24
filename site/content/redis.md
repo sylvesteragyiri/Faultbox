@@ -27,6 +27,12 @@ If you want a user with no other rights:
 ACL SETUSER faultbox on >choose-a-password -@all +info +select
 ```
 
+## What the page shows
+
+The charts add up every monitored server: memory, how close the fullest one is to its limit, and connected clients. Choose 24 hours, 7 days or 30 days; each point is the highest figure in its step, so a short spike still shows.
+
+Below them, failing servers come first, then the fullest. Select a column heading to order the list by it, or a server to see its own memory, clients, keys and latest checks. A server that can't be reached keeps its last figures.
+
 ## Memory alerts
 
 With alerts on, Faultbox tells you when memory use passes **80%, 90% and 100%** of `maxmemory`. They go to every enabled channel on the [Alerts](alerts.md) page.

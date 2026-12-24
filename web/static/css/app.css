@@ -717,6 +717,7 @@ fieldset > legend { font-weight: 500; font-size: .84rem; padding: 0 .35rem; }
 .chart-svg path.chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart-svg path.chart-line.series-1 { stroke: var(--series-1); }
 .chart-svg path.chart-line.series-2 { stroke: var(--series-2); }
+.chart-svg path.chart-line.chart-limit { stroke: var(--status-failure); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .chart-svg .chart-dot.series-1 { fill: var(--series-1); }
 .chart-svg .chart-dot.series-2 { fill: var(--series-2); }
 .chart-svg path { transition: opacity .15s var(--ease); }
@@ -739,21 +740,14 @@ fieldset > legend { font-weight: 500; font-size: .84rem; padding: 0 .35rem; }
 .chart-table th, .chart-table td { padding: .3rem .6rem; }
 
 /* ---- redis ---- */
-.chart-svg .redis-line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.chart-svg .redis-area { fill: var(--series-1-soft); opacity: .55; }
-.chart-svg .redis-point { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; }
-.chart-svg .redis-limit { stroke: var(--danger); stroke-width: 1; stroke-dasharray: 5 4; }
-.chart-svg .redis-limit-label { fill: var(--danger); font-size: 11px; font-weight: 550; font-family: var(--font); }
-.redis-meter { display: block; width: 100%; height: 6px; margin-top: .35rem; }
+.redis-limit { display: flex; align-items: center; gap: .5rem; }
+.redis-limit strong { min-width: 4ch; margin: 0; font-family: var(--mono); font-size: .72rem; font-weight: 550; text-align: end; }
+.redis-meter { display: block; flex: none; width: 70px; height: 6px; }
+@media (max-width: 1120px) { .redis-meter { width: 48px; } }
 .redis-meter .track { fill: var(--surface-3); }
 .redis-meter .fill { fill: var(--series-1); }
 .redis-meter.is-warn .fill { fill: var(--warn); }
 .redis-meter.is-danger .fill { fill: var(--danger); }
-.redis-memory-cell { min-width: 11rem; }
-.redis-memory-text { display: flex; justify-content: space-between; gap: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.redis-table td { vertical-align: top; }
-.redis-table .error-text.small { max-width: 32ch; }
-.redis-table .actions-col { width: 1%; text-align: right; white-space: nowrap; }
 .redis-test-slot:empty { display: none; }
 .redis-test-result .alert { margin-bottom: .75rem; }
 .redis-test-result .details { margin-bottom: 0; }
@@ -1202,8 +1196,6 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .reason-cell p { margin: .15rem 0 0; }
 .reason-cell .reason { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-2); font-size: .82rem; overflow-wrap: anywhere; }
 tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: var(--surface-2); }
-.redis-table .spark { width: 110px; height: 26px; }
-.redis-name { width: 34%; }
 
 /* ---- issue toolbar: search, status and filter menus, sort ---- */
 .issue-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
@@ -1357,7 +1349,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
 
-/* ---- queries, and the tables and headings they share with requests, jobs, commands, scheduled tasks, notifications, mail, outgoing calls, cache and Octane ---- */
+/* ---- queries, and the tables and headings they share with requests, jobs, commands, scheduled tasks, notifications, mail, outgoing calls, cache, Octane and Redis ---- */
 :root { --sql-word: #0b5cad; --sql-name: #9a4a12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sql-word: #6cb2f7; --sql-name: #e39a72; } }
 :root[data-theme="dark"] { --sql-word: #6cb2f7; --sql-name: #e39a72; }
@@ -1387,6 +1379,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 }
 @media (max-width: 760px) { .job-charts { grid-template-columns: minmax(0, 1fr); } }
 .metric-chart-value.error-text { margin: 0; color: var(--danger); }
+.metric-chart-value.warn-text { color: var(--warn); }
 .due-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 0; padding: 0; list-style: none; font-size: .78rem; }
 .due-list li { position: relative; display: flex; align-items: center; gap: .6rem; min-height: 27px; border-top: 1px solid var(--border); }
 .due-list li > .muted, .due-list .badge { margin-left: auto; flex: none; white-space: nowrap; }
@@ -1430,7 +1423,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .row-table .row-text[aria-current] { color: var(--accent); }
 .row-table thead th a { display: inline-flex; gap: .25rem; }
 .row-table thead th[aria-sort] a { color: var(--text); }
-.row-table .spark { width: 110px; height: 22px; }
+.row-table .spark { width: 110px; max-width: none; height: 22px; }
 .row-table .sort-mark { opacity: .45; }
 .row-table [aria-sort] .sort-mark { opacity: 1; }
 .row-table tbody tr:has(a.row-text):hover::before { background: var(--surface-2); }
@@ -1494,21 +1487,8 @@ a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offse
 @media (max-width: 1270px) {
   .jobs-table .issue-cell, #run-results .issue-cell { width: 100%; max-width: 0; overflow-wrap: anywhere; }
 }
-@media (max-width: 1080px) {
-  .redis-table .extra-col { display: none; }
-}
-@media (max-width: 940px) { .narrow-col { display: none; } }
-@media (min-width: 761px) and (max-width: 1080px) {
-  /* Four figures stay on one line instead of leaving the last on its own. */
-  .stats-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .stats-four .stat-icon { display: none; }
-  .stats-four .stat-label { padding-right: 0; }
-}
 @media (max-width: 640px) {
   .table-wrap .wide-col { display: none; }
-  /* The name takes what the figures leave, so no figure is pushed out of view. */
-  .redis-table .redis-name { width: 100%; max-width: 0; }
-  .redis-table .redis-name { overflow-wrap: anywhere; }
   .reason-cell ~ .nowrap { white-space: normal; }
   .reason-cell .reason { -webkit-line-clamp: 4; }
 }

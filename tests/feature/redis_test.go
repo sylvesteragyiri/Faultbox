@@ -2,14 +2,20 @@ package feature
 
 import (
 	"bufio"
+	"database/sql"
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/sylvesteragyiri/faultbox/internal/app"
 	"github.com/sylvesteragyiri/faultbox/internal/auth"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 	"github.com/sylvesteragyiri/faultbox/tests/testutil"
@@ -66,8 +72,8 @@ func TestRedisDashboardAddsNamedServersWithOptionalAlerts(t *testing.T) {
 	if !strings.Contains(resp.Body, "Production cache") || !strings.Contains(resp.Body, ">Waiting</span>") {
 		t.Fatal("created Redis target was not listed on the overview as waiting")
 	}
-	if !strings.Contains(resp.Body, `href="/redis/1/edit" aria-label="Edit Production cache">Edit</a>`) {
-		t.Fatal("each Redis row should link to its edit page")
+	if !strings.Contains(resp.Body, `href="/redis/1" title="Production cache"`) || !strings.Contains(resp.Body, "1 waiting for a first check") {
+		t.Fatal("each Redis row should link to its server's page")
 	}
 	resp = post("Queue cache", "redis://localhost:6379/1", "")
 	if !strings.Contains(resp.Body, "Queue cache") || !strings.Contains(a.Get("/redis").Body, "Queue cache") {
@@ -116,7 +122,8 @@ func TestRedisOverviewShowsStatusAndMemoryUse(t *testing.T) {
 		">Healthy</span>", ">Failing</span>", ">Paused</span>",
 		"85.0 MiB", "100.0 MiB", `class="warn-text">85%`, `redis-meter is-warn`, `width="85"`,
 		"Redis refused the connection; check the host and port.",
-		`<span class="stat-label">Failing</span><span class="stat-value">1</span>`,
+		"1 failing</strong> · 1 paused", `title="Busy cache has the least room left"`, "3 servers",
+		`metric-chart-value warn-text">85%`, `aria-label="Redis metrics"`, " · 85% · Busy cache",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview is missing %q:\n%s", want, body)
@@ -139,7 +146,7 @@ func TestRedisTargetPageShowsChartAndLastFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/redis/" + strconv.FormatInt(id, 10)
-	if body := a.Get(path).Body; !strings.Contains(body, "Memory history appears after the first successful check") || strings.Contains(body, `class="redis-line"`) {
+	if body := a.Get(path).Body; !strings.Contains(body, "appear after the first successful check") || strings.Contains(body, "metric-chart-card") || strings.Contains(body, "range-nav") {
 		t.Fatalf("empty target page should explain the missing chart:\n%s", body)
 	}
 	start := time.Now().UTC().Add(-time.Hour)
@@ -154,12 +161,119 @@ func TestRedisTargetPageShowsChartAndLastFailure(t *testing.T) {
 	}
 	body := a.Get(path).Body
 	for _, want := range []string{
-		`class="redis-line"`, `class="redis-limit"`, "maxmemory 100.0 MiB", "Peak 90.0 MiB, latest 90.0 MiB.",
+		`class="chart-line chart-limit"`, "maxmemory, the dashed line", " · 90.0 MiB · 90% of 100.0 MiB", "Latest checks", "Up for 10 min",
 		"Last check failed.", "Redis did not respond in time.", "The figures below are from the last successful check",
 		`class="error-text">90%`, `redis-meter is-danger`, ">Failing</span>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("target page is missing %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestRedisOverviewSortsAndKeepsTheRange(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	a.LoginAdmin()
+	ctx, st := t.Context(), a.Store()
+	for _, s := range []struct {
+		name string
+		used int64
+		ago  time.Duration
+	}{{"Alpha", 10, 0}, {"Beta", 90, 0}, {"Gamma", 50, 3 * 24 * time.Hour}} {
+		id, err := st.SaveRedisTarget(ctx, store.RedisTarget{Name: s.name, Endpoint: []byte("sealed"), Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RecordRedisCheck(ctx, store.RedisSample{TargetID: id, SampledAt: time.Now().Add(-s.ago), UsedMemory: s.used << 20, MaxMemory: 100 << 20}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]string{
+		"/redis":                         "Beta Gamma Alpha",
+		"/redis?sort=name":               "Alpha Beta Gamma",
+		"/redis?sort=memory&dir=asc":     "Alpha Gamma Beta",
+		"/redis?sort=nonsense&range=bad": "Beta Gamma Alpha",
+	} {
+		body, order := a.Get(path).Body, map[int]string{}
+		var at []int
+		for _, name := range []string{"Alpha", "Beta", "Gamma"} {
+			i := strings.Index(body, `title="`+name+`">`)
+			order[i], at = name, append(at, i)
+		}
+		slices.Sort(at)
+		if got := order[at[0]] + " " + order[at[1]] + " " + order[at[2]]; got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
+		}
+	}
+	body := a.Get("/redis?range=7d&sort=memory").Body
+	for _, want := range []string{`href="/redis/1?range=7d"`, `href="/redis?range=30d&amp;sort=memory"`, `href="/redis?dir=asc&amp;range=7d&amp;sort=memory"`, "highest per 3 hours, last 7 days"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the 7 day list is missing %q", want)
+		}
+	}
+	// Gamma's only check is three days old: a day shows none, a week does.
+	if body := a.Get("/redis/3").Body; !strings.Contains(body, "No successful check in the last 24 hours") || !strings.Contains(body, `href="/redis/3?range=30d"`) || !strings.Contains(body, "Latest checks") {
+		t.Errorf("a server without recent checks:\n%s", body)
+	}
+	if body := a.Get("/redis/3?range=7d").Body; !strings.Contains(body, "metric-chart-card") || !strings.Contains(body, `<a href="/redis?range=7d">Redis</a>`) {
+		t.Errorf("a server over 7 days:\n%s", body)
+	}
+}
+
+func TestRedisMembersCannotChangeServers(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	a.LoginAdmin()
+	if _, err := a.Store().SaveRedisTarget(t.Context(), store.RedisTarget{Name: "Main", Endpoint: []byte("sealed"), Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.CreateUser(t.Context(), a.Store(), memberEmail, testutil.AdminPassword, store.RoleMember, bcrypt.MinCost); err != nil {
+		t.Fatal(err)
+	}
+	a.Client = testutil.NewBrowser(t)
+	a.Login(memberEmail, testutil.AdminPassword)
+	if list := a.Get("/redis").Body; !strings.Contains(list, "Main") || strings.Contains(list, "/redis/new") || strings.Contains(list, "change its settings") {
+		t.Errorf("a member's list:\n%s", list)
+	}
+	if server := a.Get("/redis/1").Body; !strings.Contains(server, "Main") || strings.Contains(server, "/redis/1/edit") {
+		t.Errorf("a member's server page:\n%s", server)
+	}
+}
+
+// Ten servers checked every five minutes for 30 days.
+func TestRedisPagesAreFast(t *testing.T) {
+	if testing.Short() {
+		t.Skip("seeds 30 days of checks")
+	}
+	a := testutil.NewApp(t)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(a.Store().Path()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), `
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10)
+		INSERT INTO redis_targets (id, name, endpoint, created_at, updated_at) SELECT i, 'redis-' || i, x'00', 0, 0 FROM n;
+		WITH RECURSIVE n(i) AS (SELECT 30 * 288 UNION ALL SELECT i - 1 FROM n WHERE i > 0)
+		INSERT INTO redis_samples (target_id, sampled_at, used_memory, maxmemory, connected_clients, key_count, uptime_seconds)
+		SELECT t.id, unixepoch() * 1000 - i * 300000, (i % 900) * 1000000, 1000000000, i % 50, i, 100 FROM n, redis_targets t`); err != nil {
+		t.Fatal(err)
+	}
+	a.LoginAdmin()
+	for _, u := range []string{"/redis", "/redis?range=7d", "/redis?range=30d", "/redis/5", "/redis/5?range=30d"} {
+		var took []time.Duration
+		for range 20 {
+			start := time.Now()
+			if resp := a.Get(u); !strings.Contains(resp.Body, "metric-chart-card") {
+				t.Fatalf("%s: no charts", u)
+			}
+			took = append(took, time.Since(start))
+		}
+		slices.Sort(took)
+		t.Logf("%s: median %s, p95 %s", strings.TrimPrefix(u, "/"), took[10], took[18])
+		if took[18] > 300*time.Millisecond {
+			t.Errorf("%s: p95 %s, over 300 ms", u, took[18])
 		}
 	}
 }
@@ -233,7 +347,7 @@ func TestRedisDashboardRejectsDuplicateNameAndBadEdit(t *testing.T) {
 	path := "/redis/" + strconv.FormatInt(id, 10)
 	resp = a.PostForm(path, url.Values{"name": {"Renamed"}, "endpoint": {"redis://localhost:99999"}, "enabled": {"1"}}, a.CSRF(path))
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(resp.Body, "port must be between") ||
-		!strings.Contains(resp.Body, `value="Renamed"`) || !strings.Contains(resp.Body, "Edit server") || strings.Contains(resp.Body, "Memory history") {
+		!strings.Contains(resp.Body, `value="Renamed"`) || !strings.Contains(resp.Body, "Edit server") || strings.Contains(resp.Body, "Latest checks") {
 		t.Fatalf("bad edit response: %d %s", resp.StatusCode, resp.Body)
 	}
 	if target, err := a.Store().RedisTarget(t.Context(), id); err != nil || target.Name != "Main" {

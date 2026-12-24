@@ -20,7 +20,7 @@
 {{else}}
   <div class="alert alert-ok" role="status"><strong>Connection successful.</strong> Faultbox connected and read Redis INFO{{if .UsedSaved}} using the saved URL{{end}}. Nothing is saved until you submit the form.</div>
   <dl class="details">
-    <dt>Memory used</dt><dd>{{bytes .Sample.UsedMemory}}{{if .Sample.MaxMemory}} of {{bytes .Sample.MaxMemory}} ({{percent .Sample.UsedMemory .Sample.MaxMemory}}%){{else}} <span class="muted">(no maxmemory limit)</span>{{end}}</dd>
+    <dt>Memory used</dt><dd>{{bytes .Sample.UsedMemory}}{{if .Sample.MaxMemory}} of {{bytes .Sample.MaxMemory}} ({{.Sample.Percent}}%){{else}} <span class="muted">(no maxmemory limit)</span>{{end}}</dd>
     <dt>Connected clients</dt><dd>{{compact .Sample.ConnectedClients}}</dd>
     <dt>Keys</dt><dd>{{compact .Sample.KeyCount}}</dd>
     <dt>Uptime</dt><dd>{{uptime .Sample.UptimeSeconds}}</dd>

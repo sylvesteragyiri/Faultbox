@@ -1,50 +1,74 @@
 {{define "content"}}
-{{with .Data}}
+{{with .Data}}{{$f := .Form}}{{$s := .Summary}}
 <header class="page-head">
   <div>
     <h1>Redis</h1>
     <p class="page-sub">Memory use of your Redis servers, checked every five minutes. Faultbox never reads keys or values.</p>
   </div>
-  {{if and .Rows $.IsAdmin}}<a class="btn btn-primary" href="/redis/new">Add Redis server</a>{{end}}
+  {{if .Rows}}<div class="row">
+    {{template "outgoing_range" $f}}
+    {{if $.IsAdmin}}<a class="btn btn-primary" href="/redis/new">Add Redis server</a>{{end}}
+  </div>{{end}}
 </header>
 
 {{if .Rows}}
-<section class="stats stats-four" aria-label="Summary">
-  <div class="stat card"><span class="stat-icon">{{template "icon" "database"}}</span><span class="stat-label">Servers</span><span class="stat-value">{{.Summary.Total}}</span><span class="stat-note">{{if .Summary.Paused}}{{.Summary.Paused}} paused{{else}}All monitored{{end}}</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "check"}}</span><span class="stat-label">Healthy</span><span class="stat-value">{{.Summary.Healthy}}</span><span class="stat-note">Last check succeeded</span></div>
-  <div class="stat card"><span class="stat-icon{{if .Summary.Failing}} tone-danger{{end}}">{{template "icon" "issues"}}</span><span class="stat-label">Failing</span><span class="stat-value">{{.Summary.Failing}}</span><span class="stat-note">{{if .Summary.Failing}}Last check could not read INFO{{else}}No failed checks{{end}}</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "activity"}}</span><span class="stat-label">Memory in use</span><span class="stat-value">{{bytes .Summary.UsedMemory}}</span><span class="stat-note">Across monitored servers</span></div>
+{{if .Charts}}
+<section class="request-charts query-charts job-charts" aria-label="Redis metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="All monitored servers together, at their last successful check"><span class="metric-chart-label">Memory</span><strong class="metric-chart-value">{{bytes $s.UsedMemory}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{bytes $s.Peak}}</strong></div>
+    </div>
+    {{template "bar_chart" .MemoryChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{if $s.Limited}}{{$s.Fullest}} has the least room left{{else}}No server has a maxmemory limit{{end}}"><span class="metric-chart-label">Fullest</span><strong class="metric-chart-value{{if ge $s.Percent 90}} error-text{{else if ge $s.Percent .WarnAt}} warn-text{{end}}">{{if $s.Limited}}{{$s.Percent}}%{{else}}—{{end}}</strong></div>
+      <div class="metric-chart-stat" title="Servers using {{.WarnAt}}% or more of their maxmemory limit"><span class="metric-chart-label">Past {{.WarnAt}}%</span><strong class="metric-chart-value{{if $s.Warned}} warn-text{{end}}">{{$s.Warned}}</strong></div>
+    </div>
+    {{template "bar_chart" .FullestChart}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="Connected at the last successful check"><span class="metric-chart-label">Clients</span><strong class="metric-chart-value">{{compact $s.Clients}}</strong></div>
+      <div class="metric-chart-stat" title="Across all databases"><span class="metric-chart-label">Keys</span><strong class="metric-chart-value">{{compact $s.Keys}}</strong></div>
+    </div>
+    {{template "bar_chart" .ClientsChart}}
+  </article>
 </section>
+{{else}}<p class="card muted table-empty">No monitored server was checked successfully in the last {{$f.Range.Text}}.{{if not $f.Longest}} <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>{{end}}
 
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>Servers</h2><span class="muted small">Failing and fullest first</span></div>
-  <table class="redis-table">
-    <thead><tr><th>Server</th><th class="wide-col">Status</th><th>Memory</th><th class="extra-col">Last 24 hours</th><th class="num hide-sm">Clients</th><th class="num hide-sm">Keys</th><th class="hide-sm narrow-col">Uptime</th><th class="actions-col wide-col"><span class="sr-only">Actions</span></th></tr></thead>
-    <tbody>{{range .Rows}}
+<div class="table-bar">
+  <h2 id="table-count">{{template "icon" "database"}}{{$s.Total}} {{if eq $s.Total 1}}server{{else}}servers{{end}}</h2>
+  <span class="muted small">{{if $s.Failing}}<strong class="error-text">{{$s.Failing}} failing</strong>{{else if $s.Waiting}}{{$s.Waiting}} waiting for a first check{{else if eq $s.Paused $s.Total}}Not monitored{{else}}None failing{{end}}{{if and $s.Paused (ne $s.Paused $s.Total)}} · {{$s.Paused}} paused{{end}}</span>
+</div>
+
+<div id="table-results">
+  <table class="row-table call-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
+    <tbody>
+    {{range .Rows}}{{$t := .Target}}
       <tr>
-        <td class="redis-name"><a class="issue-title" href="/redis/{{.Target.ID}}">{{.Target.Name}}</a> <span class="only-sm {{.State.Badge}}">{{.State.Label}}</span>
-          <div class="muted small">{{if .Target.LastChecked.IsZero}}{{if .Target.Enabled}}Waiting for first check{{else}}Never checked{{end}}{{else}}Checked <time datetime="{{isoTime .Target.LastChecked}}" title="{{datetime .Target.LastChecked}}">{{timeago .Target.LastChecked}}</time>{{end}} · alerts {{if .Target.AlertEnabled}}on{{else}}off{{end}}</div>
-          {{if .Target.LastError}}<div class="error-text small">{{.Target.LastError}}</div>{{end}}</td>
-        <td class="wide-col"><span class="{{.State.Badge}}">{{.State.Label}}</span></td>
-        <td class="redis-memory-cell">
-          {{if .Latest}}
-            {{if .Latest.MaxMemory}}{{$pct := percent .Latest.UsedMemory .Latest.MaxMemory}}
-              <div class="redis-memory-text"><span>{{bytes .Latest.UsedMemory}} <span class="muted">/ {{bytes .Latest.MaxMemory}}</span></span><strong class="{{if ge $pct 90}}error-text{{else if ge $pct 80}}warn-text{{end}}">{{$pct}}%</strong></div>
-              {{template "redis_meter" $pct}}
-            {{else}}
-              {{bytes .Latest.UsedMemory}} <span class="muted small">No limit</span>
-            {{end}}
-          {{else}}<span class="muted">No sample yet</span>{{end}}
-        </td>
-        <td class="extra-col">{{if .Spark}}{{template "sparkline" .Spark}}<span class="sr-only">Memory trend; open the server for its chart</span>{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="num hide-sm">{{if .Latest}}{{compact .Latest.ConnectedClients}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="num hide-sm">{{if .Latest}}{{compact .Latest.KeyCount}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="hide-sm narrow-col nowrap">{{if .Latest}}{{uptime .Latest.UptimeSeconds}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="actions-col wide-col">{{if $.IsAdmin}}<a class="btn btn-sm btn-ghost" href="/redis/{{.Target.ID}}/edit" aria-label="Edit {{.Target.Name}}">Edit</a>{{end}}</td>
+        <td class="row-cell reason-cell"><div class="row-line"><a class="row-text row-name" href="{{$f.ServerURL $t.ID}}" title="{{$t.Name}}">{{$t.Name}}</a><span class="only-sm {{.State.Badge}}">{{.State.Label}}</span><span class="muted small">{{if $t.LastChecked.IsZero}}{{if $t.Enabled}}Waiting for the first check{{else}}Never checked{{end}}{{else}}Checked <time datetime="{{isoTime $t.LastChecked}}" title="{{datetime $t.LastChecked}}">{{timeago $t.LastChecked}}</time>{{end}} · alerts {{if $t.AlertEnabled}}on{{else}}off{{end}}</span></div>
+          {{with $t.LastError}}<div class="error-text small">{{.}}</div>{{end}}</td>
+        <td class="hide-sm"><span class="{{.State.Badge}}">{{.State.Label}}</span></td>
+        {{with .Latest}}
+        <td class="num">{{bytes .UsedMemory}}</td>
+        <td>{{template "redis_limit" .}}</td>
+        {{else}}<td class="num"><span class="muted">—</span></td><td><span class="muted">—</span></td>{{end}}
+        <td class="wide-col">{{if .Spark}}{{template "sparkline" .Spark}}{{else}}<span class="muted">—</span>{{end}}</td>
+        {{with .Latest}}
+        <td class="num hide-sm">{{compact .ConnectedClients}}</td>
+        <td class="num hide-sm">{{compact .KeyCount}}</td>
+        <td class="wide-col">{{uptime .UptimeSeconds}}</td>
+        {{else}}<td class="num hide-sm"><span class="muted">—</span></td><td class="num hide-sm"><span class="muted">—</span></td><td class="wide-col"><span class="muted">—</span></td>{{end}}
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
       </tr>
-    {{end}}</tbody>
+    {{end}}
+    </tbody>
   </table>
-</section>
+  <p class="muted small table-foot">Select a server to see its history{{if $.IsAdmin}} or change its settings{{end}}. The figures are from each server's last successful check. Without a <code>maxmemory</code> limit there is no percentage, and no memory alerts.</p>
+</div>
 {{else}}
 <section class="card empty">
   <span class="badge">Nothing yet</span>

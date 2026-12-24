@@ -1,46 +1,81 @@
 {{define "content"}}
-{{with .Data}}
+{{with .Data}}{{$f := .Form}}{{$latest := .Latest}}
 <header class="page-head">
   <div>
-    <p class="crumbs"><a href="/redis">Redis</a> /</p>
+    <p class="crumbs"><a href="{{$f.ListURL}}">Redis</a> /</p>
     <h1>{{.Target.Name}} <span class="{{.State.Badge}}">{{.State.Label}}</span></h1>
     <p class="page-sub">
       {{if .Target.LastChecked.IsZero}}{{if .Target.Enabled}}Waiting for the first check. Monitored servers are checked every five minutes.{{else}}Monitoring is paused and this server hasn't been checked.{{end}}
-      {{else}}Last checked <time datetime="{{isoTime .Target.LastChecked}}" title="{{datetime .Target.LastChecked}}">{{timeago .Target.LastChecked}}</time>.{{if not .Target.Enabled}} Monitoring is paused.{{end}}{{end}}
+      {{else}}Last checked <time datetime="{{isoTime .Target.LastChecked}}" title="{{datetime .Target.LastChecked}}">{{timeago .Target.LastChecked}}</time>.{{if not .Target.Enabled}} Monitoring is paused.{{end}} Memory alerts are {{if .Target.AlertEnabled}}on{{else}}off{{end}}.{{end}}
     </p>
   </div>
-  {{if $.IsAdmin}}<a class="btn" href="/redis/{{.Target.ID}}/edit">Edit server</a>{{end}}
+  <div class="row">
+    {{if $latest}}{{template "outgoing_range" $f}}{{end}}
+    {{if $.IsAdmin}}<a class="btn" href="/redis/{{.Target.ID}}/edit">Edit server</a>{{end}}
+  </div>
 </header>
 
 {{if .Target.LastError}}
-<div class="alert alert-error" role="status"><strong>Last check failed.</strong> {{.Target.LastError}}{{if .Latest}} The figures below are from the last successful check, <time datetime="{{isoTime .Latest.SampledAt}}" title="{{datetime .Latest.SampledAt}}">{{timeago .Latest.SampledAt}}</time>.{{end}}</div>
+<div class="alert alert-error" role="status"><strong>Last check failed.</strong> {{.Target.LastError}}{{with $latest}} The figures below are from the last successful check, <time datetime="{{isoTime .SampledAt}}" title="{{datetime .SampledAt}}">{{timeago .SampledAt}}</time>.{{end}}</div>
 {{end}}
 
-{{if .Latest}}
-<section class="stats" aria-label="Latest check">
-  <div class="stat card">
-    <span class="stat-icon tone-info">{{template "icon" "database"}}</span>
-    <span class="stat-label">Memory used</span>
-    <span class="stat-value">{{bytes .Latest.UsedMemory}}</span>
-    {{if .Latest.MaxMemory}}{{$pct := percent .Latest.UsedMemory .Latest.MaxMemory}}
-      <span class="stat-note"><strong class="{{if ge $pct 90}}error-text{{else if ge $pct 80}}warn-text{{end}}">{{$pct}}%</strong> of {{bytes .Latest.MaxMemory}} maxmemory</span>
-      {{template "redis_meter" $pct}}
-    {{else}}<span class="stat-note">No maxmemory limit set</span>{{end}}
-  </div>
-  <div class="stat card"><span class="stat-icon tone-ok">{{template "icon" "activity"}}</span><span class="stat-label">Connected clients</span><span class="stat-value">{{compact .Latest.ConnectedClients}}</span><span class="stat-note">At the last successful check</span></div>
-  <div class="stat card"><span class="stat-icon tone-warn">{{template "icon" "search"}}</span><span class="stat-label">Keys</span><span class="stat-value">{{compact .Latest.KeyCount}}</span><span class="stat-note">Across all databases</span></div>
-  <div class="stat card"><span class="stat-icon tone-info">{{template "icon" "check"}}</span><span class="stat-label">Uptime</span><span class="stat-value stat-sm">{{uptime .Latest.UptimeSeconds}}</span><span class="stat-note">Sampled <time datetime="{{isoTime .Latest.SampledAt}}" title="{{datetime .Latest.SampledAt}}">{{timeago .Latest.SampledAt}}</time></span></div>
+{{if $latest}}
+{{with .Charts}}{{$pct := $latest.Percent}}
+<section class="request-charts query-charts job-charts" aria-label="Redis metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{if $latest.MaxMemory}}{{$pct}}% of the maxmemory limit{{else}}No maxmemory limit is set{{end}}"><span class="metric-chart-label">Memory</span><strong class="metric-chart-value">{{bytes $latest.UsedMemory}}</strong></div>
+      <div class="metric-chart-stat" title="Share of the maxmemory limit in use"><span class="metric-chart-label">Used</span><strong class="metric-chart-value{{if ge $pct 90}} error-text{{else if ge $pct 80}} warn-text{{end}}">{{if $latest.MaxMemory}}{{$pct}}%{{else}}—{{end}}</strong></div>
+      <div class="metric-chart-stat" title="{{if not $latest.MaxMemory}}Redis can grow until the host runs out of memory{{else if .LimitDrawn}}maxmemory, the dashed line{{else}}maxmemory, too far above this range to draw{{end}}"><span class="metric-chart-label">{{if .LimitDrawn}}<i class="status-failure"></i>{{end}}Limit</span><strong class="metric-chart-value">{{if $latest.MaxMemory}}{{bytes $latest.MaxMemory}}{{else}}None{{end}}</strong></div>
+    </div>
+    {{template "bar_chart" .Memory}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Connected at the last successful check"><span class="metric-chart-label">Clients</span><strong class="metric-chart-value">{{compact $latest.ConnectedClients}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{compact .PeakClients}}</strong></div>
+    </div>
+    {{template "bar_chart" .Clients}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="Across all databases"><span class="metric-chart-label">Keys</span><strong class="metric-chart-value">{{compact $latest.KeyCount}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{compact .PeakKeys}}</strong></div>
+    </div>
+    {{template "bar_chart" .Keys}}
+  </article>
+</section>
+{{else}}<p class="card muted table-empty">No successful check in the last {{$f.Range.Text}}.{{if not $f.Longest}} <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>{{end}}
+
+<div class="table-bar">
+  <h2>{{template "icon" "clock"}}Latest checks</h2>
+  <span class="muted small">Up for {{uptime $latest.UptimeSeconds}}</span>
+</div>
+
+<div id="table-results">
+  <table class="row-table">
+    <thead><tr><th>Checked</th><th class="num">Memory</th><th>Of limit</th><th class="num hide-sm">Clients</th><th class="num">Keys</th><th class="num hide-sm">Uptime</th></tr></thead>
+    <tbody>
+    {{range .Checks}}
+      <tr>
+        <td class="row-cell"><time datetime="{{isoTime .SampledAt}}" title="{{datetime .SampledAt}}">{{timeago .SampledAt}}</time></td>
+        <td class="num">{{bytes .UsedMemory}}</td>
+        <td>{{template "redis_limit" .}}</td>
+        <td class="num hide-sm">{{compact .ConnectedClients}}</td>
+        <td class="num">{{compact .KeyCount}}</td>
+        <td class="num hide-sm">{{uptime .UptimeSeconds}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="muted small table-foot">The last {{.CheckLimit}} successful checks; failed ones have no figures. Checks are kept for {{.RetentionDays}} days.{{if not $latest.MaxMemory}} No <code>maxmemory</code> limit is set, so Redis can grow until the host runs out of memory.{{end}}</p>
+</div>
+{{else}}
+<section class="card empty">
+  <span class="badge">Nothing yet</span>
+  <h2>No figures yet</h2>
+  <p class="muted">Memory, clients and keys appear after the first successful check.{{if and $.IsAdmin (not .Target.Enabled)}} <a href="/redis/{{.Target.ID}}/edit">Turn on monitoring</a> to start collecting them.{{end}}</p>
 </section>
 {{end}}
-
-<section class="card">
-  <div class="section-head"><h2>Memory history</h2><span class="muted small">Last {{.RetentionDays}} days</span></div>
-  {{if .Plot.Empty}}
-    <p class="muted">Memory history appears after the first successful check.{{if and $.IsAdmin (not .Target.Enabled)}} <a href="/redis/{{.Target.ID}}/edit">Turn on monitoring</a> to start collecting it.{{end}}</p>
-  {{else}}
-    {{template "redis_memory_chart" .Plot}}
-  {{end}}
-</section>
-
 {{end}}
 {{end}}

@@ -252,6 +252,53 @@ func newStackedChart(label string, steps []chartStep, series []Series, width, he
 	return c
 }
 
+// linePoint is one step of a line chart.
+type linePoint struct {
+	At    time.Time
+	Value int64
+	Row   int64  // the value in the table view
+	Tip   string // after the time
+	Any   bool   // false leaves a gap
+}
+
+// newLineChart draws one figure over time. scale picks the axis maximum and
+// step, and text formats the axis labels. A limit is drawn as a dashed line,
+// unless it is so far above the values that they would flatten at the bottom;
+// it reports whether it was.
+func newLineChart(label string, points []linePoint, series Series, axis chartScale, limit int64, scale func(int64) (int64, int64), text func(int64) string) (BarChart, bool) {
+	var highest int64
+	steps := make([]chartStep, len(points))
+	for i, p := range points {
+		steps[i] = chartStep{At: p.At}
+		highest = max(highest, p.Value)
+	}
+	c := newStackedChart(label, steps, nil, jobChartW, requestChartH, axis)
+	c.Series, c.HideLegend, c.Empty, c.Ticks = []Series{series}, true, false, nil
+	limited := limit > 0 && limit <= highest*2
+	if limited {
+		highest = max(highest, limit)
+	}
+	top, step := scale(highest)
+	y := func(v int64) float64 { return round1(c.PlotBottom - float64(v)/float64(top)*c.PlotH) }
+	for v := int64(0); v <= top; v += step {
+		c.Ticks = append(c.Ticks, Tick{Y: y(v), Label: text(v)})
+	}
+	if limited {
+		c.Lines = append(c.Lines, ChartLine{Class: "chart-limit", Path: fmt.Sprintf("M%g %gH%g", c.PlotLeft, y(limit), c.PlotRight)})
+	}
+	line, open := ChartLine{Class: series.Class}, false
+	for i, p := range points {
+		c.Rows[i].Values = []int64{p.Row}
+		c.Bars[i].Tip = p.At.Format(axis.tip) + " · " + p.Tip
+		if p.Any {
+			line.add(round1(c.Bars[i].HitX+c.Bars[i].HitW/2), y(p.Value), open)
+		}
+		open = p.Any
+	}
+	c.Lines = append(c.Lines, line)
+	return c, limited
+}
+
 // columnPath draws a column of height h whose bottom sits at y+h. A rounded
 // column has 4px top corners and square bottom corners.
 func columnPath(x, y, w, h float64, rounded bool) string {
@@ -279,6 +326,16 @@ func niceScale(maxVal int64) (top, step int64) {
 	}
 	top = ((maxVal + step - 1) / step) * step
 	return top, step
+}
+
+// bytesScale is niceScale for sizes: its steps are powers of two, so the axis
+// reads 512 MiB, 1 GiB and not 477 MiB, 954 MiB.
+func bytesScale(maxVal int64) (top, step int64) {
+	step = 1 << 10
+	for maxVal > 4*step {
+		step *= 2
+	}
+	return max(1, (maxVal+step-1)/step) * step, step
 }
 
 // compact formats 1284 as 1.3K, like the stat tiles.

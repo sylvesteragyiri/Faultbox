@@ -16,6 +16,7 @@
 //	go run ./scripts/seed -schedule-only     # scheduled tasks only, likewise
 //	go run ./scripts/seed -octane-only       # Octane workers only, likewise
 //	go run ./scripts/seed -octane-only -live # and keep reporting every minute, until Ctrl+C
+//	go run ./scripts/seed -redis-only        # demo Redis servers, never added otherwise (redis.go)
 //
 // Besides events, it adds telemetry for the same projects and days: Laravel
 // notifications, mail, artisan command runs, cache totals and queue job runs
@@ -168,6 +169,7 @@ func main() {
 	queriesOnly := flag.Bool("queries-only", false, "seed only database queries: no events and no other telemetry")
 	scheduleOnly := flag.Bool("schedule-only", false, "seed only scheduled tasks: no events and no other telemetry")
 	octaneOnly := flag.Bool("octane-only", false, "seed only Octane workers: no events and no other telemetry")
+	redisOnly := flag.Bool("redis-only", false, "seed only demo Redis servers. A running Faultbox can't reach them, so they show as failing from its next check on")
 	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers every minute until Ctrl+C")
 	flag.Parse()
 
@@ -189,6 +191,9 @@ func main() {
 	if *scheduleOnly {
 		o.events, o.telemetry, o.schedule, o.octane = 0, false, true, false
 	}
+	if *redisOnly {
+		o.events, o.telemetry, o.schedule, o.octane, o.redis = 0, false, false, false, true
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := run(ctx, *dbPath, *fixtures, o); err != nil {
@@ -205,6 +210,7 @@ type options struct {
 	only         string // onlyJobs, onlyRequests or onlyQueries; "" for all telemetry
 	schedule     bool
 	octane, live bool
+	redis        bool
 }
 
 func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
@@ -390,6 +396,13 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 			return fmt.Errorf("seed Octane workers: %w", err)
 		}
 		fmt.Printf("Seeded %d Octane reports for %s\n", reports, projects[octaneProject].name)
+	}
+	if o.redis {
+		servers, checks, err := seedRedis(ctx, st, rng, days)
+		if err != nil {
+			return fmt.Errorf("seed Redis servers: %w", err)
+		}
+		fmt.Printf("Seeded %d checks of %d Redis servers\n", checks, servers)
 	}
 	if f := metrics.Failed.Load(); f > 0 || rejected > 0 {
 		fmt.Printf("  %d failed to store, %d rejected by validation\n", f, rejected)

@@ -46,9 +46,21 @@ func TestRedisTargetSamplesAndRetention(t *testing.T) {
 	if err != nil || statuses[0].Target.LastError == "" || statuses[0].Latest == nil {
 		t.Fatalf("status after failed check = %+v, %v", statuses, err)
 	}
-	history, err := st.RedisHistory(ctx, id, time.Now().Add(-24*time.Hour))
-	if err != nil || len(history) != 1 {
-		t.Fatalf("history = %+v, %v", history, err)
+	// The newest checks come first, and no more than asked for.
+	older := sample
+	older.SampledAt, older.UsedMemory = at.Add(-time.Hour), 70
+	if err := st.RecordRedisCheck(ctx, older, ""); err != nil {
+		t.Fatal(err)
+	}
+	checks, err := st.RedisSamples(ctx, id, 10)
+	if err != nil || len(checks) != 2 || checks[0] != (store.RedisSample{TargetID: id, SampledAt: at.Truncate(time.Millisecond), UsedMemory: 80, MaxMemory: 100, ConnectedClients: 4, KeyCount: 10, UptimeSeconds: 99}) || checks[1].UsedMemory != 70 {
+		t.Fatalf("checks = %+v, %v", checks, err)
+	}
+	if checks, err := st.RedisSamples(ctx, id, 1); err != nil || len(checks) != 1 || checks[0].UsedMemory != 80 {
+		t.Fatalf("the newest check = %+v, %v", checks, err)
+	}
+	if checks, err := st.RedisSamples(ctx, id+100, 10); err != nil || len(checks) != 0 {
+		t.Fatalf("checks of a missing target = %+v, %v", checks, err)
 	}
 	// The retention sweep removes samples with the issue retention period.
 	st.SetClock(func() time.Time { return time.Now().Add(24 * time.Hour) })
