@@ -585,6 +585,14 @@ func (h *Handler) issueShow(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	var month, week int64
+	for i, d := range trend {
+		n := d.Errors + d.QueueFailures
+		month += n
+		if i >= len(trend)-7 {
+			week += n
+		}
+	}
 	eventsOffset, _ := strconv.Atoi(r.URL.Query().Get("events"))
 	eventsOffset = max(0, min(eventsOffset, 10_000))
 	events, moreEvents, err := h.store.IssueEventList(ctx, is.ID, 20, eventsOffset)
@@ -609,6 +617,8 @@ func (h *Handler) issueShow(w http.ResponseWriter, r *http.Request) {
 		"Envs":          envs,
 		"Releases":      releases,
 		"Chart":         newSideChart("Events per day, last 30 days", trend, []string{"Events"}),
+		"Month":         month,
+		"Week":          week,
 		"Events":        events,
 		"MoreEvents":    moreEvents,
 		"EventsNext":    eventsOffset + 20,

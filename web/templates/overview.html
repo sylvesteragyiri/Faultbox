@@ -1,115 +1,111 @@
 {{define "content"}}
+{{with .Data}}{{$f := .Form}}
 <header class="page-head">
   <div>
-    <h1>Overview</h1>
-    <p class="page-sub">{{with .Data.ScopeName}}Errors and failed jobs in {{.}}.{{else}}Errors and failed jobs across every project.{{end}}</p>
+    <h1>Dashboard</h1>
+    <p class="page-sub">Errors, requests and jobs {{with .ScopeName}}in {{.}}{{else}}across every project{{end}}{{with .Env}} ({{.}}){{end}}.{{if .Env}} Event totals and projects count every environment.{{end}}</p>
   </div>
+  {{template "range_nav" $f}}
 </header>
-{{with .Data}}
 {{if eq .ActiveProjects 0}}
 <div class="alert alert-warn" role="status">Every project is disabled, so no new events are accepted. {{if $.IsAdmin}}<a href="/projects">Open Projects</a> to enable one.{{else}}Ask an admin to enable one.{{end}}</div>
 {{end}}
-<section class="stats" aria-label="Summary">
-  <a class="stat card stat-link" href="/issues"><span class="stat-icon tone-danger">{{template "icon" "issues"}}</span><span class="stat-label">Unresolved issues</span><span class="stat-value">{{compact .Stats.Unresolved}}</span><span class="stat-note">{{compact .Stats.Total}} issues in total</span></a>
-  <a class="stat card stat-link" href="/issues?sort=first_seen&amp;range=24h"><span class="stat-icon tone-accent">{{template "icon" "sparkle"}}</span><span class="stat-label">New issues today</span><span class="stat-value">{{compact .Stats.NewToday}}</span><span class="stat-note">First seen since 00:00 UTC</span></a>
-  <div class="stat card"><span class="stat-icon tone-info">{{template "icon" "activity"}}</span><span class="stat-label">Total events</span><span class="stat-value">{{compact .Stats.Events}}</span><span class="stat-note">{{.ActiveProjects}} active project{{if ne .ActiveProjects 1}}s{{end}}</span></div>
-  <a class="stat card stat-link" href="/queue-failures"><span class="stat-icon tone-warn">{{template "icon" "queue"}}</span><span class="stat-label">Failed jobs</span><span class="stat-value">{{compact .Stats.QueueFailures}}</span><span class="stat-note">Terminal and manual failures</span></a>
-</section>
 
-{{if .Cards}}
-<section aria-labelledby="projects-heading" class="stack-sm">
-  <div class="section-head">
-    <h2 id="projects-heading">Projects</h2>
-    <a class="small" href="/projects">{{if $.IsAdmin}}Manage projects{{else}}All projects{{end}}</a>
-  </div>
-  <div class="project-grid">
-    {{range .Cards}}
-    <article class="project-card card">
-      <header class="project-card-head">
-        <span class="project-mark" aria-hidden="true">{{template "icon" "folder"}}</span>
-        <div class="project-card-title">
-          {{template "scope_link" (dict "CSRF" $.CSRF "Project" .Project.ID "Env" $.Scope.Env "Next" "/issues" "Class" "issue-title" "Label" .Project.Name)}}
-          <div class="env-row">
-            {{range .Project.Environments}}<span class="env-pill">{{.}}</span>{{else}}<span class="env-pill env-any">any environment</span>{{end}}
-            {{if not .Project.Active}}<span class="badge badge-off">Disabled</span>{{end}}
-          </div>
-        </div>
-      </header>
-      <div class="project-card-metrics">
-        <div class="metric">
-          <span class="metric-label">Events · 7 days</span>
-          <span class="metric-value">{{compact .Activity.Events}}
-            {{$c := .Activity.Change}}{{if gt $c 0}}<span class="delta delta-up" title="{{.Activity.Previous}} the 7 days before">{{signed $c}}</span>{{else if lt $c 0}}<span class="delta delta-down" title="{{.Activity.Previous}} the 7 days before">{{signed $c}}</span>{{end}}
-          </span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">Unresolved</span>
-          <span class="metric-value">{{compact .Activity.Unresolved}}</span>
-        </div>
-      </div>
-      <div class="project-spark">
-        {{if .Activity.Events}}<svg class="spark-line" viewBox="0 0 100 20" preserveAspectRatio="none" role="img" aria-label="Events per day, last 7 days"><polyline points="{{.Spark}}"></polyline></svg>
-        {{else}}<p class="muted small">No events in the last 7 days.</p>{{end}}
-        <div class="spark-axis muted"><span>7d ago</span><span>now</span></div>
-      </div>
-      <footer class="project-card-foot">
-        {{template "scope_link" (dict "CSRF" $.CSRF "Project" .Project.ID "Env" $.Scope.Env "Next" "/issues" "Icon" "issues" "Label" "Issues")}}
-        {{template "scope_link" (dict "CSRF" $.CSRF "Project" .Project.ID "Env" $.Scope.Env "Next" "/queue-failures" "Icon" "queue" "Label" "Failed jobs")}}
-        {{if $.IsAdmin}}<a href="/projects/{{.Project.ID}}" class="push-right" aria-label="Settings for {{.Project.Name}}" title="Settings">{{template "icon" "settings"}}</a>{{end}}
-      </footer>
-    </article>
-    {{end}}
-  </div>
-</section>
-{{end}}
-
-<div class="grid-2 grid-wide-left">
-  <section class="card">
-    <div class="section-head">
-      <h2>Events per day</h2>
-      <nav class="seg" aria-label="Chart range">
-        <a href="/?range=7d" {{if eq .Range 7}}aria-current="true"{{end}}>7 days</a>
-        <a href="/?range=14d" {{if eq .Range 14}}aria-current="true"{{end}}>14 days</a>
-        <a href="/" {{if eq .Range 30}}aria-current="true"{{end}}>30 days</a>
-      </nav>
+<section class="request-charts job-charts" aria-label="Summary">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><a class="metric-chart-label" href="/issues?category=all">Events{{template "icon" "arrow"}}</a><strong class="metric-chart-value">{{compact (addInt .Events.Errors .Events.QueueFailures)}}</strong></div>
+      <div class="metric-chart-stat" title="Exceptions and failed notifications"><span class="metric-chart-label"><i class="series-1"></i>Errors</span><strong class="metric-chart-value">{{compact .Events.Errors}}</strong></div>
+      <div class="metric-chart-stat" title="Every failed attempt that was reported as an event"><a class="metric-chart-label" href="/queue-failures"><i class="series-2"></i>Failed jobs</a><strong class="metric-chart-value">{{compact .Events.QueueFailures}}</strong></div>
     </div>
-    {{template "bar_chart" .Chart}}
-  </section>
-  <section class="card">
-    <div class="section-head"><h2>Activity</h2><span class="muted small">last {{.Heatmap.WeekCount}} weeks</span></div>
-    {{template "heatmap" .Heatmap}}
-  </section>
-</div>
+    {{template "bar_chart" .EventsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><a class="metric-chart-label" href="{{.RequestsURL}}">Requests{{template "icon" "arrow"}}</a><strong class="metric-chart-value{{if not .Requests.Requests}} muted{{end}}">{{if .Requests.Requests}}{{compact .Requests.Requests}}{{else}}—{{end}}</strong></div>
+      {{if .Requests.Requests}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-client"></i>4xx</span><strong class="metric-chart-value">{{compact .Requests.ClientError}}</strong></div>
+      <div class="metric-chart-stat" title="{{.Requests.ErrorPercent}}% of requests"><span class="metric-chart-label"><i class="status-failure"></i>5xx</span><strong class="metric-chart-value">{{compact .Requests.ServerError}}</strong></div>{{end}}
+    </div>
+    {{if .Requests.Requests}}{{template "bar_chart" .RequestsChart}}{{else}}<p class="muted small">No requests in the last {{$f.Days}} days. <a href="{{.RequestsURL}}">About requests</a></p>{{end}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div><a class="metric-chart-label" href="{{.JobsURL}}">Job runs{{template "icon" "arrow"}}</a><strong class="metric-chart-value{{if not .Jobs.Runs}} muted{{end}}">{{if .Jobs.Runs}}{{compact .Jobs.Runs}}{{else}}—{{end}}</strong></div>
+      {{if .Jobs.Runs}}<div class="metric-chart-stat" title="Threw, and ran again"><span class="metric-chart-label"><i class="status-client"></i>Retried</span><strong class="metric-chart-value">{{compact .Jobs.Released}}</strong></div>
+      <div class="metric-chart-stat" title="{{.Jobs.Failed}} failed, {{.Jobs.TimedOut}} timed out"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact (addInt .Jobs.Failed .Jobs.TimedOut)}}</strong></div>{{end}}
+    </div>
+    {{if .Jobs.Runs}}{{template "bar_chart" .JobsChart}}{{else}}<p class="muted small">No job runs in the last {{$f.Days}} days. <a href="{{.JobsURL}}">About job runs</a></p>{{end}}
+  </article>
+</section>
 
-<div class="grid-2">
-  <section class="card">
-    <div class="section-head"><h2>Recent issues</h2><a class="small" href="/issues">All issues</a></div>
-    {{if .Recent}}
-    <ul class="list">
-      {{range .Recent}}
-      <li>
-        <a class="issue-title" href="/issues/{{.ID}}">{{if .JobName}}{{.JobName}}{{else}}{{.ExceptionType}}{{end}}</a>
-        <div class="issue-message">{{truncate .Message 110}}</div>
-        <div class="muted small">{{.ProjectName}} · {{compact .OccurrenceCount}} events · <time datetime="{{isoTime .LastSeenAt}}">{{timeago .LastSeenAt}}</time></div>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="muted">No unresolved issues.</p>{{end}}
-  </section>
-  <section class="card">
-    <div class="section-head"><h2>Recent failed jobs</h2><a class="small" href="/queue-failures/jobs">All failed jobs</a></div>
-    {{if .Failures}}
-    <ul class="list">
-      {{range .Failures}}
-      <li>
-        <a class="issue-title" href="/queue-failures/{{.EventID}}">{{.JobName}}</a>
-        <div class="issue-message">{{truncate .Message 110}}</div>
-        <div class="muted small">{{if .Queue}}{{.Queue}} · {{end}}{{.Kind}} · <time datetime="{{isoTime .FailedAt}}">{{timeago .FailedAt}}</time></div>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}<p class="muted">No failed jobs.</p>{{end}}
-  </section>
+<div class="home-layout">
+  <div class="home-main">
+    <section aria-labelledby="exceptions-heading">
+      <div class="table-bar">
+        <h2 id="exceptions-heading">{{template "icon" "issues"}}Recent exceptions</h2>
+        <span class="row small">{{if .NewToday}}<a href="/issues?sort=first_seen&amp;range=24h" title="First seen since 00:00 UTC">{{.NewToday}} new today</a>{{end}}<a href="/issues">All {{compact .Counts.Errors}} open</a></span>
+      </div>
+      {{if .Exceptions}}
+      <table class="row-table issue-table">
+        <thead><tr><th class="trend-col">Trend</th><th>Issue</th><th class="num count-col">Count</th><th class="last-col">Last seen</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
+        <tbody>
+        {{range .Exceptions}}
+          <tr class="issue-row">
+            <td class="trend-col">{{template "issue_bars" .Bars}}</td>
+            <td class="issue-message-cell" data-issue-tooltip="{{.Message}}">{{template "issue_cell" (dict "Row" . "ShowProject" $.Data.ShowProject "User" $.Data.CurrentUserID)}}</td>
+            <td class="num mono count-col" title="{{.OccurrenceCount}} events">{{compact .OccurrenceCount}}</td>
+            <td class="last-col"><time class="muted" datetime="{{isoTime .LastSeenAt}}" title="{{datetime .LastSeenAt}}">{{timeago .LastSeenAt}}</time></td>
+            <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}<p class="card muted table-empty">No open exceptions.</p>{{end}}
+    </section>
+
+    <section aria-labelledby="projects-heading">
+      <div class="table-bar">
+        <h2 id="projects-heading">{{template "icon" "folder"}}Projects</h2>
+        <a class="small" href="/projects">{{if $.IsAdmin}}Manage projects{{else}}All projects{{end}}</a>
+      </div>
+      <table class="row-table project-table">
+        <thead><tr><th>Project</th><th class="hide-sm">Trend</th><th class="num" title="Errors and failed jobs in the last {{$f.Days}} days">Events</th><th class="num" title="Unresolved issues">Open</th>{{if $.IsAdmin}}<th><span class="sr-only">Settings</span></th>{{end}}<th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
+        <tbody>
+        {{range .Projects}}{{$a := .Activity}}
+          <tr>
+            <td class="row-cell"><div class="row-line">{{template "scope_link" (dict "CSRF" $.CSRF "Project" .Project.ID "Env" $.Scope.Env "Next" "/issues" "Class" "row-button" "Label" .Project.Name)}}{{if not .Project.Active}}<span class="badge badge-off">Disabled</span>{{end}}<span class="muted small">{{range $i, $env := .Project.Environments}}{{if $i}}, {{end}}{{$env}}{{else}}any environment{{end}}</span></div></td>
+            <td class="hide-sm">{{template "sparkline" .Spark}}</td>
+            <td class="num">{{if $a.Previous}}{{$c := $a.Change}}{{if $c}}<span class="delta {{if gt $c 0}}delta-up{{else}}delta-down{{end}}" title="{{$a.Previous}} in the {{$f.Days}} days before">{{signed $c}}</span> {{end}}{{end}}{{if $a.Events}}{{compact $a.Events}}{{else}}<span class="muted">0</span>{{end}}</td>
+            <td class="num">{{if $a.Unresolved}}{{compact $a.Unresolved}}{{else}}<span class="muted">0</span>{{end}}</td>
+            {{if $.IsAdmin}}<td class="project-settings"><a href="/projects/{{.Project.ID}}" aria-label="Settings for {{.Project.Name}}" title="Settings">{{template "icon" "settings"}}</a></td>{{end}}
+            <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <div class="home-side">
+    <section class="metric-chart-card" aria-labelledby="failing-heading">
+      <div class="side-head"><h2 id="failing-heading">Failing jobs</h2><a class="small" href="/issues?category=queue_failure">All {{compact .Counts.Queue}} open</a></div>
+      {{if .FailedJobs}}
+      <ul class="due-list fail-list">
+        {{range .FailedJobs}}
+        <li>
+          <a class="row-text" href="/issues/{{.ID}}" title="{{.JobName}}">{{classShort .JobName}}</a>
+          <span class="muted">{{compact .OccurrenceCount}} event{{if ne .OccurrenceCount 1}}s{{end}} · <time datetime="{{isoTime .LastSeenAt}}" title="{{datetime .LastSeenAt}}">{{timeago .LastSeenAt}}</time></span>
+          <p class="muted" title="{{.Message}}">{{truncate .Message 180}}</p>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="muted small">No failing jobs.</p>{{end}}
+    </section>
+    <section class="metric-chart-card" aria-labelledby="activity-heading">
+      <div class="side-head"><h2 id="activity-heading">Events per day</h2><span class="muted small">Last {{.Heatmap.WeekCount}} weeks</span></div>
+      {{template "heatmap" .Heatmap}}
+    </section>
+  </div>
 </div>
 {{end}}
 {{end}}

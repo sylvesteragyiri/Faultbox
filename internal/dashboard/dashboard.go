@@ -443,74 +443,122 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	// The overview follows the project picked in the switcher. Environment
-	// isn't applied here: daily totals aren't kept per environment.
-	names, projects, err := h.projectNames(r)
+	sc, names, days, err := h.telemetryScope(r)
 	if err != nil {
 		h.serverError(w, err)
 		return
 	}
-	scope := scopeFrom(r)
-	if _, ok := names[scope.ProjectID]; !ok {
-		scope.ProjectID = 0
+	data := map[string]any{
+		"ActiveProjects": active,
+		"Form":           tableForm{path: "/", Days: days},
+		"RequestsURL":    tableForm{path: requestsPath, Days: days}.url(),
+		"JobsURL":        jobRunForm{Days: days}.url(),
+		"Names":          names,
+		"ScopeName":      names[sc.ProjectID],
+		"Env":            sc.Environment,
+		"ShowProject":    sc.ProjectID == 0 && len(names) > 1,
+		"CurrentUserID":  h.userID(r),
 	}
-	stats, err := h.store.Stats(ctx, scope.ProjectID)
+	for _, load := range []func(context.Context, store.TelemetryScope, int, map[string]any) error{h.dashboardCharts, h.dashboardIssues, h.dashboardProjects} {
+		if err := load(ctx, sc, days, data); err != nil {
+			h.serverError(w, err)
+			return
+		}
+	}
+	h.render(w, http.StatusOK, "overview", "", h.newPage(r, "Dashboard", "overview", data))
+}
+
+// dashboardCharts loads the totals and charts of events, requests and jobs,
+// and the activity grid. Events aren't totalled per environment, so theirs
+// cover all of them.
+func (h *Handler) dashboardCharts(ctx context.Context, sc store.TelemetryScope, days int, data map[string]any) error {
+	// One rollup read covers the grid's weeks and every chart range.
+	history, err := h.store.Trend(ctx, heatmapWeeks*7, sc.ProjectID)
 	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	// One rollup read covers the heatmap's eight weeks and every chart range.
-	days := 30
-	switch r.URL.Query().Get("range") {
-	case "7d":
-		days = 7
-	case "14d":
-		days = 14
-	}
-	history, err := h.store.Trend(ctx, heatmapWeeks*7, scope.ProjectID)
-	if err != nil {
-		h.serverError(w, err)
-		return
+		return fmt.Errorf("event trend: %w", err)
 	}
 	trend := history[len(history)-days:]
-	activity, err := h.store.ProjectsActivity(ctx, 7)
-	if err != nil {
-		h.serverError(w, err)
-		return
+	var events store.DayCount
+	for _, d := range trend {
+		events.Errors += d.Errors
+		events.QueueFailures += d.QueueFailures
 	}
-	recent, err := h.store.ListIssues(ctx, store.IssueFilter{Status: store.IssueUnresolved, PerPage: 6, ProjectID: scope.ProjectID})
+	title := fmt.Sprintf(" per day, last %d days", days)
+	chart := newSizedBarChart("Events"+title, trend, []string{"Errors", "Failed jobs"}, jobChartW, requestChartH)
+	chart.HideLegend = true // the card's heading is one
+	data["Events"], data["EventsChart"], data["Heatmap"] = events, chart, newHeatmap(history, heatmapWeeks)
+
+	requests, requestTrend, err := h.store.RequestOverview(ctx, sc, store.RequestWindow{Days: days}, store.RequestRoute{})
 	if err != nil {
-		h.serverError(w, err)
-		return
+		return fmt.Errorf("request totals: %w", err)
 	}
-	failures, err := h.store.RecentQueueFailures(ctx, scope.ProjectID, 6)
+	data["Requests"], data["RequestsChart"] = requests, newRequestStatusChart("Requests"+title, requestTrend, jobChartW, dayScale)
+
+	jobs, jobTrend, err := h.store.JobRunOverview(ctx, sc, days)
 	if err != nil {
-		h.serverError(w, err)
-		return
+		return fmt.Errorf("job totals: %w", err)
 	}
-	cards := make([]projectCard, 0, len(projects))
+	data["Jobs"], data["JobsChart"] = jobs, newJobRunsChart("Job runs"+title, jobTrend)
+	return nil
+}
+
+// dashboardIssues loads the latest open issues: failed jobs apart, everything
+// else together, like the tabs of the Issues page.
+func (h *Handler) dashboardIssues(ctx context.Context, sc store.TelemetryScope, _ int, data map[string]any) error {
+	names, _ := data["Names"].(map[int64]string)
+	open := store.IssueFilter{Status: store.IssueUnresolved, ProjectID: sc.ProjectID, Environment: sc.Environment}
+	counts, err := h.store.CountIssues(ctx, open)
+	if err != nil {
+		return err
+	}
+	today := open
+	today.NewSince = time.Now().UTC().Truncate(24 * time.Hour)
+	added, err := h.store.CountIssues(ctx, today)
+	if err != nil {
+		return err
+	}
+	data["Counts"], data["NewToday"] = counts, added.Errors
+	for key, list := range map[string]store.IssueFilter{
+		"Exceptions": {Category: store.CategoryErrors, PerPage: 8},
+		"FailedJobs": {Category: store.CategoryQueue, PerPage: 6},
+	} {
+		f := open
+		f.Category, f.PerPage = list.Category, list.PerPage
+		page, err := h.store.ListIssues(ctx, f)
+		if err != nil {
+			return fmt.Errorf("recent issues: %w", err)
+		}
+		data[key] = h.issueRows(names, page.Issues)
+	}
+	return nil
+}
+
+// dashboardProjects loads the projects table: every project, or the chosen one.
+func (h *Handler) dashboardProjects(ctx context.Context, sc store.TelemetryScope, days int, data map[string]any) error {
+	projects, err := h.store.Projects(ctx)
+	if err != nil {
+		return fmt.Errorf("projects: %w", err)
+	}
+	activity, err := h.store.ProjectsActivity(ctx, days)
+	if err != nil {
+		return fmt.Errorf("project activity: %w", err)
+	}
+	rows := make([]projectRow, 0, len(projects))
 	for _, p := range projects {
-		if scope.ProjectID != 0 && p.ID != scope.ProjectID {
+		if sc.ProjectID != 0 && p.ID != sc.ProjectID {
 			continue
 		}
-		a := activity[p.ID]
-		if a == nil {
-			a = &store.ProjectActivity{ProjectID: p.ID, Days: make([]int64, 7)}
+		row := projectRow{Project: p}
+		if a := activity[p.ID]; a != nil {
+			row.Activity = *a
 		}
-		cards = append(cards, projectCard{Project: p, Activity: *a, Spark: sparkline(a.Days)})
+		if row.Activity.Events > 0 {
+			row.Spark = sparkline(row.Activity.Days)
+		}
+		rows = append(rows, row)
 	}
-	h.render(w, http.StatusOK, "overview", "", h.newPage(r, "Overview", "overview", map[string]any{
-		"ActiveProjects":   active,
-		"DisabledProjects": disabled,
-		"Stats":            stats,
-		"Range":            days,
-		"ScopeName":        names[scope.ProjectID],
-		"Chart":            newBarChart(fmt.Sprintf("Events per day, last %d days", days), trend, []string{"Errors", "Failed jobs"}),
-		"Heatmap":          newHeatmap(history, heatmapWeeks),
-		"Cards":            cards,
-		"Recent":           h.issueRows(names, recent.Issues),
-		"Failures":         failures,
-	}))
+	data["Projects"] = rows
+	return nil
 }
 
 // durationText formats milliseconds for people: 340 ms, 1.2 s, 2 min 5 s,
@@ -546,11 +594,11 @@ func uptimeText(seconds int64) string {
 	return durationText(seconds * 1000)
 }
 
-// heatmapWeeks is how many weeks the overview's activity heatmap shows.
+// heatmapWeeks is how many weeks the dashboard's activity heatmap shows.
 const heatmapWeeks = 12
 
-// projectCard is one project on the overview.
-type projectCard struct {
+// projectRow is one project on the dashboard.
+type projectRow struct {
 	Project  store.Project
 	Activity store.ProjectActivity
 	Spark    string

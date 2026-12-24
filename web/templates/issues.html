@@ -39,10 +39,9 @@
   </ul>
   {{end}}
   {{if .Data.Rows}}
-  <div class="issue-panel">
-  <form id="issue-bulk" class="results-bar" method="post" action="/issues/bulk" data-confirm="Apply this action to the selected issues?" data-bulk>
+  <form id="issue-bulk" class="table-bar" method="post" action="/issues/bulk" data-confirm="Apply this action to the selected issues?" data-bulk>
     {{template "csrf" .CSRF}}<input type="hidden" name="next" value="{{$f.ListURL}}">
-    <span class="muted small"><strong>{{.Data.First}}–{{.Data.Last}}</strong> of <strong>{{.Data.Total}}</strong> issue{{if ne .Data.Total 1}}s{{end}}<span class="bulk-count" data-bulk-count hidden></span></span>
+    <h2 id="table-count">{{template "icon" "issues"}}<span>{{.Data.Total}} issue{{if ne .Data.Total 1}}s{{end}}<span class="bulk-count" data-bulk-count hidden></span></span></h2>
     <span class="bulk-actions">
       <label class="pill"><span class="sr-only">Action for selected issues</span><select name="operation" required data-bulk-control>
         <option value="" selected disabled>Bulk action</option>
@@ -55,14 +54,13 @@
       <button class="btn btn-sm" type="submit" data-bulk-control>Apply</button>
     </span>
   </form>
-  <div class="table-wrap issue-table-wrap">
-    <table class="data-table issue-table">
+    <table class="row-table issue-table">
       <thead><tr>
         <th class="check-col"><input type="checkbox" data-select-all="issue-bulk" aria-label="Select all issues on this page"></th>
         <th class="id-col">ID</th><th class="trend-col">Trend</th><th>Issue</th>
-        <th class="num count-col"{{if eq $f.Sort "count"}} aria-sort="descending"{{end}}><a href="{{$f.SortURL "count"}}">Count{{if eq $f.Sort "count"}} <span aria-hidden="true">↓</span>{{end}}</a></th>
-        <th class="first-col"{{if eq $f.Sort "first_seen"}} aria-sort="descending"{{end}}><a href="{{$f.SortURL "first_seen"}}">First seen{{if eq $f.Sort "first_seen"}} <span aria-hidden="true">↓</span>{{end}}</a></th>
-        <th class="last-col"{{if eq $f.Sort "last_seen"}} aria-sort="descending"{{end}}><a href="{{$f.SortURL "last_seen"}}">Last seen{{if eq $f.Sort "last_seen"}} <span aria-hidden="true">↓</span>{{end}}</a></th>
+        <th class="num count-col"{{if eq $f.Sort "count"}} aria-sort="descending"{{end}}><a href="{{$f.SortURL "count"}}">Count<span class="sort-mark" aria-hidden="true">{{if eq $f.Sort "count"}}↓{{else}}↕{{end}}</span></a></th>
+        <th class="first-col"{{if eq $f.Sort "first_seen"}} aria-sort="descending"{{end}}><a href="{{$f.SortURL "first_seen"}}">First seen<span class="sort-mark" aria-hidden="true">{{if eq $f.Sort "first_seen"}}↓{{else}}↕{{end}}</span></a></th>
+        <th class="last-col"{{if eq $f.Sort "last_seen"}} aria-sort="descending"{{end}}><a href="{{$f.SortURL "last_seen"}}">Last seen<span class="sort-mark" aria-hidden="true">{{if eq $f.Sort "last_seen"}}↓{{else}}↕{{end}}</span></a></th>
         <th class="assignee-cell">Assigned</th><th class="open-col"><span class="sr-only">Open</span></th>
       </tr></thead>
       <tbody>
@@ -70,31 +68,25 @@
         <tr class="issue-row">
           <td class="check-col"><input type="checkbox" name="id" value="{{$r.ID}}" form="issue-bulk" aria-label="Select issue {{$r.ID}}"></td>
           <td class="mono issue-id id-col">{{$r.ID}}</td>
-          <td class="trend-col"><svg class="spark" viewBox="0 0 100 20" preserveAspectRatio="none" role="img" aria-label="Events per day over the last 14 days">{{range $r.Bars}}<rect x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" rx="1"{{if .Peak}} class="peak"{{end}}></rect>{{end}}</svg></td>
+          <td class="trend-col">{{template "issue_bars" $r.Bars}}</td>
           <td class="issue-message-cell" data-issue-tooltip="{{$r.Message}}">
-            {{$name := $r.ExceptionType}}{{if $r.JobName}}{{$name = $r.JobName}}{{end}}
-            <div class="issue-line"><a class="issue-name" href="/issues/{{$r.ID}}" aria-label="{{$name}}: {{$r.Message}}">{{with classNamespace $name}}<span class="issue-ns">{{.}}\</span>{{end}}<span class="issue-class">{{classShort $name}}</span></a>{{template "issue_badges" $r}}</div>
-            <p class="issue-summary">{{if $.Data.ShowProject}}<span class="issue-project">{{$r.ProjectName}}</span>{{end}}<span class="mono">{{truncate $r.Message 180}}</span></p>
-            <p class="issue-compact">{{compact $r.OccurrenceCount}} event{{if ne $r.OccurrenceCount 1}}s{{end}} · {{timeago $r.LastSeenAt}}{{if eq $r.AssignedUserID $.Data.CurrentUserID}} · Assigned to you{{end}}</p>
-            <span class="sr-only">{{$r.Culprit}}</span>
+            {{template "issue_cell" (dict "Row" $r "ShowProject" $.Data.ShowProject "User" $.Data.CurrentUserID)}}
           </td>
           <td class="num mono count-col" title="{{$r.OccurrenceCount}} events">{{compact $r.OccurrenceCount}}</td>
-          <td class="first-col"><time class="mono muted" datetime="{{isoTime $r.FirstSeenAt}}" title="{{datetime $r.FirstSeenAt}}">{{timeago $r.FirstSeenAt}}</time></td>
-          <td class="last-col"><time class="mono muted" datetime="{{isoTime $r.LastSeenAt}}" title="{{datetime $r.LastSeenAt}}">{{timeago $r.LastSeenAt}}</time></td>
+          <td class="first-col"><time class="muted" datetime="{{isoTime $r.FirstSeenAt}}" title="{{datetime $r.FirstSeenAt}}">{{timeago $r.FirstSeenAt}}</time></td>
+          <td class="last-col"><time class="muted" datetime="{{isoTime $r.LastSeenAt}}" title="{{datetime $r.LastSeenAt}}">{{timeago $r.LastSeenAt}}</time></td>
           <td class="assignee-cell">
             {{if eq $r.AssignedUserID 0}}<span class="sr-only">Unassigned</span>{{else if eq $r.AssignedUserID $.Data.CurrentUserID}}<span>You</span>{{else}}<span title="{{$r.AssignedEmail}}">{{if $r.AssignedEmail}}{{$r.AssignedEmail}}{{else}}Assigned{{end}}</span>{{end}}
             {{if or (eq $r.AssignedUserID 0) (eq $r.AssignedUserID $.Data.CurrentUserID)}}<form method="post" action="/issues/{{$r.ID}}/assign">{{template "csrf" $.CSRF}}<input type="hidden" name="next" value="{{$f.ListURL}}"><input type="hidden" name="assigned" value="{{if eq $r.AssignedUserID 0}}me{{else}}none{{end}}"><button class="assign-btn" type="submit">{{if eq $r.AssignedUserID 0}}Assign to me{{else}}Unassign{{end}}</button></form>{{end}}
           </td>
-          <td class="open-col"><a class="row-open" href="/issues/{{$r.ID}}" aria-label="Open issue {{$r.ID}}">{{template "icon" "external"}}</a></td>
+          <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
         </tr>
       {{end}}
       </tbody>
     </table>
-  </div>
   {{if or (gt .Data.Page.Page 1) .Data.Page.HasNext}}
-  <nav class="pager" aria-label="Pages"><span class="muted small">Page {{.Data.Page.Page}}</span><span class="row">{{if gt .Data.Page.Page 1}}<a class="btn" href="{{$f.PageURL (sub .Data.Page.Page 1)}}">Previous</a>{{end}}{{if .Data.Page.HasNext}}<a class="btn" href="{{$f.PageURL (add .Data.Page.Page 1)}}">Next</a>{{end}}</span></nav>
+  <nav class="row-pager" aria-label="Pages"><span class="muted small">{{.Data.First}}–{{.Data.Last}} of {{.Data.Total}}</span><span class="row">{{if gt .Data.Page.Page 1}}<a class="btn btn-sm" href="{{$f.PageURL (sub .Data.Page.Page 1)}}">Previous</a>{{end}}{{if .Data.Page.HasNext}}<a class="btn btn-sm" href="{{$f.PageURL (add .Data.Page.Page 1)}}">Next</a>{{end}}</span></nav>
   {{end}}
-  </div>
   {{else if $f.Filtered}}
   <div class="empty-state"><span class="empty-mark">{{template "icon" "search"}}</span><h2>No matching issues</h2><p>{{if $f.Q}}Nothing matches “{{truncate $f.Q 60}}” with these filters.{{else}}Nothing matches this view.{{end}}{{if and (eq .Data.Total 0) (gt .Data.Counts.All 0)}} <a href="{{$f.CategoryURL "all"}}">{{.Data.Counts.All}} in All</a>.{{end}}</p><a class="btn btn-sm" href="/issues">Clear filters</a></div>
   {{else}}

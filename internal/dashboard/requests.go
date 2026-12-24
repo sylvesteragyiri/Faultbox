@@ -187,7 +187,7 @@ func (h *Handler) requestOverview(r *http.Request, sc store.TelemetryScope, form
 	data["Summary"] = summary
 	if summary.Requests() > 0 {
 		title := " per " + form.Range.Per + ", last " + form.Range.Text
-		data["StatusChart"] = newRequestStatusChart("Requests"+title, trend, form.Range.scale)
+		data["StatusChart"] = newRequestStatusChart("Requests"+title, trend, requestChartW, form.Range.scale)
 		data["DurationChart"] = newRequestDurationChart("Request duration"+title, trend, form.Range.scale)
 	}
 	return summary, nil
@@ -308,14 +308,14 @@ const (
 )
 
 // newRequestStatusChart stacks a trend's requests by status class.
-func newRequestStatusChart(label string, trend []store.RequestPoint, scale chartScale) BarChart {
+func newRequestStatusChart(label string, trend []store.RequestPoint, width float64, scale chartScale) BarChart {
 	steps := make([]chartStep, len(trend))
 	for i, p := range trend {
 		steps[i] = chartStep{p.At, []int64{p.OK, p.ClientError, p.ServerError}}
 	}
 	c := newStackedChart(label, steps, []Series{
 		{Name: "1/2/3xx", Class: "status-success"}, {Name: "4xx", Class: "status-client"}, {Name: "5xx", Class: "status-failure"},
-	}, requestChartW, requestChartH, scale)
+	}, width, requestChartH, scale)
 	c.HideLegend = true // the card's heading is one
 	return c
 }

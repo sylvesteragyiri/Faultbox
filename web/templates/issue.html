@@ -13,21 +13,21 @@
   {{template "issue_status" .}}
 </header>
 
-<dl class="facts card" aria-label="Issue summary">
-  <div><dt>Events</dt><dd>{{compact $i.OccurrenceCount}}</dd></div>
-  <div><dt>First seen</dt><dd>{{timeago $i.FirstSeenAt}} <small>{{datetime $i.FirstSeenAt}}</small></dd></div>
-  <div><dt>Last seen</dt><dd>{{timeago $i.LastSeenAt}} <small>{{datetime $i.LastSeenAt}}</small></dd></div>
-  <div><dt>Release</dt><dd>{{if $i.LastRelease}}<span class="mono">{{$i.LastRelease}}</span> <small>{{if eq $i.FirstRelease $i.LastRelease}}first seen in this release{{else if $i.FirstRelease}}first seen in {{$i.FirstRelease}}{{end}}</small>{{else}}— <small>not reported</small>{{end}}</dd></div>
-  <div>
-    <dt>Assigned to</dt>
-    <dd>
-      {{if eq $i.AssignedUserID 0}}Nobody{{else if eq $i.AssignedUserID .Data.CurrentUserID}}You{{else}}{{if $i.AssignedEmail}}{{$i.AssignedEmail}}{{else}}A removed user{{end}}{{end}}
-      <form method="post" action="/issues/{{$i.ID}}/assign">{{template "csrf" .CSRF}}<input type="hidden" name="next" value="/issues/{{$i.ID}}"><input type="hidden" name="assigned" value="{{if eq $i.AssignedUserID .Data.CurrentUserID}}none{{else}}me{{end}}"><button class="assign-btn" type="submit">{{if eq $i.AssignedUserID .Data.CurrentUserID}}Unassign{{else}}Assign to me{{end}}</button></form>
-    </dd>
-  </div>
-</dl>
-
 <div class="issue-layout">
+  <dl class="facts card" aria-label="Issue summary">
+    <div><dt>Events</dt><dd>{{compact $i.OccurrenceCount}}</dd></div>
+    <div><dt>First seen</dt><dd>{{timeago $i.FirstSeenAt}} <small>{{datetime $i.FirstSeenAt}}</small></dd></div>
+    <div><dt>Last seen</dt><dd>{{timeago $i.LastSeenAt}} <small>{{datetime $i.LastSeenAt}}</small></dd></div>
+    <div><dt>Release</dt><dd>{{if $i.LastRelease}}<span class="mono">{{$i.LastRelease}}</span> <small>{{if eq $i.FirstRelease $i.LastRelease}}first seen in this release{{else if $i.FirstRelease}}first seen in {{$i.FirstRelease}}{{end}}</small>{{else}}— <small>not reported</small>{{end}}</dd></div>
+    <div>
+      <dt>Assigned to</dt>
+      <dd>
+        {{if eq $i.AssignedUserID 0}}Nobody{{else if eq $i.AssignedUserID .Data.CurrentUserID}}You{{else}}{{if $i.AssignedEmail}}{{$i.AssignedEmail}}{{else}}A removed user{{end}}{{end}}
+        <form method="post" action="/issues/{{$i.ID}}/assign">{{template "csrf" .CSRF}}<input type="hidden" name="next" value="/issues/{{$i.ID}}"><input type="hidden" name="assigned" value="{{if eq $i.AssignedUserID .Data.CurrentUserID}}none{{else}}me{{end}}"><button class="assign-btn" type="submit">{{if eq $i.AssignedUserID .Data.CurrentUserID}}Unassign{{else}}Assign to me{{end}}</button></form>
+      </dd>
+    </div>
+  </dl>
+
   <section class="card issue-event" id="event">
     <div class="section-head">
       <h2>{{if $v.IsSample}}Representative event{{else if $v.Newer}}Event{{else}}Latest event{{end}}</h2>
@@ -104,8 +104,11 @@
   </section>
 
   <aside class="issue-side" aria-label="Trend, environments and releases">
-    <section class="card">
-      <h2>Last 30 days</h2>
+    <section class="metric-chart-card" aria-label="Events per day">
+      <div class="metric-chart-head">
+        <div><span class="metric-chart-label">Last 30 days</span><strong class="metric-chart-value">{{compact .Data.Month}}</strong></div>
+        <div class="metric-chart-stat"><span class="metric-chart-label">Last 7 days</span><strong class="metric-chart-value">{{compact .Data.Week}}</strong></div>
+      </div>
       {{template "bar_chart" .Data.Chart}}
     </section>
     <section class="card" id="environments">
@@ -123,14 +126,14 @@
   {{$requests := or (eq $i.Category "exception") (eq $i.Category "message")}}
   {{$sel := ""}}{{with $v.Event}}{{$sel = .UUID}}{{end}}
   {{$at := .Data.EventsAt}}
-  <section class="card table-wrap issue-events" id="events">
-    <div class="section-head table-title"><h2>{{if $queue}}Failed jobs{{else}}All events{{end}}</h2><span class="muted small">Newest first</span></div>
-    <table>
+  <section class="issue-events" id="events">
+    <div class="table-bar"><h2>{{template "icon" "clock"}}{{if $queue}}Failed jobs{{else}}All events{{end}}</h2><span class="muted small">Newest first</span></div>
+    <table class="row-table">
       <thead><tr><th>{{if $queue}}Failed{{else}}Occurred{{end}}</th>{{if $queue}}<th>Outcome</th><th class="num hide-sm extra-col">Attempts</th><th class="hide-sm">Queue</th>{{end}}<th>Environment</th><th class="hide-sm{{if $queue}} extra-col{{end}}">Release</th>{{if $requests}}<th class="hide-sm">Request</th>{{end}}</tr></thead>
       <tbody>
       {{range .Data.Events}}
         <tr{{if eq .UUID $sel}} class="selected"{{end}}>
-          <td class="nowrap"><a href="/issues/{{$i.ID}}?event={{.UUID}}{{if $at}}&amp;events={{$at}}{{end}}#event"{{if eq .UUID $sel}} aria-current="true"{{end}}><time datetime="{{isoTime .OccurredAt}}" title="{{timeago .OccurredAt}}">{{datetime .OccurredAt}}</time></a></td>
+          <td class="nowrap"><a href="/issues/{{$i.ID}}?event={{.UUID}}{{if $at}}&amp;events={{$at}}{{end}}#event" class="row-text"{{if eq .UUID $sel}} aria-current="true"{{end}}><time datetime="{{isoTime .OccurredAt}}">{{datetime .OccurredAt}}</time></a> <span class="muted hide-sm">{{timeago .OccurredAt}}</span></td>
           {{if $queue}}
           <td>{{with .JobKind}}{{template "job_kind" .}}{{end}}</td>
           <td class="num hide-sm extra-col">{{if .JobAttempts}}{{.JobAttempts}}{{else}}<span class="muted">—</span>{{end}}</td>
@@ -144,11 +147,11 @@
       </tbody>
     </table>
     {{if or .Data.MoreEvents $at}}
-    <nav class="pager" aria-label="Event pages">
+    <nav class="row-pager" aria-label="Event pages">
       <span class="muted small">{{add $at 1}}–{{add $at (len .Data.Events)}}</span>
       <span class="row">
-        {{if $at}}<a class="btn" href="/issues/{{$i.ID}}?events={{.Data.EventsPrev}}{{with $sel}}&amp;event={{.}}{{end}}#events">Newer</a>{{end}}
-        {{if .Data.MoreEvents}}<a class="btn" href="/issues/{{$i.ID}}?events={{.Data.EventsNext}}{{with $sel}}&amp;event={{.}}{{end}}#events">Older</a>{{end}}
+        {{if $at}}<a class="btn btn-sm" href="/issues/{{$i.ID}}?events={{.Data.EventsPrev}}{{with $sel}}&amp;event={{.}}{{end}}#events">Newer</a>{{end}}
+        {{if .Data.MoreEvents}}<a class="btn btn-sm" href="/issues/{{$i.ID}}?events={{.Data.EventsNext}}{{with $sel}}&amp;event={{.}}{{end}}#events">Older</a>{{end}}
       </span>
     </nav>
     {{end}}

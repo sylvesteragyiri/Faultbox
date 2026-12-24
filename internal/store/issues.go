@@ -158,12 +158,6 @@ func (s *Store) AssignIssues(ctx context.Context, ids []int64, userID int64) err
 	})
 }
 
-// IssueStats are the overview counters.
-type IssueStats struct {
-	Total, Unresolved, NewToday int64
-	Events, QueueFailures       int64
-}
-
 // CountOpenIssues counts unresolved issues for the sidebar badge.
 func (s *Store) CountOpenIssues(ctx context.Context, projectID int64, environment string) (int64, error) {
 	query, args := `SELECT COUNT(*) FROM issues i WHERE i.status = ?`, []any{IssueUnresolved}
@@ -178,24 +172,6 @@ func (s *Store) CountOpenIssues(ctx context.Context, projectID int64, environmen
 	var count int64
 	err := s.reader.QueryRowContext(ctx, query, args...).Scan(&count)
 	return count, err
-}
-
-// Stats counts issues and events across all projects.
-// Stats counts issues and events, for every project or one (projectID > 0).
-func (s *Store) Stats(ctx context.Context, projectID int64) (IssueStats, error) {
-	var st IssueStats
-	dayStart := s.now().UTC().Truncate(24 * time.Hour).UnixMilli()
-	query := `SELECT COUNT(*), COALESCE(SUM(status = 'unresolved'), 0), COALESCE(SUM(first_seen_at >= ?), 0),
-	                 COALESCE(SUM(occurrence_count), 0), COALESCE(SUM(CASE WHEN category = 'queue_failure' THEN occurrence_count ELSE 0 END), 0)
-	            FROM issues`
-	args := []any{dayStart}
-	if projectID > 0 {
-		query += ` WHERE project_id = ?`
-		args = append(args, projectID)
-	}
-	err := s.reader.QueryRowContext(ctx, query, args...).
-		Scan(&st.Total, &st.Unresolved, &st.NewToday, &st.Events, &st.QueueFailures)
-	return st, err
 }
 
 // StoredEvent is one occurrence, as stored.

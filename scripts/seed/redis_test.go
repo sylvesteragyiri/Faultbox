@@ -10,12 +10,20 @@ import (
 )
 
 // The demo servers show every state of the Redis page, and seeding them again
-// neither fails nor doubles their history.
+// neither fails nor doubles their history. Their load follows the time of day,
+// so it is seeded at the quietest hour and the busiest.
 func TestSeededRedisFillsThePage(t *testing.T) {
+	midnight := time.Now().UTC().Truncate(24 * time.Hour).Add(-24 * time.Hour)
+	t.Run("night", func(t *testing.T) { testSeededRedis(t, midnight.Add(3*time.Hour)) })
+	t.Run("day", func(t *testing.T) { testSeededRedis(t, midnight.Add(15*time.Hour)) })
+}
+
+func testSeededRedis(t *testing.T, now time.Time) {
+	t.Helper()
 	ctx := t.Context()
 	st := testutil.OpenStore(t)
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: deterministic demo data, not security
-	servers, checks, err := seedRedis(ctx, st, rng, 7)
+	servers, checks, err := seedRedis(ctx, st, rng, now, 7)
 	if err != nil || servers != len(redisSpecs) || checks < 4*7*280 {
 		t.Fatalf("%d servers, %d checks, %v", servers, checks, err)
 	}
@@ -45,7 +53,7 @@ func TestSeededRedisFillsThePage(t *testing.T) {
 	if err != nil || len(trends) != len(redisSpecs) {
 		t.Fatalf("%d trends, %v", len(trends), err)
 	}
-	if servers, checks, err := seedRedis(ctx, st, rng, 7); err != nil || servers != 0 || checks != 0 {
+	if servers, checks, err := seedRedis(ctx, st, rng, now, 7); err != nil || servers != 0 || checks != 0 {
 		t.Errorf("seeding again: %d servers, %d checks, %v", servers, checks, err)
 	}
 }

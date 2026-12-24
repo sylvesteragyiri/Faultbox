@@ -388,7 +388,6 @@ img, svg { max-width: 100%; }
   padding: 1.25rem 1.35rem;
   box-shadow: var(--shadow-sm);
 }
-.project-card.card { padding: 0; }
 .card > :last-child { margin-bottom: 0; }
 .card > h2:first-child {
   margin: -1.25rem -1.35rem 1.1rem; padding: .85rem 1.35rem;
@@ -791,7 +790,6 @@ fieldset .check input { flex: none; margin-top: .12rem; }
 
 /* ---- issue cards ---- */
 .issue-results { display: grid; gap: .9rem; }
-.results-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .issue-list { display: grid; gap: .9rem; }
 .issue-card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
@@ -827,48 +825,14 @@ fieldset .check input { flex: none; margin-top: .12rem; }
 .issue-stats dt { color: var(--muted); flex: none; }
 .issue-stats dd { margin: 0; text-align: right; min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* ---- project cards ---- */
 .stack-sm { display: grid; gap: .75rem; }
 .stack-sm > .section-head { margin: 0; }
-.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 1.1rem; }
-.project-card { padding: 0; display: grid; overflow: hidden; }
-.project-card-head { display: flex; gap: .75rem; align-items: flex-start; padding: 1rem 1.15rem .85rem; }
-.project-mark {
-  flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
-  background: var(--accent-soft); color: var(--accent);
-}
-.project-card-title { min-width: 0; display: grid; gap: .3rem; }
-.env-row { display: flex; flex-wrap: wrap; gap: .3rem; }
-.env-pill {
-  font-size: .62rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
-  color: var(--accent); background: var(--accent-softer); border: 1px solid var(--accent-soft);
-  padding: .05rem .45rem; border-radius: 6px;
-}
-.env-pill.env-any { color: var(--muted); background: var(--surface-2); border-color: var(--border); }
-.project-card-metrics { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border); }
-.metric { display: grid; gap: .15rem; padding: .75rem 1.15rem; }
-.metric + .metric { border-left: 1px solid var(--border); }
-.metric-label { font-size: .66rem; font-weight: 550; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
-.metric-value { font-size: 1.45rem; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: .4rem; }
 .delta { font-size: .78rem; font-weight: 600; letter-spacing: 0; }
 .delta-up { color: var(--danger); }
 .delta-down { color: var(--ok); }
-.project-spark { padding: 0 1.15rem .6rem; }
-.spark-line { width: 100%; height: 44px; display: block; overflow: visible; }
-.spark-line polyline { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.spark-axis { display: flex; justify-content: space-between; font-size: .62rem; font-weight: 550; letter-spacing: .06em; text-transform: uppercase; margin-top: .3rem; }
-.project-spark > p { margin: .9rem 0 .4rem; }
-.project-card-foot { display: flex; align-items: center; gap: 1rem; padding: .6rem 1.15rem; border-top: 1px solid var(--border); background: var(--surface-2); }
-.project-card-foot a, .project-card-foot .link-button { display: inline-flex; align-items: center; gap: .35rem; color: var(--text-2); font-size: .8rem; font-weight: 500; }
-.project-card-foot a .icon, .project-card-foot .link-button .icon { width: 15px; height: 15px; color: var(--muted); }
-.project-card-foot a:hover, .project-card-foot a:hover .icon,
-.project-card-foot .link-button:hover, .project-card-foot .link-button:hover .icon { color: var(--accent); }
 /* scope_link: a link-looking button that switches the sidebar scope. */
 .scope-link-form { display: inline-flex; margin: 0; }
 .link-button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.link-button.issue-title { color: var(--text); }
-.link-button.issue-title:hover { color: var(--accent); }
-.push-right { margin-left: auto; }
 
 /* ---- heatmap ---- */
 .heat-svg { width: 100%; max-width: 440px; margin: 0 auto; }
@@ -987,14 +951,6 @@ label { font-size: .82rem; gap: .3rem; }
 .issue-card-side { padding: .65rem 1rem .75rem; gap: .55rem; }
 .issue-card-side .spark { height: 30px; }
 .issue-stats { font-size: .76rem; gap: .2rem .9rem; }
-.project-grid { gap: .85rem; }
-.project-card-head { padding: .8rem 1rem .7rem; gap: .65rem; }
-.project-mark { width: 30px; height: 30px; border-radius: 8px; }
-.metric { padding: .6rem 1rem; }
-.metric-value { font-size: 1.25rem; }
-.project-spark { padding: 0 1rem .5rem; }
-.spark-line { height: 34px; }
-.project-card-foot { padding: .45rem 1rem; }
 .frame { padding: .4rem .8rem; }
 .login { padding: 1.9rem 1.75rem; }
 
@@ -1165,11 +1121,12 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .facts small { display: block; color: var(--muted); font-size: .72rem; font-weight: 400; }
 .facts form { font-size: .72rem; font-weight: 400; }
 
-/* The event comes first on every screen; its list goes last on small ones. */
+/* The event comes first; on small screens the facts go above it and its list last. */
 .issue-layout {
   display: grid; gap: 1rem; align-items: start;
-  grid-template: "event side" auto "events side" 1fr / minmax(0, 1fr) clamp(280px, 27%, 380px);
+  grid-template: "event facts" auto "event side" auto "events side" 1fr / minmax(0, 1fr) clamp(280px, 27%, 380px);
 }
+.issue-layout > .facts { grid-area: facts; }
 .issue-event { grid-area: event; min-width: 0; scroll-margin-top: 4.5rem; }
 .issue-events { grid-area: events; min-width: 0; scroll-margin-top: 4.5rem; }
 .issue-side { grid-area: side; min-width: 0; display: grid; gap: 1rem; }
@@ -1185,11 +1142,38 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .part-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .5rem; }
 .card-part .part-head h3 { margin: 0; }
 .kv td > pre { margin: 0; padding: 0; border: 0; background: none; font-size: inherit; white-space: pre-wrap; }
-.event-request { overflow-wrap: anywhere; }
+.issue-events .table-bar { margin: .2rem 0; }
+.issue-events .row-text + .muted { margin-left: .5rem; }
+.issue-events .event-request { white-space: normal; overflow-wrap: anywhere; }
+.row-table tr.selected td, .row-table tr.selected td:first-child { background: none; box-shadow: none; }
+.row-table tr.selected::before { border-color: var(--accent); background: var(--accent-softer); }
 /* The list's room depends on the column it is in, not only on the window. */
 .issue-events { container-type: inline-size; }
 @container (max-width: 690px) { .issue-events .extra-col { display: none; } }
 @container (max-width: 400px) { .issue-events > table:not(.kv) :is(th, td):not(:first-child) { padding-inline: .45rem; } }
+
+/* ---- dashboard: tables beside the failing jobs and the activity grid ---- */
+.home-layout { display: grid; gap: 1rem; align-items: start; grid-template-columns: minmax(0, 1fr) clamp(280px, 27%, 380px); }
+.home-main, .home-side { min-width: 0; display: grid; gap: 1rem; }
+.home-main .table-bar { margin: .2rem 0; }
+.home-main .table-bar .row { gap: 1rem; }
+.side-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .5rem; }
+.side-head h2 { margin: 0; font-size: .9rem; font-weight: 600; }
+.due-list.fail-list li { flex-wrap: wrap; gap: .1rem .6rem; padding: .5rem 0; }
+.fail-list .row-text { flex: 1 1 0; }
+.due-list.fail-list li > p { flex: 1 1 100%; min-width: 0; margin: 0; overflow: hidden; font-size: .74rem; text-overflow: ellipsis; }
+.fail-list li:last-child { padding-bottom: .2rem; }
+.row-button { color: var(--text); font-size: .83rem; font-weight: 600; }
+.project-settings a { position: relative; z-index: 1; width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); } /* above the row's button */
+.project-settings a:hover { color: var(--text); }
+.project-settings .icon { width: 15px; height: 15px; }
+a.metric-chart-label:hover { color: var(--accent); }
+.metric-chart-label .icon { width: 11px; height: 11px; }
+@media (max-width: 1120px) {
+  .home-layout { grid-template-columns: minmax(0, 1fr); }
+  .home-main .issue-table :is(th, td):nth-child(2) { padding-left: .9rem; } /* first once the trend is hidden */
+  .home-side { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); align-items: start; }
+}
 
 /* ---- telemetry pages: Jobs, Commands, Notifications, Mail, Cache ---- */
 .reason-cell { width: 100%; overflow-wrap: anywhere; }
@@ -1260,66 +1244,49 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .filter-chip:hover { text-decoration: none; border-color: var(--accent); }
 .filter-chip .muted { color: inherit; opacity: .75; }
 
-/* Count and bulk actions, table and pager in one card. The card doesn't clip,
-   so the last row's tooltip can hang below it. */
-.issue-panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
-.issue-panel .results-bar { min-height: 46px; margin: 0; padding: .45rem .7rem; border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; transition: background .15s var(--ease); }
-.issue-panel .results-bar.has-selection { background: var(--accent-soft); }
-.issue-panel .results-bar strong { color: var(--text); font-variant-numeric: tabular-nums; }
-.issue-panel .bulk-actions select { height: 28px; border-radius: 7px; }
-.issue-panel .bulk-actions .btn { height: 28px; }
-.issue-panel .pager { border-radius: 0 0 var(--radius) var(--radius); }
 .bulk-actions { display: inline-flex; align-items: center; gap: .35rem; }
 .bulk-actions select:disabled, .bulk-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
-.bulk-count { color: var(--text); font-weight: 600; }
-.issue-table-wrap { overflow: visible; }
-.data-table { width: 100%; border-collapse: separate; border-spacing: 0; }
-.data-table thead th { position: sticky; top: 0; z-index: 1; padding: .55rem .5rem; border-bottom: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: .64rem; font-weight: 550; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
-.data-table thead th a { color: inherit; }
-.data-table thead th a[aria-current="true"] { color: var(--text); }
-.data-table tbody td { padding: .5rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.data-table tbody tr:last-child td { border-bottom: 0; }
-.data-table tbody tr:hover { background: var(--surface-2); }
+.bulk-actions select { height: 28px; border-radius: 7px; }
+.bulk-actions .btn { height: 28px; }
+.bulk-count { color: var(--accent); }
 .table-wrap > table:not(.kv) th, .table-wrap > table:not(.kv) td { padding: .5rem .7rem; vertical-align: middle; }
 .table-wrap > table:not(.kv) :is(th, td):first-child { padding-left: 1.1rem; }
 .table-wrap > table:not(.kv) :is(th, td):last-child { padding-right: 1.1rem; }
 .table-wrap > table:not(.kv) thead th { background: var(--surface-2); font-size: .65rem; font-weight: 550; text-transform: uppercase; letter-spacing: .055em; }
 .table-wrap > table:not(.kv) tbody tr:hover { background: var(--surface-2); }
 .table-wrap > table:not(.kv) tbody tr:last-child td { border-bottom: 0; }
-/* Fixed layout: the issue column takes what the others leave, so a long
-   message is cut short instead of pushing columns off the page. */
-.issue-table { table-layout: fixed; }
-.issue-table .check-col { width: 36px; padding-inline: .7rem .2rem; }
+/* The issue column takes what the others leave, so a long message is cut
+   short instead of pushing columns off the page. */
+.issue-table .issue-message-cell { width: 100%; max-width: 0; white-space: normal; }
+.issue-table thead { position: sticky; z-index: 3; top: 0; background: var(--bg); }
+.issue-table :is(.check-col, .assignee-cell) :is(input, form) { position: relative; z-index: 1; } /* above the row's link */
+.issue-table tbody tr:is(:hover, :focus-within) { z-index: 2; } /* its tooltip, over the next rows */
+.issue-table tbody tr:hover::before { background: var(--surface-2); }
+.issue-table tbody tr:has(input[name="id"]:checked)::before { border-color: var(--accent); background: var(--accent-softer); }
+.issue-table .trend-col .spark { width: 60px; height: 20px; }
+.issue-table .check-col { padding-right: .2rem; }
 .issue-table input[type="checkbox"] { display: block; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
-.issue-table tbody tr:has(input[name="id"]:checked) { background: var(--accent-softer); }
-.issue-table thead th[aria-sort] a { color: var(--text); font-weight: 650; }
-.id-col { width: 52px; }
 .issue-id { color: var(--text-2); font-size: .76rem; }
-.trend-col { width: 84px; }
-.trend-col .spark { display: block; width: 60px; height: 20px; }
-.count-col { width: 78px; }
-.first-col, .last-col { width: 122px; white-space: nowrap; }
-.assignee-cell { width: 122px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; }
+.assignee-cell { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; }
 .assignee-cell form { display: inline; }
 .assignee-cell span:not(.sr-only) + form { margin-left: .4rem; }
 .issue-line { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .5rem; }
 .issue-name { min-width: 0; color: var(--text); font-size: .83rem; font-weight: 600; overflow-wrap: anywhere; }
-.issue-name:focus-visible { outline-offset: 1px; }
 .issue-ns { color: var(--muted); font-weight: 450; }
 .issue-class { display: inline-block; max-width: 100%; } /* wraps after the namespace, not inside the name */
 .issue-summary .mono { font-size: .93em; }
 .issue-summary { margin: .1rem 0 0; overflow: hidden; color: var(--muted); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
 .issue-project { margin-right: .5rem; color: var(--text-2); font-weight: 500; }
 .issue-compact { display: none; margin: .2rem 0 0; color: var(--muted); font-size: .74rem; }
-.issue-message-cell { position: relative; }
 .issue-message-cell:not([data-fits]):focus-within::after, .issue-message-cell:not([data-fits]):hover::after {
-  content: attr(data-issue-tooltip); position: absolute; z-index: 8; left: .4rem; top: calc(100% - .2rem);
+  content: attr(data-issue-tooltip); position: absolute; z-index: 8;
   width: min(460px, 70vw); max-height: 220px; overflow: auto; padding: .65rem .75rem;
   border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-2); color: var(--text-2);
   box-shadow: var(--shadow-lg); font: .72rem/1.45 var(--mono); white-space: normal; overflow-wrap: anywhere;
   animation: tip-in .12s .3s both; /* not while the pointer only passes over */
 }
 @keyframes tip-in { from { opacity: 0; } }
+.issue-table tr:not(:hover, :focus-within) .assign-btn { color: var(--muted); } /* one a row is a lot of blue */
 .assign-btn { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
 .assign-btn:hover { text-decoration: underline; }
 .open-col { width: 42px; text-align: center; }
@@ -1414,6 +1381,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 /* The outline is the row's, so it holds whichever columns a screen leaves out. */
 .row-table tr::before { content: ""; position: absolute; z-index: -1; inset: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .row-table thead tr::before { background: var(--surface-2); }
+.row-table tbody tr:hover { background: none; } /* it would square off the corners */
 .row-table :is(th, td) { height: 36px; padding: .34rem .7rem; border: 0; background: none; vertical-align: middle; white-space: nowrap; }
 .row-table thead th { height: 30px; background: none; }
 .row-table :is(th, td):first-child { padding-left: .9rem; }
@@ -1426,7 +1394,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .row-table .spark { width: 110px; max-width: none; height: 22px; }
 .row-table .sort-mark { opacity: .45; }
 .row-table [aria-sort] .sort-mark { opacity: 1; }
-.row-table tbody tr:has(a.row-text):hover::before { background: var(--surface-2); }
+.row-table tbody tr:has(a.row-text, .row-button):hover::before { background: var(--surface-2); }
 .row-table tbody tr:hover .row-open { border-color: var(--border-strong); color: var(--text); }
 .row-cell { width: 100%; max-width: 0; }
 .row-line { display: flex; align-items: center; gap: .6rem; min-width: 0; }
@@ -1436,10 +1404,10 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .row-table .tag { flex: none; vertical-align: middle; }
 .row-line .badge { flex: none; position: relative; z-index: 1; } /* its tooltip, above the row's link */
 .row-line .row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-a.row-text::after { content: ""; position: absolute; inset: 0; border-radius: 6px; } /* the whole row opens its page */
+a.row-text::after, .issue-name::after, .row-button::after { content: ""; position: absolute; inset: 0; border-radius: 6px; } /* the whole row opens its page */
 a.row-text:hover { text-decoration: none; }
-a.row-text:focus-visible { outline: 0; }
-a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
+a.row-text:focus-visible, .issue-name:focus-visible, .row-button:focus-visible { outline: 0; }
+a.row-text:focus-visible::after, .issue-name:focus-visible::after, .row-button:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
 .row-table tbody .reason-cell { padding-block: .5rem; white-space: normal; }
 .row-table .reason { font-size: .78rem; }
 .last-run { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
@@ -1476,10 +1444,22 @@ a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offse
 .legend .swatch.warning { background: var(--status-client); }
 .legend .swatch.failure { background: var(--status-failure); }
 
+/* Beside the event, the facts are a list of names and values. */
+@media (min-width: 1121px) {
+  .issue-layout > .facts { display: grid; gap: 0; padding-block: .35rem; }
+  .issue-layout > .facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; }
+  .issue-layout > .facts > div + div { border-top: 1px solid var(--border); }
+  .issue-layout > .facts dt { flex: none; }
+  .issue-layout > .facts dd { margin: 0; font-size: .82rem; text-align: end; }
+}
 /* The issue table drops its least useful columns first. */
 @media (max-width: 1120px) {
-  .issue-layout { grid-template: "event" auto "side" auto "events" auto / minmax(0, 1fr); }
-  .issue-side { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); align-items: start; }
+  .issue-layout { grid-template: "facts" auto "event" auto "side" auto "events" auto / minmax(0, 1fr); }
+  .issue-side { align-items: start; }
+}
+@media (min-width: 641px) and (max-width: 1120px) {
+  .issue-side { grid-template: auto 1fr / repeat(2, minmax(0, 1fr)); }
+  .issue-side > :first-child { grid-row: span 2; } /* the chart, beside both lists */
 }
 /* On the Jobs tables the name gives way first, then the least useful columns. */
 #run-results .issue-cell { width: 45%; max-width: 0; overflow-wrap: anywhere; }

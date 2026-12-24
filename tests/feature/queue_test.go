@@ -152,15 +152,6 @@ func issuePathFrom(t *testing.T, body string) string {
 	return m[1]
 }
 
-func TestOverviewLinksToFailedJobs(t *testing.T) {
-	t.Parallel()
-	a := appWithIssues(t)
-	body := a.Get("/").Body
-	if !contains(body, `href="/queue-failures"`) || !failedJobLinkRe.MatchString(body) {
-		t.Error("overview should link the failed-jobs counter and recent failures to the queue pages")
-	}
-}
-
 func TestProjectQueueDashboardLink(t *testing.T) {
 	t.Parallel()
 	a := appWithIssues(t)

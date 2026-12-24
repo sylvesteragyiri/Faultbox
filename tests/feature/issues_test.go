@@ -305,23 +305,34 @@ func TestResolveIgnoreReopen(t *testing.T) {
 	}
 }
 
-func TestOverviewShowsTrendAndRecent(t *testing.T) {
+func TestDashboardShowsTrendAndRecent(t *testing.T) {
 	t.Parallel()
 	a := appWithIssues(t)
+	// The same job failing again is still one failing job.
+	_, key := testutil.NewProjectKey(t, a.Store(), "Admin")
+	for range 2 {
+		a.PostEvent(queuePath, key, testutil.Stamp(testutil.Fixture(t, "job_timeout")))
+	}
+	a.WaitProcessed()
 
 	body := a.Get("/").Body
-	for _, want := range []string{
-		`class="chart-svg"`, `class="legend"`, "Errors", "Failed jobs", // two-series chart with a legend
-		`data-tip="`, "Show as table",
-		"Recent issues", "ModelNotFoundException",
-		"Recent failed jobs", "SyncInvoiceToXero",
-	} {
-		if !contains(body, want) {
-			t.Errorf("overview is missing %q", want)
+	exceptions, failing, found := strings.Cut(body, `id="failing-heading"`)
+	if !found {
+		t.Fatal("no list of failing jobs")
+	}
+	for _, want := range []string{`class="chart-svg"`, `data-tip="`, "Failed jobs", "Recent exceptions", "ModelNotFoundException", "new today"} {
+		if !contains(exceptions, want) {
+			t.Errorf("dashboard is missing %q", want)
 		}
 	}
-	if n := strings.Count(body, `class="bar"`); n != 30 {
-		t.Errorf("%d day columns, want 30", n)
+	if contains(exceptions, "SyncInvoiceToXero") {
+		t.Error("failed jobs have a list of their own")
+	}
+	if n := strings.Count(failing, ">SyncInvoiceToXero</a>"); n != 2 { // one per project
+		t.Errorf("the failing job is listed %d times, want once per project", n)
+	}
+	if !contains(failing, "2 events") || !issueLinkRe.MatchString(failing) || !contains(body, `href="/queue-failures"`) {
+		t.Error("failing jobs should show how often they failed and link to their issue and the queue pages")
 	}
 }
 
@@ -399,7 +410,7 @@ func TestIssueListCountsAndColumns(t *testing.T) {
 	body := a.Get("/issues").Body
 	for _, want := range []string{
 		tab("Exceptions", 4), tab("Failed jobs", 2), tab("Notifications", 0), tab("All", 6),
-		"<strong>1–4</strong> of <strong>4</strong> issues",
+		"<span>4 issues<",
 		`<th class="last-col" aria-sort="descending">`,
 	} {
 		if !contains(body, want) {

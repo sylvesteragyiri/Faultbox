@@ -81,3 +81,15 @@
 <p class="muted">{{.Empty}}</p>
 {{end}}
 {{end}}
+
+{{/* issue_bars is an issue's trend, and issue_cell what it is: its name,
+     project and message. Used by the Issues page and the dashboard.
+     Args of issue_cell: Row, ShowProject, User (the signed-in user's ID). */}}
+{{define "issue_bars"}}<svg class="spark" viewBox="0 0 100 20" preserveAspectRatio="none" role="img" aria-label="Events per day over the last 14 days">{{range .}}<rect x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" rx="1"{{if .Peak}} class="peak"{{end}}></rect>{{end}}</svg>{{end}}
+{{define "issue_cell"}}{{$r := .Row}}
+{{$name := $r.ExceptionType}}{{if $r.JobName}}{{$name = $r.JobName}}{{end}}
+<div class="issue-line"><a class="issue-name" href="/issues/{{$r.ID}}" aria-label="{{$name}}: {{$r.Message}}">{{with classNamespace $name}}<span class="issue-ns">{{.}}\</span>{{end}}<span class="issue-class">{{classShort $name}}</span></a>{{template "issue_badges" $r}}</div>
+<p class="issue-summary">{{if .ShowProject}}<span class="issue-project">{{$r.ProjectName}}</span>{{end}}<span class="mono">{{truncate $r.Message 180}}</span></p>
+<p class="issue-compact">{{compact $r.OccurrenceCount}} event{{if ne $r.OccurrenceCount 1}}s{{end}} · {{timeago $r.LastSeenAt}}{{if eq $r.AssignedUserID .User}} · Assigned to you{{end}}</p>
+<span class="sr-only">{{$r.Culprit}}</span>
+{{end}}

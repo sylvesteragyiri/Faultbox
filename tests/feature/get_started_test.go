@@ -29,7 +29,7 @@ func TestGetStartedShownUntilFirstProject(t *testing.T) {
 		}
 	}
 	// Empty metrics and charts would only push the steps down the page.
-	for _, not := range []string{`class="stats"`, "Events per day", "Recent issues"} {
+	for _, not := range []string{`job-charts`, "Events per day", "Recent exceptions"} {
 		if contains(body, not) {
 			t.Errorf("get started page should not show %q", not)
 		}
@@ -51,7 +51,7 @@ func TestGetStartedShownUntilFirstProject(t *testing.T) {
 		t.Error("key page should say how to send a test event")
 	}
 	body = a.Get("/").Body
-	if contains(body, "<h1>Get started</h1>") || !contains(body, `class="stats"`) {
+	if contains(body, "<h1>Get started</h1>") || !contains(body, `job-charts`) {
 		t.Error("the overview should replace the get started page once a project exists")
 	}
 	if contains(body, "Every project is disabled") {
@@ -71,7 +71,7 @@ func TestOverviewWithOnlyDisabledProjects(t *testing.T) {
 	}
 
 	body := a.Get("/").Body
-	if !contains(body, "Every project is disabled") || !contains(body, `class="stats"`) {
+	if !contains(body, "Every project is disabled") || !contains(body, `job-charts`) {
 		t.Error("overview should keep its data and say that every project is disabled")
 	}
 	if contains(body, "<h1>Get started</h1>") {

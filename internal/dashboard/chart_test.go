@@ -175,3 +175,15 @@ func TestSideChartLabelsDoNotOverlap(t *testing.T) {
 		}
 	}
 }
+
+// A label a week would leave a chart of seven days with only today's.
+func TestShortChartsStillLabelTheirAxis(t *testing.T) {
+	days := make([]store.DayCount, 7)
+	for i := range days {
+		days[i].Day = time.Date(2026, 11, 3+i, 0, 0, 0, 0, time.UTC)
+	}
+	c := newSizedBarChart("Events", days, []string{"Errors"}, jobChartW, requestChartH)
+	if n := len(c.XLabels); n != 4 || c.XLabels[0].Label != "3 Nov" || c.XLabels[n-1].Label != "9 Nov" {
+		t.Errorf("labels = %+v, want every second day up to the last", c.XLabels)
+	}
+}

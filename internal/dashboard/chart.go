@@ -197,6 +197,10 @@ func newStackedChart(label string, steps []chartStep, series []Series, width, he
 		c.Ticks = append(c.Ticks, Tick{Y: round1(c.PlotBottom - scale(v)), Label: compact(v)})
 	}
 
+	every := axis.every
+	if every >= len(steps) {
+		every = 2 // a week of days would only name today
+	}
 	slot := (c.PlotRight - c.PlotLeft) / float64(max(len(steps), 1))
 	barW := math.Min(maxBarWidth, math.Floor(slot*0.62))
 	for i, s := range steps {
@@ -245,7 +249,7 @@ func newStackedChart(label string, steps []chartStep, series []Series, width, he
 		c.Rows = append(c.Rows, row)
 
 		// Labels are counted back from the latest step, so it always has one.
-		if (len(steps)-1-i)%axis.every == 0 {
+		if (len(steps)-1-i)%every == 0 {
 			c.XLabels = append(c.XLabels, XLabel{X: round1(x + barW/2), Label: s.At.Format(axis.label)})
 		}
 	}

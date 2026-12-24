@@ -56,11 +56,11 @@ var redisSpecs = []redisSpec{
 		memory: func(time.Duration, float64) float64 { return 31 * mib }},
 }
 
-// seedRedis stores a check every five minutes for the last `days` days. A
+// seedRedis stores a check every five minutes for the `period` days up to now. A
 // server that is already there is left alone.
-func seedRedis(ctx context.Context, st *store.Store, rng *rand.Rand, period int) (servers, checks int, err error) {
+func seedRedis(ctx context.Context, st *store.Store, rng *rand.Rand, now time.Time, period int) (servers, checks int, err error) {
 	defer st.SetClock(time.Now)
-	now := time.Now().UTC()
+	now = now.UTC()
 	for _, spec := range redisSpecs {
 		id, err := st.SaveRedisTarget(ctx, store.RedisTarget{
 			Name: spec.name, Endpoint: []byte("demo"), Enabled: spec.paused == 0, AlertEnabled: spec.alerts,
@@ -87,7 +87,7 @@ func seedRedis(ctx context.Context, st *store.Store, rng *rand.Rand, period int)
 			st.SetClock(func() time.Time { return at })
 			if err := st.RecordRedisCheck(ctx, store.RedisSample{
 				TargetID: id, SampledAt: at, UsedMemory: used, MaxMemory: spec.limit,
-				ConnectedClients: int64(spec.clients * (0.35 + 0.65*load) * (0.9 + 0.2*rng.Float64())),
+				ConnectedClients: max(1, int64(spec.clients*(0.35+0.65*load)*(0.9+0.2*rng.Float64()))), // the check itself is one
 				KeyCount:         int64(float64(used) / 1024 / spec.keyKiB), UptimeSeconds: int64(up.Seconds()),
 			}, ""); err != nil {
 				return servers, checks, fmt.Errorf("store a check of %s: %w", spec.name, err)

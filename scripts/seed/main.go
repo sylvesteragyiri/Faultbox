@@ -398,7 +398,7 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 		fmt.Printf("Seeded %d Octane reports for %s\n", reports, projects[octaneProject].name)
 	}
 	if o.redis {
-		servers, checks, err := seedRedis(ctx, st, rng, days)
+		servers, checks, err := seedRedis(ctx, st, rng, time.Now(), days)
 		if err != nil {
 			return fmt.Errorf("seed Redis servers: %w", err)
 		}

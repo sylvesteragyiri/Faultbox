@@ -24,6 +24,39 @@ func newEvent(projectID int64, fingerprint string, at time.Time) store.NewEvent 
 	}
 }
 
+// An event that arrives late, after a retry, must not pass for the latest one.
+func TestIssueReleasesFollowTheEventsTimes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := testutil.OpenStore(t)
+	p, _ := testutil.NewProjectKey(t, st, "App")
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	for _, step := range []struct {
+		minute      int
+		release     string
+		first, last string
+	}{
+		{10, "", "", ""},
+		{5, "1.1", "1.1", "1.1"}, // the only release known so far
+		{20, "1.2", "1.1", "1.2"},
+		{15, "1.1", "1.1", "1.2"}, // late
+		{1, "1.0", "1.0", "1.2"},  // the earliest of all, later still
+		{30, "", "1.0", "1.2"},    // without a release
+		{0, "", "1.0", "1.2"},
+	} {
+		e := newEvent(p.ID, "fp", t0.Add(time.Duration(step.minute)*time.Minute))
+		e.Release = step.release
+		results, err := st.IngestBatch(ctx, []store.NewEvent{e})
+		if err != nil {
+			t.Fatal(err)
+		}
+		is, err := st.Issue(ctx, results[0].IssueID)
+		if err != nil || is.FirstRelease != step.first || is.LastRelease != step.last {
+			t.Fatalf("after minute %d (%q): first %q, last %q, %v; want %q, %q", step.minute, step.release, is.FirstRelease, is.LastRelease, err, step.first, step.last)
+		}
+	}
+}
+
 func TestIngestBatchGroupsAndCounts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -171,8 +204,8 @@ func TestQueueFailureRowsAreStored(t *testing.T) {
 	if issue.Category != "queue_failure" || issue.JobName != "App\\Jobs\\Sync" {
 		t.Fatalf("issue = %+v", issue)
 	}
-	if stats, _ := st.Stats(ctx, 0); stats.QueueFailures != 1 || stats.Unresolved != 1 || stats.NewToday != 1 {
-		t.Fatalf("stats = %+v", stats)
+	if counts, err := st.CountIssues(ctx, store.IssueFilter{Status: store.IssueUnresolved}); err != nil || counts.Queue != 1 || counts.All != 1 {
+		t.Fatalf("counts = %+v, %v", counts, err)
 	}
 }
 

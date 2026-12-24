@@ -85,7 +85,7 @@ func TestScopeSwitcherScopesTheDashboard(t *testing.T) {
 
 	// The overview follows the scope too.
 	home = a.Get("/").Body
-	if !contains(home, "TypeError") || contains(home, "ModelNotFoundException") || strings.Count(home, `class="project-card card"`) != 1 {
+	if !contains(home, "TypeError") || contains(home, "ModelNotFoundException") || strings.Count(home, "row-button") != 1 {
 		t.Error("the overview should show only the scoped project")
 	}
 }
@@ -97,10 +97,10 @@ func TestOverviewProjectLinksSwitchTheScope(t *testing.T) {
 
 	home := a.Get("/").Body
 	if contains(home, "/issues?project=") || contains(home, "/queue-failures?project=") {
-		t.Error("project cards should switch the scope, not add a project parameter")
+		t.Error("the projects table should switch the scope, not add a project parameter")
 	}
 	if !contains(home, `<input type="hidden" name="project" value="`+adminID+`"><input type="hidden" name="env" value=""><input type="hidden" name="next" value="/issues">`) {
-		t.Fatal("the Admin card should switch the scope to Admin and open its issues")
+		t.Fatal("the Admin row should switch the scope to Admin and open its issues")
 	}
 	// Following it scopes the issue list, and the issue page's project link does the same.
 	resp := setScope(t, a, admin, "", "/issues")

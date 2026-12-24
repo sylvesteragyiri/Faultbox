@@ -13,8 +13,8 @@ The project and environment selector at the top of the sidebar applies to every 
 Opening an issue shows:
 
 - **The stack trace**, with your own code open and framework code folded away.
-- **How often it happens:** the total, the last 30 days, and which environments and releases it affects.
-- **The release it was first seen in**, if you set `FAULTBOX_RELEASE`.
+- **How often it happens:** the total, the last 30 and 7 days, and which environments and releases it affects.
+- **The releases it was first and last seen in**, if you set `FAULTBOX_RELEASE`.
 - **The request, user and context** of a single event. Use **Newer** and **Older** to step through events.
 - **The correlation ID**, which ties together everything from the same request.
 

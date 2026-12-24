@@ -246,11 +246,6 @@ func TestOverviewAndDetailQueries(t *testing.T) {
 		t.Fatalf("last trend day = %v, want today", trend[29].Day)
 	}
 
-	failures, _ := st.RecentQueueFailures(ctx, 0, 5)
-	if len(failures) != 3 || failures[0].JobName != "App\\Jobs\\SyncInvoiceToXero" {
-		t.Fatalf("recent failures = %+v", failures)
-	}
-
 	envs, _ := st.IssueBreakdown(ctx, ids["checkout"], "environment")
 	if len(envs) != 1 || envs[0].Name != "production" || envs[0].Count != 12 {
 		t.Fatalf("environment breakdown = %+v", envs)
@@ -304,6 +299,7 @@ func TestCountIssuesMatchesTheList(t *testing.T) {
 		"release":       {Release: "1.1"},
 		"type":          {ExceptionType: "TypeError"},
 		"range":         {SeenFrom: time.Now().Add(-24 * time.Hour)},
+		"new":           {NewSince: time.Now().Add(-90 * time.Minute)}, // the order and job issues
 		"search":        {Search: "Order"},
 		"short search":  {Search: "zq"},
 		"unassigned":    {Unassigned: true, Status: store.IssueUnresolved},
@@ -324,6 +320,9 @@ func TestCountIssuesMatchesTheList(t *testing.T) {
 			if got := counts.For(category); got != int64(len(page.Issues)) {
 				t.Errorf("%s: %s count = %d, but the list has %d", name, category, got, len(page.Issues))
 			}
+		}
+		if name == "new" && (counts.Errors != 1 || counts.Queue != 1) {
+			t.Errorf("new issues = %+v, want one exception and one failed job", counts)
 		}
 	}
 }

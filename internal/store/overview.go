@@ -4,11 +4,11 @@ import (
 	"context"
 )
 
-// ProjectActivity summarises one project for the overview's project cards.
+// ProjectActivity summarises one project for the dashboard's projects table.
 type ProjectActivity struct {
 	ProjectID  int64
 	Events     int64   // events in the current window
-	Previous   int64   // events in the window before it, for the change badge
+	Previous   int64   // events in the window before it, for the change beside it
 	Unresolved int64   // unresolved issues, all time
 	Days       []int64 // events per day in the current window, oldest first
 }

@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -10,30 +11,84 @@ import (
 	"github.com/sylvesteragyiri/faultbox/tests/testutil"
 )
 
-func TestOverviewProjectCardsHeatmapAndRange(t *testing.T) {
+func TestDashboardProjectsHeatmapAndRange(t *testing.T) {
 	t.Parallel()
 	a := appWithIssues(t)
 
 	body := a.Get("/").Body
 	for _, want := range []string{
-		`class="project-card card"`, "Shop", "Events · 7 days", "Unresolved", // project card
+		"<h1>Dashboard</h1>", `class="row-table project-table"`, "<span>Shop</span></button>", "any environment",
+		`href="/projects/1" aria-label="Settings for Shop"`,
 		`class="chart heatmap"`, `class="cell"`, "Show as table", "Less", "More", // activity heatmap
-		`aria-current="true">30 days`, // default chart range
+		`aria-current="true">30 days`, // default range
 	} {
 		if !contains(body, want) {
-			t.Errorf("overview is missing %q", want)
+			t.Errorf("dashboard is missing %q", want)
 		}
 	}
 	if n := strings.Count(body, `class="cell"`); n < 7*11 || n > 7*12 {
 		t.Errorf("%d heatmap days, want 12 weeks up to today", n)
+	}
+	if n := strings.Count(body, `class="bar"`); n != 30 {
+		t.Errorf("%d day columns, want 30", n)
 	}
 
 	week := a.Get("/?range=7d").Body
 	if n := strings.Count(week, `class="bar"`); n != 7 {
 		t.Errorf("7-day range: %d columns, want 7", n)
 	}
-	if !contains(week, `aria-current="true">7 days`) {
-		t.Error("the 7-day tab should be marked current")
+	for _, want := range []string{`aria-current="true">7 days`, `href="/requests?range=7d"`, `href="/jobs?range=7d"`, "in the last 7 days"} {
+		if !contains(week, want) {
+			t.Errorf("7-day range is missing %q", want)
+		}
+	}
+	if bad := a.Get("/?range=banana").Body; !contains(bad, `aria-current="true">30 days`) {
+		t.Error("an unknown range should fall back to 30 days")
+	}
+}
+
+// Requests and jobs are only charted once an app reports them, and they
+// follow the environment.
+func TestDashboardShowsRequestsAndJobs(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	shop, key := testutil.NewProjectKey(t, a.Store(), "Shop")
+	a.LoginAdmin()
+	if body := a.Get("/").Body; !contains(body, "No requests in the last 30 days") || !contains(body, "No job runs in the last 30 days") ||
+		!contains(body, "No open exceptions.") || !contains(body, "No failing jobs.") || strings.Count(body, `class="chart-svg"`) != 1 {
+		t.Error("a dashboard without data should say so, not draw empty charts")
+	}
+
+	runs := jobsBatch(jobRunItem(`App\Jobs\SyncOrders`, "job", "default", "succeeded", 1, 40), jobRunItem(`App\Jobs\SyncOrders`, "job", "default", "timed_out", 1, 90))
+	for _, payload := range []map[string]any{requestsPayload("GET", "/bookings/{id}"), runs} {
+		if resp := a.Post(telemetryPath, key, testutil.MustJSON(t, payload)); resp.StatusCode != http.StatusAccepted {
+			t.Fatalf("telemetry: %d %s", resp.StatusCode, resp.Body)
+		}
+	}
+	a.WaitProcessed()
+	body := a.Get("/").Body
+	for _, want := range []string{
+		`aria-label="Requests per day, last 30 days"`, "1/2/3xx: 2 · 4xx: 1 · 5xx: 1", `title="25% of requests"`,
+		`aria-label="Job runs per day, last 30 days"`, "Succeeded: 1 · Retried: 0 · Failed: 1", `title="0 failed, 1 timed out"`,
+	} {
+		if !contains(body, want) {
+			t.Errorf("dashboard is missing %q", want)
+		}
+	}
+
+	// Another environment has none of them, and the page says what still counts.
+	event := testutil.Stamp(testutil.Fixture(t, "type_error"))
+	event["environment"] = "staging"
+	a.PostEvent(eventsPath, key, event)
+	a.WaitProcessed()
+	setScope(t, a, shop.ID, "staging", "/")
+	staging := a.Get("/").Body
+	if !contains(staging, "No requests in the last 30 days") || !contains(staging, "Event totals and projects count every environment.") || !contains(staging, "TypeError") {
+		t.Error("the dashboard should follow the environment")
+	}
+	setScope(t, a, shop.ID, "production", "/")
+	if production := a.Get("/").Body; !contains(production, `title="25% of requests"`) || contains(production, `href="/issues/1"`) || !contains(production, "No open exceptions.") {
+		t.Error("production should have the requests, but not staging's exception")
 	}
 }
 
@@ -42,7 +97,7 @@ func TestIssueTableBulkActionsAndAssignment(t *testing.T) {
 	a := appWithIssues(t)
 	id := issueIDFor(t, a, "ModelNotFoundException")
 	list := a.Get("/issues?sort=count")
-	for _, want := range []string{`class="data-table issue-table"`, `data-select-all="issue-bulk"`, "Assign to me", "First seen", "Last seen"} {
+	for _, want := range []string{`class="row-table issue-table"`, `data-select-all="issue-bulk"`, "Assign to me", "First seen", "Last seen"} {
 		if !contains(list.Body, want) {
 			t.Errorf("compact issues table is missing %q", want)
 		}
@@ -84,6 +139,9 @@ func TestIssueDetailSummary(t *testing.T) {
 	}
 	// What went wrong comes before how often it happened.
 	trace, trend := strings.Index(body, "Stack trace"), strings.Index(body, `class="chart-svg"`)
+	if !regexp.MustCompile(`Last 30 days</span><strong[^>]*>2<`).MatchString(body) || !regexp.MustCompile(`Last 7 days</span><strong[^>]*>2<`).MatchString(body) {
+		t.Error("the trend should say how many events it covers")
+	}
 	if trace < 0 || trend < 0 || trace > trend {
 		t.Errorf("the stack trace (%d) should come before the trend (%d)", trace, trend)
 	}

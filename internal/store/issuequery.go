@@ -45,8 +45,10 @@ type IssueFilter struct {
 	// SeenFrom and SeenTo select issues with activity overlapping the range:
 	// last seen on or after From, and first seen on or before To.
 	SeenFrom, SeenTo time.Time
-	Sort             string
-	Page, PerPage    int
+	// NewSince selects issues first seen on or after it.
+	NewSince      time.Time
+	Sort          string
+	Page, PerPage int
 }
 
 // IssueSummary is an issue row for lists, without the heavy sample columns.
@@ -158,6 +160,9 @@ func issueWhere(f IssueFilter) (string, []any) {
 	}
 	if f.ExceptionType != "" {
 		add("i.exception_type = ?", f.ExceptionType)
+	}
+	if !f.NewSince.IsZero() {
+		add("i.first_seen_at >= ?", f.NewSince.UTC().UnixMilli())
 	}
 	if !f.SeenFrom.IsZero() {
 		add("i.last_seen_at >= ?", f.SeenFrom.UnixMilli())
@@ -474,49 +479,6 @@ func (s *Store) Trend(ctx context.Context, days int, projectID int64) ([]DayCoun
 		if i := day - first; i >= 0 && i < int64(days) {
 			out[i].Errors, out[i].QueueFailures = errs, queue
 		}
-	}
-	return out, rows.Err()
-}
-
-// RecentFailure is a failed job for the overview list.
-type RecentFailure struct {
-	EventID  int64
-	IssueID  int64
-	JobName  string
-	Queue    string
-	Kind     string
-	Message  string
-	FailedAt time.Time
-}
-
-// RecentQueueFailures lists the latest failed jobs, for every project or one
-// (projectID > 0).
-func (s *Store) RecentQueueFailures(ctx context.Context, projectID int64, limit int) ([]RecentFailure, error) {
-	query := `SELECT q.event_id, q.issue_id, q.job_name, COALESCE(q.queue_name, ''), q.kind, i.message, q.failed_at
-	            FROM queue_failures q JOIN issues i ON i.id = q.issue_id
-	           WHERE q.kind != 'attempt'`
-	args := []any{}
-	if projectID > 0 {
-		query += ` AND q.project_id = ?`
-		args = append(args, projectID)
-	}
-	args = append(args, limit)
-	rows, err := s.reader.QueryContext(ctx, query+` ORDER BY q.failed_at DESC LIMIT ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []RecentFailure
-	for rows.Next() {
-		var (
-			r  RecentFailure
-			at int64
-		)
-		if err := rows.Scan(&r.EventID, &r.IssueID, &r.JobName, &r.Queue, &r.Kind, &r.Message, &at); err != nil {
-			return nil, err
-		}
-		r.FailedAt = fromMs(at)
-		out = append(out, r)
 	}
 	return out, rows.Err()
 }
