@@ -4,6 +4,7 @@
 
 - This directory is the Go server repository (`go.mod`, `cmd/`, `internal/`, `migrations/`, `web/`, `tests/`).
 - The workspace parent contains the docs in `../docs/` (index: `../docs/README.md`): `product/` (`prd.md`, `roadmap.md`, `upcoming-features.md`, `decisions.md`), `plans/`, `operations/` and `api/`.
+- The public documentation site is `site/` (Markdown in `site/content/`, a Go module of its own), published on GitHub Pages by `.github/workflows/docs.yml`. Update it when a user-visible feature or setting changes; describe only what is built. Preview: `cd site && go run .`, then open `site/public/index.html`; check: `go test ./...` in `site/`.
 - The Laravel SDK is a sibling project in `../faultbox-laravel/`.
 - Preserve uncommitted work. Check `git status` and inspect the existing diff before editing; do not commit unless asked.
 

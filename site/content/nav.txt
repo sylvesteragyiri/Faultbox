@@ -1,0 +1,29 @@
+# Getting started
+index
+installation
+connect-laravel
+how-it-works
+
+# Features
+issues
+queues
+requests
+outgoing
+octane
+activity
+cache
+redis
+reporting
+
+# Running Faultbox
+alerts
+users
+deployment
+data
+troubleshooting
+
+# Reference
+configuration
+laravel-settings
+commands
+api

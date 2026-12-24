@@ -1,0 +1,64 @@
+name: Docs
+
+# Builds site/ and publishes it on GitHub Pages. Turn Pages on once, under
+# Settings > Pages > Build and deployment > Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "web/static/favicon.svg"
+      - "web/static/fonts/**"
+      - "internal/config/config.go" # the settings page must list every setting
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - "web/static/favicon.svg"
+      - "web/static/fonts/**"
+      - "internal/config/config.go" # the settings page must list every setting
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: site/go.sum
+      - name: Test
+        working-directory: site
+        run: go vet ./... && go test ./...
+      - name: Build
+        working-directory: site
+        run: go run . -out "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Publish
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

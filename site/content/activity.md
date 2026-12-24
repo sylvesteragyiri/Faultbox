@@ -1,0 +1,35 @@
+# Commands, notifications and mail
+
+These three pages show what your app did in the background, and what went wrong. All of it is reported automatically.
+
+## Commands
+
+Every artisan command run, with its exit code and duration, and the exception if it threw one. Commands started by the scheduler are listed too, so this is where a failing scheduled task shows up.
+
+Long-running and noisy commands are left out, such as `queue:work`, `schedule:run`, `horizon`, `octane:*` and `tinker`. Add your own under `commands.ignore` in the [config file](laravel-settings.md#publish-the-config-file).
+
+Only the command's name is sent, never its arguments.
+
+## Notifications
+
+Laravel notifications on every channel: mail, database, broadcast, Slack, SMS and custom ones. You see how many were sent and failed for each notification and channel.
+
+Each kind of failure also becomes an [issue](issues.md), so you can resolve it and get alerts for it.
+
+Recipients and content are never sent.
+
+## Mail
+
+Mail sent directly with `Mail::to()->send()`, `queue()` or `Mail::raw()`: sent and failed counts per mailable, and the reason for each failure.
+
+Mail sent by a notification is counted under Notifications only.
+
+Addresses, subjects and content are never sent.
+
+## Turn them off
+
+```ini
+FAULTBOX_COMMANDS_ENABLED=false
+FAULTBOX_NOTIFICATIONS_ENABLED=false
+FAULTBOX_MAIL_ENABLED=false
+```

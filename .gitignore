@@ -39,3 +39,5 @@ docs
 *.db-shm
 # Stress test databases, logs and results (scripts/stress.ps1)
 /data/stress/
+# Local preview of the documentation site
+/site/public/

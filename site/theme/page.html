@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if eq .Slug "index"}}Faultbox documentation{{else}}{{.Title}} · Faultbox{{end}}</title>
+  <meta name="description" content="{{.Description}}">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/theme.js"></script>
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <a class="brand" href="index.html"><img src="assets/favicon.svg" alt="" width="28" height="28"><span>Fault<b>box</b></span> <small>Docs</small></a>
+  <div class="search js-only">
+    <input id="search" type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" aria-controls="search-results">
+    <ul id="search-results" hidden></ul>
+  </div>
+  <div class="top-actions">
+    <button id="theme" class="js-only" type="button">Dark</button>
+    <a href="https://github.com/sylvesteragyiri/Faultbox">GitHub</a>
+  </div>
+</header>
+<div class="layout">
+  <details class="menu" id="menu" open>
+    <summary>Menu</summary>
+    <nav aria-label="Documentation">
+      {{- $slug := .Slug}}
+      {{- range .Sections}}
+      <h2>{{.Title}}</h2>
+      <ul>
+        {{- range .Pages}}
+        <li><a href="{{.File}}"{{if eq .Slug $slug}} aria-current="page"{{end}}>{{.Title}}</a></li>
+        {{- end}}
+      </ul>
+      {{- end}}
+    </nav>
+  </details>
+  {{if .TOC}}<nav class="toc" aria-labelledby="toc-title">
+    <h2 id="toc-title">On this page</h2>
+    <ul>
+      {{- range .TOC}}
+      <li><a href="#{{.ID}}">{{.Text}}</a>
+        {{- if .Sub}}<ul>{{range .Sub}}<li><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>{{end}}</li>
+      {{- end}}
+    </ul>
+  </nav>{{end}}
+  <main id="content" tabindex="-1">
+    <article>
+{{.Body}}
+    </article>
+    <nav class="pager" aria-label="Previous and next page">
+      {{with .Prev}}<a href="{{.File}}"><small>Previous</small>{{.Title}}</a>{{else}}<span></span>{{end}}
+      {{with .Next}}<a class="next" href="{{.File}}"><small>Next</small>{{.Title}}</a>{{end}}
+    </nav>
+    <footer>Faultbox is open source under the Apache 2.0 license. Laravel is a trademark of Laravel Holdings Inc.; Faultbox isn't affiliated with it.</footer>
+  </main>
+</div>
+</body>
+</html>
