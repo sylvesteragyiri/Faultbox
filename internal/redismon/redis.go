@@ -42,12 +42,13 @@ type Collector struct {
 	alerts interface {
 		RedisMemoryAlert(context.Context, string, int64, int64, int64, int64) error
 	}
-	now func() time.Time
+	now   func() time.Time
+	first chan struct{} // closed once the check made at startup is done
 }
 
 // New returns a collector that unseals endpoints with key.
 func New(st *store.Store, key []byte, logger interface{ Error(string, ...any) }) *Collector {
-	return &Collector{store: st, key: key, logger: logger, now: time.Now}
+	return &Collector{store: st, key: key, logger: logger, now: time.Now, first: make(chan struct{})}
 }
 
 // SetAlertSender connects threshold crossings to the durable notification queue.
@@ -58,8 +59,10 @@ func (c *Collector) SetAlertSender(sender interface {
 }
 
 // Run polls immediately on startup and then every five minutes until stopped.
+// Call it once.
 func (c *Collector) Run(ctx context.Context) {
 	_ = c.Poll(ctx)
+	close(c.first)
 	t := time.NewTicker(Interval)
 	defer t.Stop()
 	for {
@@ -69,6 +72,16 @@ func (c *Collector) Run(ctx context.Context) {
 		case <-t.C:
 			_ = c.Poll(ctx)
 		}
+	}
+}
+
+// WaitFirstPoll waits until the check that Run makes on startup is done.
+func (c *Collector) WaitFirstPoll(ctx context.Context) error {
+	select {
+	case <-c.first:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

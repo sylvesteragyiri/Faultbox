@@ -3,12 +3,14 @@ package redismon
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/auth"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
@@ -142,6 +144,50 @@ func TestCollectorAlertsOnCrossingsOnceAndRearmsAfterDrop(t *testing.T) {
 	want := []int64{80, 90, 100, 80}
 	if fmt.Sprint(alerts.thresholds) != fmt.Sprint(want) {
 		t.Fatalf("threshold alerts = %v, want %v", alerts.thresholds, want)
+	}
+}
+
+func TestWaitFirstPollWaitsForTheStartupCheck(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	st, err := store.Open(ctx, t.TempDir()+"/redis.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	key := make([]byte, 32)
+	values := make(chan int64) // the server answers once a value is sent
+	listener := startInfoServer(t, values)
+	defer func() { _ = listener.Close() }()
+	endpoint, err := auth.Seal(key, []byte("redis://"+listener.Addr().String()+"/0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.SaveRedisTarget(ctx, store.RedisTarget{Name: "Main", Endpoint: endpoint, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(st, key, nil)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		<-stopped
+	}()
+
+	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if err := c.WaitFirstPoll(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("wait during the check = %v, want a timeout", err)
+	}
+	values <- 420
+	if err := c.WaitFirstPoll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sample, err := st.LatestRedisSample(ctx, id); err != nil || sample.UsedMemory != 420 {
+		t.Fatalf("sample after the wait = %+v, %v", sample, err)
 	}
 }
 

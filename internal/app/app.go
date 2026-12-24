@@ -32,6 +32,7 @@ type App struct {
 	metrics     *ingest.Metrics
 	processor   *ingest.Processor
 	notifier    *notify.Notifier
+	redis       *redismon.Collector
 	redisCancel context.CancelFunc
 	redisDone   chan struct{}
 	sweeper     *retention.Sweeper
@@ -125,13 +126,13 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger, version st
 		return nil, err
 	}
 	a.processor.Start()
-	collector := redismon.New(st, keys.Encryption, logger)
-	collector.SetAlertSender(a.notifier)
+	a.redis = redismon.New(st, keys.Encryption, logger)
+	a.redis.SetAlertSender(a.notifier)
 	redisCtx, redisCancel := context.WithCancel(context.Background())
 	a.redisCancel, a.redisDone = redisCancel, make(chan struct{})
 	go func() {
 		defer close(a.redisDone)
-		collector.Run(redisCtx)
+		a.redis.Run(redisCtx)
 	}()
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	a.sweepCancel, a.sweepDone = sweepCancel, make(chan struct{})
@@ -165,6 +166,10 @@ func (a *App) FlushNotifications(ctx context.Context) error {
 
 // Sweep runs the retention sweep now. Tests use it.
 func (a *App) Sweep(ctx context.Context) (map[string]int64, error) { return a.sweeper.Sweep(ctx) }
+
+// WaitRedisStartup waits until the Redis check made at startup is done. Tests
+// use it, so that check can't overwrite the results they record.
+func (a *App) WaitRedisStartup(ctx context.Context) error { return a.redis.WaitFirstPoll(ctx) }
 
 // NotifyStats returns the notifier's counters.
 func (a *App) NotifyStats() notify.Snapshot { return a.notifier.Stats() }
