@@ -19,6 +19,8 @@ Queued notifications, mailables, listeners and broadcasts are listed under their
 
 Attempts are sent once a minute, every 500 runs, and when the worker stops. Jobs on the `sync` queue aren't counted here, because they run inside a request.
 
+Jobs dispatched by the scheduler are listed here like any other. Whether they were dispatched on time is under [Scheduled tasks](schedule.md).
+
 ## Failed jobs
 
 Choose **Failed jobs** on the Jobs page. Each failure has its exception, attempts, queue and connection, and links to its issue.

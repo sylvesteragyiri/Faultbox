@@ -7,7 +7,7 @@ Everything Faultbox stores is in one SQLite database on the `faultbox-data` volu
 | Kind | Default | Includes |
 |---|---|---|
 | Issues and history | 30 days | Events, failed jobs, command runs, failures and daily totals |
-| Short-lived data | 48 hours | Successful job runs, slow and sampled examples, 5-minute and per-minute totals, Octane worker details |
+| Short-lived data | 48 hours | Successful job runs, successful and skipped scheduled runs, slow and sampled examples, 5-minute and per-minute totals, Octane worker details |
 
 Issues themselves are always kept, with their counts and one example. Only their single events are deleted.
 

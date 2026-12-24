@@ -12,12 +12,12 @@ import (
 // Retention: how long Faultbox keeps what it stores (queue-job-runs.md, J0).
 //
 //   - Short-lived data is high-volume detail only useful for a day or two:
-//     successful job runs, 5-minute outgoing-call totals, slow outgoing calls,
+//     successful job runs, successful and skipped scheduled runs, 5-minute outgoing-call totals, slow outgoing calls,
 //     per-minute request totals, slow and sampled requests,
 //     Octane workers with their memory samples, and telemetry batch IDs.
 //   - Issue and history data is everything else that grows with use: events
 //     (and with them failed jobs), failed notifications and mail, command
-//     runs, failed and retried job runs, failed outgoing calls, failed requests, stuck Octane requests, Redis samples
+//     runs, failed and retried job runs, failed scheduled runs, failed outgoing calls, failed requests, stuck Octane requests, Redis samples
 //     and the telemetry rollups.
 //
 // Issue summaries survive: an issue keeps its title, counts, first and last
@@ -157,6 +157,7 @@ type pruned struct {
 // first columns match it, so a sweep reads only the rows it deletes.
 var prunedSets = []pruned{
 	{"Successful job runs", "queue_job_runs", true, `outcome = 'succeeded' AND finished_at < ?`, "id", 0},
+	{"Successful and skipped scheduled runs", "schedule_runs", true, `status IN ('succeeded', 'skipped') AND started_at < ?`, "id", 0},
 	{"Telemetry batch IDs", "telemetry_batches", true, `received_at < ?`, "project_id, batch_id", 0},
 	{"Outgoing calls per 5 minutes", "app_outgoing_counts", true, `period < ?`, "period, project_id, environment, host", 0},
 	{"Outgoing calls per hour", "app_outgoing_hourly_counts", true, `hour < ?`, "hour, project_id, environment, host", 0},
@@ -171,6 +172,7 @@ var prunedSets = []pruned{
 	{"Failed outgoing calls", "app_outgoing_samples", false, `failed = 1 AND occurred_at < ?`, "id", 0},
 	{"Failed requests", "app_request_samples", false, `kind = 'failed' AND occurred_at < ?`, "id", 0},
 	{"Failed and retried job runs", "queue_job_runs", false, `outcome IN ('released', 'failed', 'timed_out') AND finished_at < ?`, "id", 0},
+	{"Failed scheduled runs", "schedule_runs", false, `status = 'failed' AND started_at < ?`, "id", 0},
 	{"Events and failed jobs", "events", false, `occurred_at < ?`, "id", 0}, // queue_failures rows go with their event
 	{"Failed notifications", "app_notification_failures", false, `occurred_at < ?`, "id", 0},
 	{"Failed mail", "app_mail_failures", false, `occurred_at < ?`, "id", 0},
@@ -178,6 +180,8 @@ var prunedSets = []pruned{
 	{"Redis samples", "redis_samples", false, `sampled_at < ?`, "id", 0},
 	{"Audit log", "audit_log", false, `created_at < ?`, "id", AuditRetentionDays},
 	{"Job run rollup", "queue_job_daily_counts", false, `day < ?`, "", 0},
+	{"Scheduled task rollup", "schedule_daily_counts", false, `day < ?`, "", 0},
+	{"Old scheduled tasks", "scheduled_tasks", false, `seen_at < ?`, "id", 0}, // after their runs, which go with them
 	{"Failed job rollup", "queue_daily_counts", false, `day < ?`, "", 0},
 	{"Notification rollup", "app_notification_daily_counts", false, `day < ?`, "", 0},
 	{"Mail rollup", "app_mail_daily_counts", false, `day < ?`, "", 0},
@@ -253,6 +257,10 @@ func (s *Store) PrunedTableSizes(ctx context.Context) ([]TableSize, error) {
 		switch p.table { // tables with two kinds of rows
 		case "queue_job_runs":
 			ts.Label = "Job runs"
+		case "schedule_runs":
+			ts.Label = "Scheduled runs"
+		case "scheduled_tasks":
+			ts.Label = "Scheduled tasks"
 		case "app_outgoing_samples":
 			ts.Label = "Slow and failed outgoing calls"
 		case "app_request_samples":

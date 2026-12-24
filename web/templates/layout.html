@@ -27,6 +27,7 @@
         <ul aria-labelledby="nav-activity">
           <li><a href="/requests" {{if eq .Nav "requests"}}aria-current="page"{{end}}>{{template "icon" "activity"}}<span>Requests</span></a></li>
           <li><a href="/jobs" {{if or (eq .Nav "jobs") (eq .Nav "queue")}}aria-current="page"{{end}}>{{template "icon" "queue"}}<span>Jobs</span></a></li>
+          <li><a href="/schedule" {{if eq .Nav "schedule"}}aria-current="page"{{end}}>{{template "icon" "clock"}}<span>Scheduled tasks</span></a></li>
           <li><a href="/commands" {{if eq .Nav "commands"}}aria-current="page"{{end}}>{{template "icon" "terminal"}}<span>Commands</span></a></li>
           <li><a href="/app-notifications" {{if eq .Nav "app_notifications"}}aria-current="page"{{end}}>{{template "icon" "send"}}<span>Notifications</span></a></li>
           <li><a href="/mail" {{if eq .Nav "mail"}}aria-current="page"{{end}}>{{template "icon" "mail"}}<span>Mail</span></a></li>

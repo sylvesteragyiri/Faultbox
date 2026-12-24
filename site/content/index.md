@@ -13,6 +13,7 @@ It was built by a contract developer who ran out of free monitoring events withi
 | [Issues](issues.md) | Exceptions, failed jobs and failed notifications, with repeats grouped into one issue |
 | [Requests](requests.md) | Traffic, errors and response times for each route |
 | [Jobs](queues.md) | Every queue job attempt, how long it ran and waited, and every failed job |
+| [Scheduled tasks](schedule.md) | What the scheduler ran, what failed, and what should have run but didn't |
 | [Outgoing](outgoing.md) | Calls your app makes to other services: failures, timeouts and speed |
 | [Octane](octane.md) | Stuck requests, busy workers, memory leaks and crashes on FrankenPHP |
 | [Commands, Notifications and Mail](activity.md) | What ran or was sent, and what failed |

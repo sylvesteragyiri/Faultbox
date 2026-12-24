@@ -14,6 +14,7 @@ import (
 // Telemetry is what the monitored apps do besides throwing: the Laravel
 // notifications and mail they send, the artisan commands they run and how
 // they use the cache (cache.go), every queue job they run (jobruns.go), the
+// tasks on their schedule (schedule.go), the
 // calls they make to other services (outgoing.go), the requests they answer
 // (requests.go) and the state of their Octane
 // workers (octane.go). It arrives in batches (POST /api/v1/telemetry); daily rollups keep the
@@ -71,7 +72,11 @@ type TelemetryBatch struct {
 	Commands      []NewCommandRun
 	Cache         []NewCacheCount
 	Jobs          []NewJobRun
-	Outgoing      []NewOutgoingCount
+	// ScheduledTasks is the app's schedule, sent now and then; ScheduledRuns
+	// are runs and skips, each with its task.
+	ScheduledTasks []NewScheduledTask
+	ScheduledRuns  []NewScheduleRun
+	Outgoing       []NewOutgoingCount
 	// OutgoingSamples are slow and failed calls, already counted in Outgoing.
 	OutgoingSamples []NewOutgoingSample
 	// Requests are per route and hour, RequestMinutes the same requests per
@@ -149,6 +154,9 @@ func (s *Store) IngestTelemetry(ctx context.Context, projectID int64, b Telemetr
 			}
 		}
 		if err := ingestJobRuns(ctx, tx, projectID, b.Jobs); err != nil {
+			return err
+		}
+		if err := ingestSchedule(ctx, tx, projectID, now, b.ScheduledTasks, b.ScheduledRuns); err != nil {
 			return err
 		}
 		if err := ingestOutgoing(ctx, tx, projectID, b.Outgoing, b.OutgoingSamples); err != nil {
@@ -388,6 +396,7 @@ const (
 	SortBusiest StatsSort = "busiest"
 	SortSlowest StatsSort = "slowest" // the longest average run
 	SortRate    StatsSort = "rate"    // the highest share of failures
+	SortNext    StatsSort = "next"    // due soonest (scheduled tasks)
 )
 
 // StatsQuery narrows and orders a per-name telemetry table.

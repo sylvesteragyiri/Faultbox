@@ -125,6 +125,9 @@ func TestDashboardPerformance(t *testing.T) {
 		"/jobs",
 		"/jobs?sort=slowest&q=job1",
 		"/jobs?view=runs",
+		"/schedule",
+		"/schedule?sort=next&q=task",
+		"/schedule?view=runs&status=failed",
 		"/commands",
 		"/commands?runs=failed",
 		"/app-notifications",
@@ -260,6 +263,12 @@ func seedTelemetry(t *testing.T, st *store.Store, projectIDs []int64, now time.T
 				mail.Failed, mail.ErrorType, mail.ErrorMessage = true, "Exception", message
 			}
 			b.Jobs, b.Commands = append(b.Jobs, job), append(b.Commands, cmd)
+			task := store.NewScheduledTask{Environment: "production", Key: fmt.Sprintf("task-%d", i%200), Kind: "command", Name: fmt.Sprintf("app:task-%d", i%200), Expression: "* * * * *", Timezone: "UTC", NextDueAt: at.Add(time.Minute)}
+			run := store.NewScheduleRun{Task: task, UUID: testutil.NewEventID(), Status: store.ScheduleSucceeded, DurationMs: int64(i % 9000), StartedAt: at}
+			if failed {
+				run.Status, run.ErrorType, run.ErrorMessage = store.ScheduleFailed, "Exception", message
+			}
+			b.ScheduledRuns = append(b.ScheduledRuns, run)
 			b.Notifications, b.Mails = append(b.Notifications, note), append(b.Mails, mail)
 		}
 		if _, _, err := st.IngestTelemetry(ctx, projectIDs[from/size%len(projectIDs)], b); err != nil {

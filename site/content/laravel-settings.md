@@ -26,6 +26,7 @@ After a change, run `php artisan config:clear` and restart your queue workers an
 | `FAULTBOX_OUTGOING_SLOW_MS` | `1000` | Slower calls are kept as examples |
 | `FAULTBOX_CACHE_ENABLED` | `true` | [Cache](cache.md) totals |
 | `FAULTBOX_COMMANDS_ENABLED` | `true` | [Artisan commands](activity.md#commands) |
+| `FAULTBOX_SCHEDULE_ENABLED` | `true` | [Scheduled tasks](schedule.md) |
 | `FAULTBOX_NOTIFICATIONS_ENABLED` | `true` | [Notifications](activity.md#notifications) |
 | `FAULTBOX_MAIL_ENABLED` | `true` | [Mail](activity.md#mail) |
 
@@ -79,6 +80,7 @@ In `config/faultbox.php` you can also change:
 | `outgoing.ignore`, `outgoing.group` | Hosts to leave out, or to count as one |
 | `cache.ignore` | Cache keys that aren't counted |
 | `commands.ignore` | Commands that aren't reported |
+| `schedule.ignore` | Scheduled tasks that aren't reported |
 | `octane.thresholds` | Time limits for single routes |
 | `ignore_exceptions` | Exception classes never to send |
 | `request_headers` | The request headers that are sent |

@@ -158,6 +158,7 @@ func New(opts Options) (*Handler, error) {
 	authed.HandleFunc("GET /requests", h.requestsPage)
 	authed.HandleFunc("GET /requests/route", h.requestRoute)
 	authed.HandleFunc("GET /jobs", h.jobsPage)
+	authed.HandleFunc("GET /schedule", h.schedulePage)
 	authed.HandleFunc("GET /app-notifications", h.appNotifications)
 	authed.HandleFunc("GET /mail", h.mail)
 	authed.HandleFunc("GET /commands", h.commands)
@@ -210,7 +211,7 @@ func cacheStatic(next http.Handler) http.Handler {
 var pageNames = []string{
 	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
-	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "request_route", "jobs",
+	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "request_route", "jobs", "schedule",
 	"outgoing", "outgoing_host", "octane",
 	"login_code", "account", "account_mfa", "account_codes", "users", "audit",
 }
@@ -278,6 +279,11 @@ func (h *Handler) parseTemplates() error {
 		"lower":     strings.ToLower,
 		"duration":  durationText,
 		"outcome":   outcomeLabel,
+		"cronText":  cronText,
+		"timeUntil": timeUntil,
+		// recentDays reports whether t is within the last days.
+		"recentDays":      func(t time.Time, days int) bool { return time.Since(t) < time.Duration(days)*24*time.Hour },
+		"scheduleTaskURL": scheduleTaskURL,
 		"signed": func(n int64) string {
 			if n > 0 {
 				return "+" + compact(n)

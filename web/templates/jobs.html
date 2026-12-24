@@ -4,7 +4,7 @@
 <header class="page-head">
   <div>
     <h1>Jobs</h1>
-    <p class="page-sub">Every queue job your app ran{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, successful ones included. Each attempt counts as a run.</p>
+    <p class="page-sub">Every queue job your app ran{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, successful ones included. Each attempt counts as a run. What the scheduler ran is under <a href="/schedule">Scheduled tasks</a>.</p>
   </div>
   <div class="row">{{if or .Summary.Runs (ne .Range 30)}}{{template "range_nav" $f}}{{end}}<a class="btn" href="{{.FailedURL}}">Failed jobs</a></div>
 </header>

@@ -31,7 +31,7 @@ An app can handle thousands of requests and cache reads a minute. Storing each o
 |---|---|
 | Exceptions and failed jobs | Every one |
 | Notifications and mail | Daily totals, and every failure |
-| Artisan commands and job attempts | Every run |
+| Artisan commands, scheduled tasks and job attempts | Every run |
 | Requests | Totals per route, and a few examples |
 | Outgoing calls | Totals per host, and a few slow or failed examples |
 | Cache | Totals per key pattern |

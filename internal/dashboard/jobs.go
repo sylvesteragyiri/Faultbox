@@ -287,7 +287,8 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, http.StatusOK, "jobs", "", h.newPage(r, "Jobs", "jobs", data))
 }
 
-// outcomeLabel names the outcome of a job run or an outgoing call.
+// outcomeLabel names the outcome of a job run, a scheduled task or an
+// outgoing call.
 func outcomeLabel(outcome string) string {
 	switch outcome {
 	case store.JobSucceeded:
@@ -298,6 +299,8 @@ func outcomeLabel(outcome string) string {
 		return "Failed"
 	case store.JobTimedOut: // and store.OutgoingTimedOut
 		return "Timed out"
+	case store.ScheduleSkipped:
+		return "Skipped"
 	case store.OutgoingOK:
 		return "OK"
 	case store.OutgoingClientError:

@@ -46,6 +46,10 @@ type TelemetryBatch struct {
 	Cache         []CacheItem        `json:"cache"`
 	Jobs          []JobItem          `json:"jobs"`
 	Outgoing      []OutgoingItem     `json:"outgoing"`
+	// ScheduledTasks is the app's whole schedule, sent when it changes and
+	// every hour. ScheduledRuns are runs and skips, each with its task.
+	ScheduledTasks []ScheduledTask `json:"scheduled_tasks"`
+	ScheduledRuns  []ScheduledRun  `json:"scheduled_runs"`
 	// OutgoingSamples are single slow or failed calls, already counted in
 	// Outgoing.
 	OutgoingSamples []OutgoingSample `json:"outgoing_samples"`
@@ -63,6 +67,7 @@ func (b *TelemetryBatch) lists() map[string]int {
 	lists := map[string]int{
 		"notifications": len(b.Notifications), "mails": len(b.Mails), "commands": len(b.Commands), "cache": len(b.Cache),
 		"jobs": len(b.Jobs), "outgoing": len(b.Outgoing), "outgoing_samples": len(b.OutgoingSamples),
+		"scheduled_tasks": len(b.ScheduledTasks), "scheduled_runs": len(b.ScheduledRuns),
 		"requests": len(b.Requests), "request_minutes": len(b.RequestMinutes), "request_samples": len(b.RequestSamples),
 	}
 	if o := b.Octane; o != nil {
@@ -189,7 +194,7 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 	}
 	release := truncate(strings.TrimSpace(b.Release), 200)
 	if b.Len() == 0 {
-		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, outgoing call, request or Octane worker")
+		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, scheduled task, outgoing call, request or Octane worker")
 	}
 	for name, n := range b.lists() {
 		if n > MaxItemsPerList {
@@ -288,6 +293,18 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 			break
 		}
 		out.Jobs = append(out.Jobs, v.job(i, it, env, release))
+	}
+	for i, it := range b.ScheduledTasks {
+		if v.full() {
+			break
+		}
+		out.ScheduledTasks = append(out.ScheduledTasks, v.scheduledTask(fmt.Sprintf("scheduled_tasks[%d]", i), it, env))
+	}
+	for i, it := range b.ScheduledRuns {
+		if v.full() {
+			break
+		}
+		out.ScheduledRuns = append(out.ScheduledRuns, v.scheduledRun(fmt.Sprintf("scheduled_runs[%d]", i), it, env, release))
 	}
 	for i, it := range b.Outgoing {
 		if v.full() {

@@ -4,7 +4,7 @@ These three pages show what your app did in the background, and what went wrong.
 
 ## Commands
 
-Every artisan command run, with its exit code and duration, and the exception if it threw one. Commands started by the scheduler are listed too, so this is where a failing scheduled task shows up.
+Every artisan command run, with its exit code and duration, and the exception if it threw one. Commands started by the scheduler are listed too. For whether they ran on time, see [Scheduled tasks](schedule.md).
 
 Long-running and noisy commands are left out, such as `queue:work`, `schedule:run`, `horizon`, `octane:*` and `tinker`. Add your own under `commands.ignore` in the [config file](laravel-settings.md#publish-the-config-file).
 

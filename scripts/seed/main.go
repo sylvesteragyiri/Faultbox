@@ -12,6 +12,7 @@
 //	go run ./scripts/seed -telemetry=false   # events only
 //	go run ./scripts/seed -jobs-only         # queue job runs only, e.g. on a database seeded before them
 //	go run ./scripts/seed -requests-only     # requests only, likewise
+//	go run ./scripts/seed -schedule-only     # scheduled tasks only, likewise
 //	go run ./scripts/seed -octane-only       # Octane workers only, likewise
 //	go run ./scripts/seed -octane-only -live # and keep reporting every minute, until Ctrl+C
 //
@@ -20,8 +21,9 @@
 // (successful ones included, with retries, timeouts and queue waits),
 // outgoing calls and the requests the apps answered per route, one batch per
 // project and hour, with a short incident in each of the first two projects
-// (telemetry.go). -telemetry-scale multiplies its volume. The Shop API also
-// reports its Octane workers (octane.go).
+// (telemetry.go). -telemetry-scale multiplies its volume. Each project also
+// has a schedule (schedule.go), and the Shop API reports its Octane workers
+// (octane.go).
 //
 // It is safe to run while the server is up (SQLite WAL). Running it again
 // reuses the demo projects and adds more events.
@@ -158,15 +160,18 @@ func main() {
 	total := flag.Int("events", 1500, "number of events to add")
 	days := flag.Int("days", 28, "spread events over this many days (keep under the retention period)")
 	fixtures := flag.String("fixtures", "tests/fixtures/laravel", "directory of Laravel event fixtures")
-	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache, job runs, outgoing calls, requests and Octane workers")
+	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache, job runs, outgoing calls, requests, scheduled tasks and Octane workers")
 	scale := flag.Float64("telemetry-scale", 1, "multiply the telemetry volume")
 	jobsOnly := flag.Bool("jobs-only", false, "seed only queue job runs: no events and no other telemetry")
 	requestsOnly := flag.Bool("requests-only", false, "seed only requests: no events and no other telemetry")
+	scheduleOnly := flag.Bool("schedule-only", false, "seed only scheduled tasks: no events and no other telemetry")
 	octaneOnly := flag.Bool("octane-only", false, "seed only Octane workers: no events and no other telemetry")
 	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers every minute until Ctrl+C")
 	flag.Parse()
 
-	o := options{events: *total, days: *days, scale: *scale, telemetry: *telemetry, octane: *telemetry && !*jobsOnly && !*requestsOnly, live: *live}
+	o := options{events: *total, days: *days, scale: *scale, telemetry: *telemetry, live: *live}
+	o.octane = *telemetry && !*jobsOnly && !*requestsOnly
+	o.schedule = o.octane
 	if *jobsOnly {
 		o.events, o.telemetry, o.only = 0, true, onlyJobs
 	}
@@ -174,7 +179,10 @@ func main() {
 		o.events, o.telemetry, o.only = 0, true, onlyRequests
 	}
 	if *octaneOnly {
-		o.events, o.telemetry, o.octane = 0, false, true
+		o.events, o.telemetry, o.schedule, o.octane = 0, false, false, true
+	}
+	if *scheduleOnly {
+		o.events, o.telemetry, o.schedule, o.octane = 0, false, true, false
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -190,6 +198,7 @@ type options struct {
 	scale        float64
 	telemetry    bool
 	only         string // onlyJobs or onlyRequests; "" for all telemetry
+	schedule     bool
 	octane, live bool
 }
 
@@ -361,6 +370,13 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 			return fmt.Errorf("seed telemetry: %w", err)
 		}
 		fmt.Printf("Seeded %d telemetry batches (%d notifications, mails, command runs, cache, outgoing and request totals, and job runs)\n", batches, items)
+	}
+	if o.schedule {
+		runs, err := seedSchedule(ctx, st, rng, days)
+		if err != nil {
+			return fmt.Errorf("seed scheduled tasks: %w", err)
+		}
+		fmt.Printf("Seeded %d scheduled task runs\n", runs)
 	}
 	var sim *octaneSim
 	if o.octane {
