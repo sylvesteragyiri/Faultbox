@@ -284,6 +284,7 @@ func (h *Handler) parseTemplates() error {
 		"sql":       highlightSQL,
 		"outcome":   outcomeLabel,
 		"cronText":  cronText,
+		"cronZone":  cronZone,
 		"timeUntil": timeUntil,
 		// recentDays reports whether t is within the last days.
 		"recentDays":      func(t time.Time, days int) bool { return time.Since(t) < time.Duration(days)*24*time.Hour },

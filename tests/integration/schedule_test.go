@@ -49,7 +49,7 @@ func (r *scheduleRig) send(tasks []store.NewScheduledTask, runs ...store.NewSche
 // task returns one listed task; ok is false when it isn't listed.
 func (r *scheduleRig) task(name string) (store.ScheduledTask, bool) {
 	r.t.Helper()
-	tasks, err := r.st.ScheduledTasks(context.Background(), store.TelemetryScope{}, 7, store.StatsQuery{Limit: 50})
+	tasks, _, err := r.st.ScheduledTasks(context.Background(), store.TelemetryScope{}, 7, store.StatsQuery{Limit: 50})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -87,25 +87,27 @@ func TestScheduledRunsAreStoredAndRolledUp(t *testing.T) {
 		}
 	}
 
-	sum, err := r.st.ScheduleSummary(ctx, store.TelemetryScope{ProjectID: r.project}, 30)
+	sum, trend, err := r.st.ScheduleOverview(ctx, store.TelemetryScope{ProjectID: r.project}, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sum.Runs() != 3 || sum.Failed != 1 || sum.Skipped != 1 || sum.SuccessPercent() != 66.7 || sum.P95Ms() != 2000 || sum.AvgMs() != 686 {
 		t.Errorf("summary = %+v", sum)
 	}
-	if other, _ := r.st.ScheduleSummary(ctx, store.TelemetryScope{Environment: "staging"}, 30); other.Any() {
+	if other, _, _ := r.st.ScheduleOverview(ctx, store.TelemetryScope{Environment: "staging"}, 30); other.Any() {
 		t.Errorf("staging has no runs: %+v", other)
 	}
-	trend, err := r.st.ScheduleTrend(ctx, store.TelemetryScope{}, 7)
-	if err != nil || len(trend) != 7 || trend[6].Errors != 2 || trend[6].QueueFailures != 1 {
-		t.Errorf("trend = %+v, %v", trend, err)
+	if len(trend) != 30 || trend[29].ScheduleTotals != sum || trend[28].Any() {
+		t.Errorf("trend = %+v", trend)
 	}
 
-	names := func(sort store.StatsSort, search string) string {
-		tasks, err := r.st.ScheduledTasks(ctx, store.TelemetryScope{ProjectID: r.project}, 30, store.StatsQuery{Sort: sort, Search: search, Limit: 10})
+	names := func(sort store.StatsSort, asc bool, search string) string {
+		tasks, total, err := r.st.ScheduledTasks(ctx, store.TelemetryScope{ProjectID: r.project}, 30, store.StatsQuery{Sort: sort, Asc: asc, Search: search, Limit: 10})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if total != len(tasks) {
+			t.Errorf("total = %d of %d tasks", total, len(tasks))
 		}
 		var out []string
 		for _, task := range tasks {
@@ -115,18 +117,30 @@ func TestScheduledRunsAreStoredAndRolledUp(t *testing.T) {
 	}
 	for _, c := range []struct {
 		sort         store.StatsSort
+		asc          bool
 		search, want string
 	}{
-		{store.SortFailing, "", "app:sync app:prune app:monthly"},
-		{store.SortBusiest, "", "app:sync app:prune app:monthly"},
-		{store.SortSlowest, "", "app:sync app:prune app:monthly"},
-		{store.SortNext, "", "app:monthly app:prune app:sync"},
-		{store.SortFailing, "MONTH", "app:monthly"},
-		{store.SortFailing, "%", ""},
+		{store.SortAttention, false, "", "app:sync app:prune app:monthly"},
+		{"nope", false, "", "app:sync app:prune app:monthly"},
+		{store.SortTask, true, "", "app:monthly app:prune app:sync"},
+		{store.SortTask, false, "", "app:sync app:prune app:monthly"},
+		{store.SortBusiest, false, "", "app:sync app:prune app:monthly"},
+		{store.SortBusiest, true, "", "app:monthly app:prune app:sync"},
+		{store.SortFailing, false, "", "app:sync app:prune app:monthly"},
+		{store.SortSkipped, false, "", "app:sync app:prune app:monthly"},
+		{store.SortP95, false, "", "app:sync app:prune app:monthly"},
+		{store.SortP95, true, "", "app:monthly app:prune app:sync"}, // unknown is least
+		{store.SortLastRun, true, "", "app:monthly app:prune app:sync"},
+		{store.SortNext, true, "", "app:prune app:sync app:monthly"}, // all due together: the busiest first
+		{store.SortAttention, false, "MONTH", "app:monthly"},
+		{store.SortAttention, false, "%", ""},
 	} {
-		if got := names(c.sort, c.search); got != c.want {
-			t.Errorf("tasks by %s matching %q = %q, want %q", c.sort, c.search, got, c.want)
+		if got := names(c.sort, c.asc, c.search); got != c.want {
+			t.Errorf("tasks by %s (asc %v) matching %q = %q, want %q", c.sort, c.asc, c.search, got, c.want)
 		}
+	}
+	if few, total, err := r.st.ScheduledTasks(ctx, store.TelemetryScope{}, 30, store.StatsQuery{Limit: 1}); err != nil || len(few) != 1 || total != 3 {
+		t.Errorf("a limited list has %d of %d tasks, %v; want 1 of 3", len(few), total, err)
 	}
 	// A skip doesn't replace how the last run ended.
 	if task, _ := r.task("app:sync"); task.LastStatus != store.ScheduleFailed || !task.LastRunAt.Equal(r.now) || task.Skipped != 1 {
@@ -240,10 +254,55 @@ func TestRemovedTasksLeaveTheSchedule(t *testing.T) {
 		t.Errorf("%d tasks, %d late, want only app:kept", tasks, late)
 	}
 
+	next, err := r.st.ScheduleNext(context.Background(), store.TelemetryScope{}, 10)
+	if err != nil || len(next) != 1 || next[0].Name != "app:kept" || next[0].Late {
+		t.Errorf("next = %+v, %v; want only app:kept", next, err)
+	}
+
 	// When the whole scheduler dies nothing is listed: that's late, not removed.
 	r.now = r.now.Add(24 * time.Hour)
 	if task, _ := r.task("app:kept"); !task.Late || task.Removed {
 		t.Errorf("after the scheduler died: %+v", task)
+	}
+}
+
+func TestScheduleNextPutsLateTasksFirst(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newScheduleRig(t)
+	due := func(name string, in time.Duration) store.NewScheduledTask {
+		task := r.hourly(name)
+		task.NextDueAt = r.now.Add(in)
+		return task
+	}
+	never := r.hourly("app:never")
+	never.NextDueAt = time.Time{}
+	// app:new is due longer ago than app:late's run, but gets an hour as it never ran.
+	r.send([]store.NewScheduledTask{due("app:tomorrow", 24*time.Hour), due("app:new", -30*time.Minute), due("app:late", -10*time.Minute), due("app:soon", time.Minute), never},
+		store.NewScheduleRun{Task: due("app:late", -10*time.Minute), UUID: testutil.NewEventID(), Status: store.ScheduleSucceeded, DurationMs: 5, StartedAt: r.now.Add(-time.Hour)})
+	for _, c := range []struct {
+		scope store.TelemetryScope
+		limit int
+		want  string
+	}{
+		{store.TelemetryScope{}, 10, "app:late app:new app:soon app:tomorrow"},
+		{store.TelemetryScope{ProjectID: r.project, Environment: "production"}, 2, "app:late app:new"},
+		{store.TelemetryScope{Environment: "staging"}, 10, ""},
+	} {
+		next, err := r.st.ScheduleNext(ctx, c.scope, c.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, task := range next {
+			if task.Late != (task.Name == "app:late") || task.NextDueAt.IsZero() || task.ProjectID != r.project {
+				t.Errorf("task = %+v", task)
+			}
+			names = append(names, task.Name)
+		}
+		if got := strings.Join(names, " "); got != c.want {
+			t.Errorf("next in %+v = %q, want %q", c.scope, got, c.want)
+		}
 	}
 }
 
@@ -298,7 +357,7 @@ func TestSweepDeletesOldScheduledRuns(t *testing.T) {
 	if len(page.Runs) != 2 || page.Runs[0].Status != store.ScheduleSucceeded || page.Runs[1].Status != store.ScheduleFailed {
 		t.Errorf("kept = %+v", page.Runs)
 	}
-	if sum, _ := r.st.ScheduleSummary(ctx, store.TelemetryScope{}, 30); sum.Runs() != 3 {
+	if sum, _, _ := r.st.ScheduleOverview(ctx, store.TelemetryScope{}, 30); sum.Runs() != 3 {
 		t.Errorf("the rollup outlives successful runs: %+v", sum)
 	}
 }

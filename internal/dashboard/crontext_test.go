@@ -1,6 +1,9 @@
 package dashboard
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestCronText(t *testing.T) {
 	t.Parallel()
@@ -40,6 +43,37 @@ func TestCronText(t *testing.T) {
 	} {
 		if got := cronText(c.expression, c.repeat); got != c.want {
 			t.Errorf("cronText(%q, %d) = %q, want %q", c.expression, c.repeat, got, c.want)
+		}
+	}
+}
+
+// A timezone only matters to a time of day.
+func TestCronZone(t *testing.T) {
+	for _, c := range []struct {
+		expression string
+		repeat     int
+		want       string
+	}{
+		{"*/5 * * * *", 0, ""}, {"* * * * *", 10, ""}, {"15 * * * *", 0, ""},
+		{"0 2 * * *", 0, "Africa/Accra"}, {"0 8 * * 1", 0, "Africa/Accra"},
+		{"0 2 1-7 * *", 0, "Africa/Accra"}, // shown as it is
+	} {
+		if got := cronZone(c.expression, c.repeat, "Africa/Accra"); got != c.want {
+			t.Errorf("cronZone(%q) = %q, want %q", c.expression, got, c.want)
+		}
+	}
+}
+
+func TestTimeUntil(t *testing.T) {
+	for in, want := range map[time.Duration]string{
+		-2 * time.Minute:            "now", // due, but not late yet
+		30 * time.Second:            "in under a minute",
+		5*time.Minute + time.Second: "in 5 minutes",
+		3*time.Hour + time.Second:   "in 3 hours",
+		72*time.Hour + time.Second:  "in 3 days",
+	} {
+		if got := timeUntil(time.Now().Add(in)); got != want {
+			t.Errorf("timeUntil(%s) = %q, want %q", in, got, want)
 		}
 	}
 }

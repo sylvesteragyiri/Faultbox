@@ -26,7 +26,7 @@ func TestSeededScheduleFillsThePage(t *testing.T) {
 	if err != nil || runs < 2000 {
 		t.Fatalf("%d runs, %v", runs, err)
 	}
-	sum, err := st.ScheduleSummary(ctx, store.TelemetryScope{}, 14)
+	sum, _, err := st.ScheduleOverview(ctx, store.TelemetryScope{}, 14)
 	if err != nil || sum.Failed == 0 || sum.Skipped == 0 || sum.Runs()+sum.Skipped != int64(runs) {
 		t.Errorf("summary = %+v, %v", sum, err)
 	}
@@ -34,7 +34,7 @@ func TestSeededScheduleFillsThePage(t *testing.T) {
 	if err != nil || tasks != 12 || late != 2 {
 		t.Errorf("%d tasks, %d late, %v; want 12, with the Marketing Site's 2 late", tasks, late, err)
 	}
-	list, err := st.ScheduledTasks(ctx, store.TelemetryScope{ProjectID: projects[1].id}, 14, store.StatsQuery{Limit: 50})
+	list, _, err := st.ScheduledTasks(ctx, store.TelemetryScope{ProjectID: projects[1].id}, 14, store.StatsQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}

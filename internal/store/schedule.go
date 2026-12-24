@@ -342,22 +342,54 @@ var scheduleTotalsSelect = func() string {
 	return strings.Join(cols, ", ")
 }()
 
-// ScheduleSummary totals the last `days` days.
-func (s *Store) ScheduleSummary(ctx context.Context, sc TelemetryScope, days int) (ScheduleTotals, error) {
-	var t ScheduleTotals
-	where, args := sc.whereOn("c.", "day", s.firstDay(days))
-	query := `SELECT ` + scheduleTotalsSelect + ` FROM schedule_daily_counts c` + where //nolint:gosec // G202: built from constants
-	err := s.reader.QueryRowContext(ctx, query, args...).Scan(t.dest()...)
-	return t, err
+func (t *ScheduleTotals) add(o ScheduleTotals) {
+	t.Succeeded += o.Succeeded
+	t.Failed += o.Failed
+	t.Skipped += o.Skipped
+	t.TotalMs += o.TotalMs
+	t.MaxMs = max(t.MaxMs, o.MaxMs)
+	for i := range t.D {
+		t.D[i] += o.D[i]
+	}
 }
 
-// ScheduleTrend returns successful (Errors) and failed runs (QueueFailures)
-// per day, oldest first, so newPairCharts can draw them.
-func (s *Store) ScheduleTrend(ctx context.Context, sc TelemetryScope, days int) ([]DayCount, error) {
+// ScheduleDay is one day's runs and skips.
+type ScheduleDay struct {
+	Day time.Time
+	ScheduleTotals
+}
+
+// ScheduleOverview totals the last `days` days, in all and per day, oldest
+// first.
+func (s *Store) ScheduleOverview(ctx context.Context, sc TelemetryScope, days int) (ScheduleTotals, []ScheduleDay, error) {
+	var sum ScheduleTotals
 	first := s.firstDay(days)
-	where, args := sc.where("day", first)
-	query := `SELECT day, SUM(succeeded), SUM(failed) FROM schedule_daily_counts` + where + ` GROUP BY day` //nolint:gosec // G202: built from constants
-	return s.dayCounts(ctx, query, args, first, days)
+	where, args := sc.whereOn("c.", "day", first)
+	query := `SELECT c.day, ` + scheduleTotalsSelect + ` FROM schedule_daily_counts c` + where + ` GROUP BY c.day` //nolint:gosec // G202: built from constants
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return sum, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	trend := make([]ScheduleDay, days)
+	for i := range trend {
+		trend[i].Day = time.UnixMilli((first + int64(i)) * dayMs).UTC()
+	}
+	for rows.Next() {
+		var (
+			day int64
+			t   ScheduleTotals
+		)
+		if err := rows.Scan(append([]any{&day}, t.dest()...)...); err != nil {
+			return sum, nil, err
+		}
+		sum.add(t)
+		// An app whose clock is ahead can report a day that hasn't started.
+		if i := min(day-first, int64(days)-1); i >= 0 {
+			trend[i].add(t)
+		}
+	}
+	return sum, trend, rows.Err()
 }
 
 // ---- tasks ----
@@ -388,6 +420,32 @@ func (s *Store) ScheduleHealth(ctx context.Context, sc TelemetryScope) (tasks, l
 	return tasks, late, err
 }
 
+// ScheduleNext lists the tasks due soonest, which puts the late ones first.
+// Their totals are left out.
+func (s *Store) ScheduleNext(ctx context.Context, sc TelemetryScope, limit int) ([]ScheduledTask, error) {
+	cte, args := s.scheduleTasksCTE(sc)
+	query := cte + `SELECT id, project_id, environment, kind, name, description, next_due_at, late` + //nolint:gosec // G202: built from constants
+		` FROM tasks WHERE NOT removed AND next_due_at IS NOT NULL ORDER BY late DESC, next_due_at, name, id LIMIT ?`
+	rows, err := s.reader.QueryContext(ctx, query, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ScheduledTask
+	for rows.Next() {
+		var (
+			t    ScheduledTask
+			next int64
+		)
+		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Environment, &t.Kind, &t.Name, &t.Description, &next, &t.Late); err != nil {
+			return nil, err
+		}
+		t.NextDueAt = fromMs(next)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // ScheduledTask is a task with its totals over a window.
 type ScheduledTask struct {
 	ScheduleTotals
@@ -408,47 +466,63 @@ type ScheduledTask struct {
 	Removed       bool
 }
 
-// ScheduledTasks lists the schedule, by default what needs attention first:
-// late tasks, then the ones failing most. Removed tasks are listed as long
-// as the window has runs of theirs.
-func (s *Store) ScheduledTasks(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]ScheduledTask, error) {
+// Orders of the tasks table besides those it shares with other tables.
+const (
+	SortAttention StatsSort = "attention" // late tasks, then the most failures
+	SortTask      StatsSort = "task"
+	SortSkipped   StatsSort = "skipped"
+)
+
+var scheduleOrders = map[StatsSort]string{
+	SortAttention: `t.late * 1000000000000 + COALESCE(SUM(c.failed), 0)`,
+	SortTask:      `LOWER(IIF(t.kind = 'call' AND t.description != '', t.description, t.name))`, // the name the page shows
+	SortBusiest:   `COALESCE(SUM(c.succeeded + c.failed), 0)`,
+	SortFailing:   `COALESCE(SUM(c.failed), 0)`,
+	SortSkipped:   `COALESCE(SUM(c.skipped), 0)`,
+	SortP95:       `CASE WHEN SUM(c.succeeded + c.failed) > 0 THEN ` + p95SQL("c.d", JobBucketBounds[:], `SUM(c.succeeded + c.failed)`, `MAX(c.max_ms)`) + ` ELSE -1 END`, // unknown is least
+	SortLastRun:   `t.last_run_at`,
+	SortNext:      `t.next_due_at`,
+}
+
+// ScheduledTasks lists the schedule, by default what needs attention first,
+// and counts all the tasks that match. Removed tasks are listed as long as
+// the window has runs of theirs.
+func (s *Store) ScheduledTasks(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]ScheduledTask, int, error) {
 	cte, args := s.scheduleTasksCTE(sc)
 	args = append(args, s.firstDay(days))
 	match, args := q.search(args, "t.name", "t.description")
-	order := `t.late DESC, COALESCE(SUM(c.failed), 0) DESC, t.removed, COALESCE(SUM(c.succeeded), 0) DESC`
-	switch q.Sort {
-	case SortBusiest:
-		order = `COALESCE(SUM(c.succeeded + c.failed), 0) DESC`
-	case SortSlowest:
-		order = `COALESCE(SUM(c.total_ms), 0) / MAX(COALESCE(SUM(c.succeeded + c.failed), 0), 1) DESC`
-	case SortNext:
-		order = `t.removed, t.next_due_at IS NULL, t.next_due_at`
+	order := q.order(scheduleOrders, SortAttention)
+	if q.Sort == SortNext { // those that aren't coming go last, either way
+		order = `t.removed OR t.next_due_at IS NULL, ` + order
 	}
 	rows, err := s.reader.QueryContext(ctx, cte+ //nolint:gosec // G202: built from constants
-		`SELECT t.id, t.project_id, t.environment, t.kind, t.name, t.description, t.expression, t.repeat_seconds, t.timezone,
+		`SELECT COUNT(*) OVER (), t.id, t.project_id, t.environment, t.kind, t.name, t.description, t.expression, t.repeat_seconds, t.timezone,
 		        t.next_due_at, t.missed_at, t.last_run_at, t.last_status, t.late, t.removed, `+scheduleTotalsSelect+`
 		   FROM tasks t LEFT JOIN schedule_daily_counts c ON c.task_id = t.id AND c.day >= ?
 		  WHERE 1 = 1`+match+`
 		  GROUP BY t.id HAVING NOT t.removed OR COUNT(c.day) > 0
-		  ORDER BY `+order+`, t.name, t.id LIMIT ?`, append(args, q.Limit)...)
+		  ORDER BY `+order+`, t.removed, COALESCE(SUM(c.succeeded), 0) DESC, t.name, t.id LIMIT ?`, append(args, q.Limit)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []ScheduledTask
+	var (
+		out   []ScheduledTask
+		total int
+	)
 	for rows.Next() {
 		var (
 			t                 ScheduledTask
 			next, missed, ran sql.NullInt64
 		)
-		if err := rows.Scan(append([]any{&t.ID, &t.ProjectID, &t.Environment, &t.Kind, &t.Name, &t.Description, &t.Expression, &t.RepeatSeconds,
+		if err := rows.Scan(append([]any{&total, &t.ID, &t.ProjectID, &t.Environment, &t.Kind, &t.Name, &t.Description, &t.Expression, &t.RepeatSeconds,
 			&t.Timezone, &next, &missed, &ran, &t.LastStatus, &t.Late, &t.Removed}, t.dest()...)...); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		t.NextDueAt, t.MissedAt, t.LastRunAt = fromNullMs(next), fromNullMs(missed), fromNullMs(ran)
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // ScheduleChoice is a task the runs list can be filtered by.

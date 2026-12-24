@@ -1,11 +1,11 @@
 {{/* A table whose rows are strips and whose columns order it, on the Requests,
-     Queries, Jobs and Commands pages. "Form" is a form with a sortOrder. The table is in
+     Queries, Jobs, Commands and Scheduled tasks pages. "Form" is a form with a sortOrder. The table is in
      #table-results, under a heading #table-count and controls #table-tools.
      What a page doesn't have of the parts named in hx-select-oob is skipped. */}}
 
 {{/* row_head is the heading row. Args: Form, Project (a column after the first), Last (one for the arrow). */}}
 {{define "row_head"}}{{$f := .Form}}{{$project := .Project}}
-<thead><tr>{{range $i, $c := $f.Columns}}{{$on := eq $c.Sort $f.Sort}}<th class="{{$c.Class}}"{{if $on}} aria-sort="{{if $f.Asc}}ascending{{else}}descending{{end}}"{{end}}{{with $c.Title}} title="{{.}}"{{end}}><a id="sort-{{$c.Sort}}" href="{{$f.SortURL $c}}" hx-get="{{$f.SortURL $c}}" hx-target="#table-results" hx-select="#table-results" hx-select-oob="#range-nav,#connection-menu,#table-tools,#runs-nav" hx-swap="outerHTML" hx-push-url="true">{{$c.Label}}<span class="sort-mark" aria-hidden="true">{{if $on}}{{if $f.Asc}}↑{{else}}↓{{end}}{{else}}↕{{end}}</span></a></th>{{if and $project (eq $i 0)}}<th class="wide-col">Project</th>{{end}}{{end}}{{if .Last}}<th class="open-col"><span class="sr-only">Open</span></th>{{end}}</tr></thead>
+<thead><tr>{{range $i, $c := $f.Columns}}{{$on := eq $c.Sort $f.Sort}}<th class="{{$c.Class}}"{{if $on}} aria-sort="{{if $f.Asc}}ascending{{else}}descending{{end}}"{{end}}{{with $c.Title}} title="{{.}}"{{end}}>{{if not $c.Sort}}{{$c.Label}}{{else}}<a id="sort-{{$c.Sort}}" href="{{$f.SortURL $c}}" hx-get="{{$f.SortURL $c}}" hx-target="#table-results" hx-select="#table-results" hx-select-oob="#range-nav,#connection-menu,#table-tools,#runs-nav" hx-swap="outerHTML" hx-push-url="true">{{$c.Label}}<span class="sort-mark" aria-hidden="true">{{if $on}}{{if $f.Asc}}↑{{else}}↓{{end}}{{else}}↕{{end}}</span></a>{{end}}</th>{{if and $project (eq $i 0)}}<th class="wide-col">Project</th>{{end}}{{end}}{{if .Last}}<th class="open-col"><span class="sr-only">Open</span></th>{{end}}</tr></thead>
 {{end}}
 
 {{/* row_search searches the table as you type. Args: Form, Search (the field's name). */}}

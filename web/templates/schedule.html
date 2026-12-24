@@ -10,53 +10,77 @@
 </header>
 
 {{if or .TaskCount .Summary.Any}}
-<div class="telemetry-top">
-<section class="stats stats-four" aria-label="Scheduled task summary">
-  <div class="stat card"><span class="stat-icon{{if .Late}} tone-danger{{end}}">{{template "icon" "clock"}}</span><span class="stat-label">Late now</span><span class="stat-value">{{compact .Late}}</span><span class="stat-note">Of {{compact .TaskCount}} task{{if ne .TaskCount 1}}s{{end}} on the schedule</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "queue"}}</span><span class="stat-label">Runs</span><span class="stat-value">{{compact .Summary.Runs}}</span><span class="stat-note">Last {{.Range}} days{{if .Summary.Skipped}} · {{compact .Summary.Skipped}} skipped{{end}}</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "activity"}}</span><span class="stat-label">Success rate</span>{{if .Summary.Runs}}<span class="stat-value">{{.Summary.SuccessPercent}}%</span><span class="stat-note">{{compact .Summary.Failed}} failed</span>{{else}}<span class="stat-value muted">—</span><span class="stat-note">No runs yet</span>{{end}}</div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "zap"}}</span><span class="stat-label">p95 duration</span>{{if .Summary.Runs}}<span class="stat-value">{{duration .Summary.P95Ms}}</span><span class="stat-note">Average {{duration .Summary.AvgMs}} · approximate</span>{{else}}<span class="stat-value muted">—</span><span class="stat-note">No runs yet</span>{{end}}</div>
+{{if and .Late (eq .Late .TaskCount)}}<p class="alert alert-warn">{{if eq .TaskCount 1}}The only task on the schedule is late.{{else}}Every task on the schedule is late, so the scheduler has probably stopped.{{end}} Check that <code>schedule:run</code> starts every minute, or that <code>schedule:work</code> is running.</p>{{end}}
+<section class="request-charts query-charts job-charts" aria-label="Scheduled task metrics">
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">On the schedule</span><strong class="metric-chart-value">{{compact .TaskCount}} task{{if ne .TaskCount 1}}s{{end}}</strong></div>
+      <div class="metric-chart-stat" title="Should have run by now, but nothing was heard of it"><span class="metric-chart-label">Late now</span><strong class="metric-chart-value{{if .Late}} error-text{{end}}">{{compact .Late}}</strong></div>
+    </div>
+    {{if .Next}}<ol class="due-list" aria-label="Late and next due">
+      {{range .Next}}<li><a class="row-text" href="{{$f.TaskURL .ID}}" title="{{template "schedule_name" .}} · {{index $.Data.Names .ProjectID}} · {{.Environment}}">{{template "schedule_name" .}}</a>{{if .Late}}<span class="badge badge-off" title="It should have run at {{datetime .NextDueAt}}">Due {{timeago .NextDueAt}}</span>{{else}}<time class="muted" datetime="{{isoTime .NextDueAt}}" title="{{datetime .NextDueAt}}">{{timeUntil .NextDueAt}}</time>{{end}}</li>
+      {{end}}
+    </ol>{{else}}<p class="muted small">Nothing on the schedule is due again.</p>{{end}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Runs</span><strong class="metric-chart-value">{{compact .Summary.Runs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-success"></i>Succeeded</span><strong class="metric-chart-value">{{if .Summary.Runs}}{{.Summary.SuccessPercent}}%{{else}}<span class="muted">—</span>{{end}}</strong></div>
+      <div class="metric-chart-stat" title="Due, but a condition, a pause or a run that was still going stopped it. Not counted as runs."><span class="metric-chart-label"><i class="status-client"></i>Skipped</span><strong class="metric-chart-value">{{compact .Summary.Skipped}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact .Summary.Failed}}</strong></div>
+    </div>
+    {{template "bar_chart" .RunsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration</span>{{if .Summary.Runs}}<strong class="metric-chart-value">Up to {{duration .Summary.MaxMs}}</strong>{{else}}<strong class="metric-chart-value muted">—</strong>{{end}}</div>
+      {{if .Summary.Runs}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95Ms}}</strong></div>{{end}}
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
 </section>
 
-{{template "chart_pair" (dict "First" (index .Charts 0) "FirstTitle" "Succeeded per day" "Second" (index .Charts 1) "SecondTitle" "Failed per day" "SecondNote" "Own scale")}}
+<div class="table-bar" id="schedule-tables">
+  <h2 id="table-count">{{template "icon" "clock"}}{{if $f.Runs}}Recent runs{{else}}{{.Total}} {{if eq .Total 1}}task{{else}}tasks{{end}}{{end}}</h2>
+  <div class="row" id="table-tools">
+    <nav id="runs-nav" class="seg" aria-label="Scheduled task tables">
+      <a href="{{$f.TabURL "tasks"}}" {{if not $f.Runs}}aria-current="true"{{end}}>Tasks</a>
+      <a href="{{$f.TabURL "runs"}}" {{if $f.Runs}}aria-current="true"{{end}}>Runs</a>
+    </nav>
+    {{if not $f.Runs}}{{template "row_search" (dict "Form" $f "Search" "Search tasks")}}{{end}}
+  </div>
 </div>
 
-<nav id="schedule-tables" class="issue-tabs job-tabs" aria-label="Scheduled task tables">
-  <a href="{{$f.TabURL "tasks"}}" {{if not $f.Runs}}aria-current="page"{{end}}>By task</a>
-  <a href="{{$f.TabURL "runs"}}" {{if $f.Runs}}aria-current="page"{{end}}>Runs</a>
-</nav>
-
 {{if not $f.Runs}}
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>By task</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search tasks")}}</div>
+<div id="table-results">
   {{if .Tasks}}
-  <table id="stats-rows" class="jobs-table">
-    <thead><tr><th>Task</th><th class="hide-sm">Schedule</th><th class="num">Runs</th><th class="num">Failed</th><th class="num hide-sm more-col">Skipped</th><th class="num hide-sm more-col">p95</th><th class="wide-col">Last run</th><th>Next due</th></tr></thead>
+  <table class="row-table schedule-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
     <tbody>
-    {{range .Tasks}}
+    {{range .Tasks}}{{$when := ""}}{{if .Expression}}{{$when = cronText .Expression .RepeatSeconds}}{{end}}
       <tr>
-        <td class="issue-cell"><a class="issue-title" href="{{$f.TaskURL .ID}}" title="{{.Name}}">{{template "schedule_name" .}}</a>
-          <div class="muted small truncate">{{template "schedule_about" .}} · {{index $.Data.Names .ProjectID}} · {{.Environment}}</div>
-          {{$kind := .Kind}}{{with scheduleTaskURL .Kind .Name}}<div class="small"><a href="{{.}}">{{if eq $kind "job"}}Its attempts under Jobs{{else}}Its runs under Commands{{end}}</a></div>{{end}}</td>
-        <td class="hide-sm small">{{if .Expression}}<span title="{{.Expression}}">{{cronText .Expression .RepeatSeconds}}</span><div class="muted">{{.Timezone}}</div>{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="num">{{compact .Runs}}</td>
+        <td class="row-cell"><div class="row-line"><a class="row-text row-name" href="{{$f.TaskURL .ID}}" title="{{.Name}}{{with .Description}} · {{.}}{{end}} · {{index $.Data.Names .ProjectID}} · {{.Environment}}">{{template "schedule_name" .}}</a>{{template "schedule_kind" .}}<span class="muted small">{{index $.Data.Names .ProjectID}} · {{.Environment}}{{with $when}}<span class="only-sm"> · {{.}}</span>{{end}}{{if ne .Kind "call"}}{{with .Description}} · {{.}}{{end}}{{end}}</span></div></td>
+        <td class="hide-sm">{{if $when}}<span title="{{.Expression}} {{.Timezone}}">{{$when}}{{with cronZone .Expression .RepeatSeconds .Timezone}} <span class="muted">{{.}}</span>{{end}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="num hide-sm">{{compact .Runs}}</td>
         <td class="num">{{if .Failed}}<strong class="error-text">{{compact .Failed}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num hide-sm more-col">{{if .Skipped}}{{compact .Skipped}}{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num nowrap hide-sm more-col">{{if .Runs}}{{duration .P95Ms}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="nowrap wide-col">{{if .LastRunAt.IsZero}}<span class="muted">Never</span>{{else}}<time datetime="{{isoTime .LastRunAt}}" title="{{datetime .LastRunAt}}" class="muted">{{timeago .LastRunAt}}</time>{{if ne .LastStatus "succeeded"}} {{template "schedule_status" .LastStatus}}{{end}}{{end}}</td>
-        <td class="nowrap">{{if .Removed}}<span class="badge" title="The app's schedule no longer has it">Removed</span>
-          {{- else if .Late}}<span class="badge badge-off" title="It should have run at {{datetime .NextDueAt}}">Late</span> <span class="muted small">due {{timeago .NextDueAt}}</span>
+        <td class="num wide-col">{{if .Skipped}}{{compact .Skipped}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num wide-col">{{if .Runs}}{{duration .P95Ms}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="wide-col">{{if .LastRunAt.IsZero}}<span class="muted">Never</span>{{else}}<span class="last-run"><time class="muted" datetime="{{isoTime .LastRunAt}}" title="{{datetime .LastRunAt}}">{{timeago .LastRunAt}}</time>{{if ne .LastStatus "succeeded"}}{{template "schedule_status" .LastStatus}}{{end}}</span>{{end}}</td>
+        <td><span class="last-run">{{if .Removed}}<span class="badge" title="The app's schedule no longer has it">Removed</span>
+          {{- else if .Late}}<span class="muted">Due {{timeago .NextDueAt}}</span><span class="badge badge-off" title="It should have run at {{datetime .NextDueAt}}">Late</span>
           {{- else if .NextDueAt.IsZero}}<span class="muted">—</span>
-          {{- else}}<time datetime="{{isoTime .NextDueAt}}" title="{{datetime .NextDueAt}}" class="muted">{{timeUntil .NextDueAt}}</time>
+          {{- else}}<time class="muted" datetime="{{isoTime .NextDueAt}}" title="{{datetime .NextDueAt}}">{{timeUntil .NextDueAt}}</time>
           {{- end}}
-          {{if and (not .Late) (not .Removed) (recentDays .MissedAt $.Data.Range)}}<div><span class="badge badge-warn" title="It was due at {{datetime .MissedAt}} and didn't run then">Missed {{timeago .MissedAt}}</span></div>{{end}}</td>
+          {{- if and (not .Late) (not .Removed) (recentDays .MissedAt $.Data.Range)}}<span class="badge badge-warn" title="It was due at {{datetime .MissedAt}} and didn't run then"><span>Missed<span class="hide-sm"> {{timeago .MissedAt}}</span></span></span>{{end}}</span></td>
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
       </tr>
     {{end}}
     </tbody>
-    <tfoot><tr><td colspan="8" class="muted small">{{if eq (len .Tasks) .Limit}}The first {{.Limit}} tasks; search to find others. {{end}}Select a task to see its runs. A task is late when nothing was heard of it 5 minutes after it was due, plus its longest run.</td></tr></tfoot>
   </table>
-  {{else if $f.Q}}{{template "stats_none" $f.Q}}{{else}}<p id="stats-rows" class="muted table-empty">No tasks are on the schedule.</p>{{end}}
-</section>
+  {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else}}No tasks are on the schedule.{{end}}</p>{{end}}
+  <p class="muted small table-foot">{{if gt .Total (len .Tasks)}}The first {{len .Tasks}} of {{.Total}} tasks; search to find others. {{end}}Select a task to see its runs. {{if eq $f.Sort "attention"}}Late tasks come first, then the ones failing most. {{end}}A task is late when nothing was heard of it 5 minutes after it was due, plus its longest run.</p>
+</div>
 {{else}}
 <form class="filter-bar" method="get" action="/schedule"
       hx-get="/schedule" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit">
@@ -107,41 +131,39 @@
 {{/* schedule_name is a task's name for people: a closure's is its description. */}}
 {{define "schedule_name"}}{{if and (eq .Kind "call") .Description}}{{.Description}}{{else}}{{classShort .Name}}{{end}}{{end}}
 
-{{define "schedule_about"}}{{if eq .Kind "command"}}Command{{else if eq .Kind "job"}}Dispatches a job{{else if eq .Kind "exec"}}Shell command{{else if eq .Name "Closure"}}Closure{{else}}Method{{end}}{{if and .Description (ne .Kind "call")}} · {{.Description}}{{end}}{{end}}
+{{/* schedule_kind says what a task runs, and links to what that did where another page has it. */}}
+{{define "schedule_kind"}}{{$kind := .Kind}}{{$url := scheduleTaskURL .Kind .Name}}{{if $url}}<a class="badge" href="{{$url}}" title="{{if eq $kind "job"}}Dispatches a job: its attempts under Jobs{{else}}Its runs under Commands{{end}}">{{$kind}}</a>{{else}}<span class="badge">{{if eq $kind "exec"}}shell{{else if eq .Name "Closure"}}closure{{else if eq $kind "call"}}method{{else}}{{$kind}}{{end}}</span>{{end}}{{end}}
 
 {{define "schedule_status"}}{{if eq . "succeeded"}}<span class="badge badge-ok">Succeeded</span>{{else if eq . "skipped"}}<span class="badge">Skipped</span>{{else}}<span class="badge badge-off">Failed</span>{{end}}{{end}}
 
 {{define "schedule_results"}}
 {{$f := .Data.Form}}{{$page := .Data.Page}}
-<section id="run-results" class="card table-wrap" aria-live="polite">
-  <div class="section-head table-title"><h2>Recent runs</h2><span class="muted small">Successful runs and skips are kept for {{.Data.ShortHours}} hours, failures as long as issues.</span></div>
+<section id="run-results" aria-live="polite">
   {{if $page.Runs}}
-  <table class="jobs-table">
-    <thead><tr><th class="wide-col">Started</th><th>Task</th><th>Result</th><th class="num wide-col">Duration</th></tr></thead>
+  <table class="row-table">
+    <thead><tr><th>Task</th><th>Result</th><th class="num">Duration</th><th class="hide-sm">Started</th></tr></thead>
     <tbody>
     {{range $page.Runs}}
       <tr>
-        <td class="nowrap muted wide-col"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
-        <td class="issue-cell"><span class="issue-title" title="{{.Name}}">{{template "schedule_name" .}}</span>
-          <div class="muted small truncate">{{template "schedule_about" .}} · {{index $.Data.Names .ProjectID}} · {{.Environment}}{{if .Release}} · {{.Release}}{{end}}</div>
-          <div class="muted small only-sm">{{timeago .StartedAt}}{{if ne .Status "skipped"}} · {{duration .DurationMs}}{{end}}</div>
-          {{if .ErrorType}}<p class="reason" title="{{.ErrorMessage}}"><span class="mono">{{classShort .ErrorType}}</span>: {{truncate .ErrorMessage 300}}</p>{{end}}
-          {{if eq .SkipReason "overlap"}}<p class="reason muted">The run before it was still going.</p>{{else if eq .Status "skipped"}}<p class="reason muted">A condition on the task, another server or a paused scheduler stopped it.</p>{{end}}</td>
-        <td class="nowrap">{{template "schedule_status" .Status}}{{if and .HasExit (eq .Status "failed")}} <span class="muted small">exit {{.ExitCode}}</span>{{end}}</td>
-        <td class="num nowrap wide-col">{{if eq .Status "skipped"}}<span class="muted">—</span>{{else}}{{duration .DurationMs}}{{end}}</td>
+        <td class="row-cell reason-cell"><div class="row-line"><span class="row-text row-name" title="{{.Name}}">{{template "schedule_name" .}}</span>{{template "schedule_kind" .}}<span class="muted small">{{index $.Data.Names .ProjectID}} · {{.Environment}}{{with .Release}} · {{.}}{{end}}<span class="only-sm"> · {{timeago .StartedAt}}</span></span></div>
+          {{if .ErrorType}}<p class="reason" title="{{.ErrorMessage}}"><span class="mono">{{classShort .ErrorType}}</span>: {{truncate .ErrorMessage 300}}</p>{{else if eq .Status "failed"}}<p class="reason muted">No error message was reported.</p>
+          {{else if eq .SkipReason "overlap"}}<p class="reason muted">The run before it was still going.</p>{{else if eq .Status "skipped"}}<p class="reason muted">A condition on the task, another server or a paused scheduler stopped it.</p>{{end}}</td>
+        <td>{{template "schedule_status" .Status}}{{if and .HasExit (eq .Status "failed")}} <span class="muted hide-sm">exit {{.ExitCode}}</span>{{end}}</td>
+        <td class="num">{{if eq .Status "skipped"}}<span class="muted">—</span>{{else}}{{duration .DurationMs}}{{end}}</td>
+        <td class="muted hide-sm"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
       </tr>
     {{end}}
     </tbody>
   </table>
-  <nav class="pager" aria-label="Pages">
-    <span class="muted small">{{.Data.First}}–{{.Data.Last}}</span>
+  <nav class="row-pager" aria-label="Pages">
+    <span class="muted small">{{.Data.First}}–{{.Data.Last}}. Successful runs and skips are kept for {{.Data.ShortHours}} hours, failures as long as issues.</span>
     <span class="row">
-      {{if gt $page.Page 1}}<a class="btn" href="{{$f.PageURL (sub $page.Page 1)}}" hx-get="{{$f.PageURL (sub $page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{end}}
-      {{if $page.HasNext}}<a class="btn" href="{{$f.PageURL (add $page.Page 1)}}" hx-get="{{$f.PageURL (add $page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Next</a>{{end}}
+      {{if gt $page.Page 1}}<a class="btn btn-sm" href="{{$f.PageURL (sub $page.Page 1)}}" hx-get="{{$f.PageURL (sub $page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{end}}
+      {{if $page.HasNext}}<a class="btn btn-sm" href="{{$f.PageURL (add $page.Page 1)}}" hx-get="{{$f.PageURL (add $page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Next</a>{{end}}
     </span>
   </nav>
   {{else}}
-  <div class="empty">
+  <div class="card empty">
     {{if $f.Filtered}}
       <h2>No matching runs</h2>
       <p class="muted">Nothing matches these filters. Successful runs and skips older than {{.Data.ShortHours}} hours aren't kept, but they're still counted above. <a href="{{$f.ClearURL}}">Clear filters</a></p>

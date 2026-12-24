@@ -22,9 +22,20 @@ const (
 	scheduleViewRuns  = "runs"
 )
 
-var scheduleSorts = []choice{
-	{string(store.SortFailing), "Needs attention"}, {string(store.SortNext), "Due next"},
-	{string(store.SortBusiest), "Busiest"}, {string(store.SortSlowest), "Slowest"},
+// scheduleNext is how many tasks the summary lists as late or due next.
+const scheduleNext = 7
+
+// scheduleColumns are the task table's columns. What needs attention, the
+// late and failing tasks, comes first until one of them is chosen.
+var scheduleColumns = []sortColumn{
+	{Sort: store.SortTask, Label: "Task", Text: true},
+	{Label: "Schedule", Class: "hide-sm"},
+	{Sort: store.SortBusiest, Label: "Runs", Class: "num hide-sm"},
+	{Sort: store.SortFailing, Label: "Failed", Class: "num"},
+	{Sort: store.SortSkipped, Label: "Skipped", Class: "num wide-col", Title: "Due, but a condition, a pause or a run that was still going stopped it"},
+	{Sort: store.SortP95, Label: "p95", Class: "num wide-col", Title: "Duration, approximate"},
+	{Sort: store.SortLastRun, Label: "Last run", Class: "wide-col"},
+	{Sort: store.SortNext, Label: "Next due", Text: true},
 }
 
 // scheduleForm is the page's state, from the query string.
@@ -36,13 +47,13 @@ type scheduleForm struct {
 	Since  string // a runRanges key, or "" for any time
 	Page   int
 	Q      string
-	Sort   string
+	sortOrder
 }
 
 func parseScheduleForm(r *http.Request, days int) scheduleForm {
 	q := r.URL.Query()
 	f := scheduleForm{Days: days, View: scheduleViewTasks, Status: q.Get("status"), Since: q.Get("since"),
-		Q: searchText(q.Get("q")), Sort: sortValue(q.Get("sort"), scheduleSorts)}
+		Q: searchText(q.Get("q")), sortOrder: parseSortOrder(q, scheduleColumns, store.SortAttention)}
 	f.Task, _ = strconv.ParseInt(q.Get("task"), 10, 64)
 	f.Task = max(0, f.Task)
 	if !slices.Contains(store.ScheduleStatuses, f.Status) {
@@ -91,8 +102,10 @@ func (f scheduleForm) url() string {
 		}
 	} else {
 		set("q", f.Q)
-		if f.Sort != scheduleSorts[0].Value {
-			set("sort", f.Sort)
+		order := map[string]string{}
+		f.addTo(order, scheduleColumns, store.SortAttention)
+		for k, val := range order {
+			v.Set(k, val)
 		}
 	}
 	if enc := v.Encode(); enc != "" {
@@ -120,25 +133,29 @@ func (f scheduleForm) TaskURL(id int64) string {
 
 // TabURL switches tab, keeping the summary's window.
 func (f scheduleForm) TabURL(view string) string {
-	return scheduleForm{Days: f.Days, View: view, Sort: scheduleSorts[0].Value}.url() + "#schedule-tables"
+	return scheduleForm{Days: f.Days, View: view}.url() + "#schedule-tables"
 }
 
 // ClearURL drops the runs list's filters.
 func (f scheduleForm) ClearURL() string { return f.TabURL(scheduleViewRuns) }
 
-// Path, Sorts and Hidden serve the search form shared with the other
-// telemetry pages (stats_tools).
+// Path is the page's address without its state.
 func (f scheduleForm) Path() string { return "/schedule" }
 
-// Sorts lists the task table's orders.
-func (f scheduleForm) Sorts() []choice { return scheduleSorts }
+// Columns lists the task table's columns.
+func (f scheduleForm) Columns() []sortColumn { return scheduleColumns }
+
+// SortURL orders the task table by a column, or reverses it if it already is.
+func (f scheduleForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
 
 // Hidden lists the state the search form must carry along.
 func (f scheduleForm) Hidden() map[string]string {
+	out := map[string]string{}
 	if f.Days != 30 {
-		return map[string]string{"range": strconv.Itoa(f.Days) + "d"}
+		out["range"] = strconv.Itoa(f.Days) + "d"
 	}
-	return nil
+	f.addTo(out, scheduleColumns, store.SortAttention)
+	return out
 }
 
 // scheduleTaskURL is where to see what a task did: its command's runs, or
@@ -157,6 +174,8 @@ func scheduleTaskURL(kind, name string) string {
 func timeUntil(t time.Time) string {
 	d := time.Until(t)
 	switch {
+	case d < 0:
+		return "now"
 	case d < time.Minute:
 		return "in under a minute"
 	case d < time.Hour:
@@ -206,12 +225,7 @@ func (h *Handler) schedulePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	summary, err := h.store.ScheduleSummary(ctx, sc, days)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	trend, err := h.store.ScheduleTrend(ctx, sc, days)
+	summary, trend, err := h.store.ScheduleOverview(ctx, sc, days)
 	if err != nil {
 		h.serverError(w, err)
 		return
@@ -221,19 +235,46 @@ func (h *Handler) schedulePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	next, err := h.store.ScheduleNext(ctx, sc, scheduleNext)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
 	if form.Runs() {
 		data["Choices"], err = h.store.ScheduleChoices(ctx, sc, form.Task)
 	} else {
-		data["Tasks"], err = h.store.ScheduledTasks(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: store.StatsSort(form.Sort), Limit: statsLimit})
+		data["Tasks"], data["Total"], err = h.store.ScheduledTasks(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
 	}
 	if err != nil {
 		h.serverError(w, err)
 		return
 	}
 	data["Summary"] = summary
-	data["Charts"] = newPairCharts(fmt.Sprintf("Scheduled runs per day, last %d days", days), trend, "Succeeded", "Failed")
-	data["TaskCount"], data["Late"] = tasks, late
-	data["Limit"] = statsLimit
-	data["OtherName"] = store.ScheduleOtherName
+	title := fmt.Sprintf(" per day, last %d days", days)
+	data["RunsChart"] = newScheduleRunsChart("Scheduled runs"+title, trend)
+	data["DurationChart"] = newScheduleDurationChart("Scheduled run duration"+title, trend)
+	data["TaskCount"], data["Late"], data["Next"] = tasks, late, next
 	h.render(w, http.StatusOK, "schedule", "", h.newPage(r, "Scheduled tasks", "schedule", data))
+}
+
+// newScheduleRunsChart stacks what became of each day's due tasks. Skips
+// aren't runs, but a day of nothing else shouldn't look like one without any.
+func newScheduleRunsChart(label string, trend []store.ScheduleDay) BarChart {
+	steps := make([]chartStep, len(trend))
+	for i, d := range trend {
+		steps[i] = chartStep{d.Day, []int64{d.Succeeded, d.Skipped, d.Failed}}
+	}
+	c := newStackedChart(label, steps, []Series{
+		{Name: "Succeeded", Class: "status-success"}, {Name: "Skipped", Class: "status-client"}, {Name: "Failed", Class: "status-failure"},
+	}, jobChartW, requestChartH, dayScale)
+	c.HideLegend = true // the card's heading is one
+	return c
+}
+
+func newScheduleDurationChart(label string, trend []store.ScheduleDay) BarChart {
+	points := make([]durationPoint, len(trend))
+	for i, d := range trend {
+		points[i] = durationPoint{At: d.Day, Avg: d.AvgMs(), P95: d.P95Ms(), Any: d.Runs() > 0}
+	}
+	return newDurationChart(label, points, jobChartW, dayScale, durationText, "ms", "No runs")
 }

@@ -7,13 +7,14 @@ import (
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
-// sortColumn is a column of a table that its columns order.
+// sortColumn is a column of a table that its columns order. One without a
+// Sort is only a heading.
 type sortColumn struct {
 	Sort  store.StatsSort
 	Label string
 	Class string
 	Title string
-	Text  bool // names, which start with A; numbers start with the highest
+	Text  bool // starts ascending: names with A, times to come with the soonest; the rest start with the highest
 }
 
 // sortOrder is the column that orders a table, and which way.
@@ -31,7 +32,7 @@ func startsAsc(columns []sortColumn, sort store.StatsSort) bool {
 func parseSortOrder(q url.Values, columns []sortColumn, fallback store.StatsSort) sortOrder {
 	o := sortOrder{Sort: fallback}
 	for _, c := range columns {
-		if string(c.Sort) == q.Get("sort") {
+		if c.Sort != "" && string(c.Sort) == q.Get("sort") {
 			o.Sort = c.Sort
 		}
 	}

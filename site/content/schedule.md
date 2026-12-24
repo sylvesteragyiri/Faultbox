@@ -2,7 +2,9 @@
 
 Faultbox records everything Laravel's scheduler runs, and tells you when a task that should have run didn't. You don't need to change your schedule.
 
-The **Scheduled tasks** page shows runs, failures, duration and the next due time for each task, plus a list of recent runs. It covers commands, jobs, closures and shell commands.
+The **Scheduled tasks** page covers commands, jobs, closures and shell commands. At the top it shows which tasks are late or due next, and charts of runs and duration.
+
+Below that is a table with each task's schedule, runs, failures, skips, duration and next due time. Late tasks come first, then the ones failing most. Select a column heading to sort by it, or a task to see its runs.
 
 | Result | Meaning |
 |---|---|
@@ -14,13 +16,13 @@ The **Scheduled tasks** page shows runs, failures, duration and the next due tim
 
 A task is **late** when nothing was heard of it 5 minutes after it was due, plus the time of its longest recent run. A task that has never run gets an hour.
 
-When the task is heard of again, it shows **Missed** with the time it didn't run, so a night without backups is still visible in the morning. If every task is late, the scheduler itself has stopped: check that `schedule:run` is started every minute, or that `schedule:work` is running.
+When the task is heard of again, it shows **Missed** with the time it didn't run, so a night without backups is still visible in the morning. If every task is late, the page says so: the scheduler itself has probably stopped. Check that `schedule:run` is started every minute, or that `schedule:work` is running.
 
 Late tasks are shown on the page. They don't send an [alert](alerts.md) yet. A failed task does become an [issue](issues.md), which can.
 
 ## Scheduled jobs are on two pages
 
-`Schedule::job()` only puts a job on the queue. **Scheduled tasks** shows whether it was put there on time, and [Jobs](queues.md) shows how it ran. A scheduled command is also listed under [Commands](activity.md#commands). Each task links to its other page.
+`Schedule::job()` only puts a job on the queue. **Scheduled tasks** shows whether it was put there on time, and [Jobs](queues.md) shows how it ran. A scheduled command is also listed under [Commands](activity.md#commands). The **job** or **command** label beside a task opens its other page.
 
 ## Name your closures
 

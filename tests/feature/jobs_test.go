@@ -35,6 +35,12 @@ func runResults(body string) string {
 	return ""
 }
 
+// tableResults returns the page from its sortable table on.
+func tableResults(body string) string {
+	_, table, _ := strings.Cut(body, `id="table-results"`)
+	return table
+}
+
 func TestJobsPageBeforeAnyRuns(t *testing.T) {
 	t.Parallel()
 	a := testutil.NewApp(t)

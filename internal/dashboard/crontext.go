@@ -99,6 +99,15 @@ func cronText(expression string, repeatSeconds int) string {
 	return expression
 }
 
+// cronZone is the timezone to show beside cronText's words: none for
+// intervals, which are the same everywhere.
+func cronZone(expression string, repeatSeconds int, timezone string) string {
+	if s := cronText(expression, repeatSeconds); strings.HasPrefix(s, "Every ") || strings.HasPrefix(s, "Hourly") {
+		return ""
+	}
+	return timezone
+}
+
 func number(s string, most int) (int, bool) {
 	n, err := strconv.Atoi(s)
 	return n, err == nil && n >= 0 && n <= most

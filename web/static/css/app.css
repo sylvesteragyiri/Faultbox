@@ -1369,7 +1369,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
 
-/* ---- queries, and the tables and headings they share with requests, jobs and commands ---- */
+/* ---- queries, and the tables and headings they share with requests, jobs, commands and scheduled tasks ---- */
 :root { --sql-word: #0b5cad; --sql-name: #9a4a12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sql-word: #6cb2f7; --sql-name: #e39a72; } }
 :root[data-theme="dark"] { --sql-word: #6cb2f7; --sql-name: #e39a72; }
@@ -1388,14 +1388,20 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .job-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .job-charts .metric-chart-value { font-size: 1.05rem; }
 @media (max-width: 1240px) {
-  /* The third chart goes below the others, beside its figures. */
+  /* One card gets a row of its own, its chart or list beside its figures. */
   .job-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .job-charts .metric-chart-card:last-child { grid-column: 1 / -1; }
+  .job-charts .wide-card { grid-column: 1 / -1; }
 }
 @media (min-width: 761px) and (max-width: 1240px) {
-  .job-charts .metric-chart-card:last-child { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+  .job-charts .wide-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
 }
 @media (max-width: 760px) { .job-charts { grid-template-columns: minmax(0, 1fr); } }
+.metric-chart-value.error-text { margin: 0; color: var(--danger); }
+.due-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; font-size: .78rem; }
+.due-list li { position: relative; display: flex; align-items: center; gap: .6rem; min-height: 27px; border-top: 1px solid var(--border); }
+.due-list li > .muted, .due-list .badge { margin-left: auto; flex: none; white-space: nowrap; }
+.due-list .row-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-list li:hover .row-text { color: var(--accent); }
 .query-page-head { align-items: center; position: relative; z-index: 4; } /* its menu opens over the charts */
 .query-page-head h1 { margin: 0; }
 .connection-menu .menu-trigger > .truncate { max-width: 180px; }
@@ -1451,12 +1457,15 @@ a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offse
 .last-run { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .table-foot { margin: .5rem 0 0; }
 .row-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-top: .5rem; }
-#job-tables, #runs { scroll-margin-top: 1rem; }
-@media (max-width: 860px) { #job-tables, #runs { scroll-margin-top: 6.5rem; } } /* below the sticky menu */
+#job-tables, #schedule-tables, #runs { scroll-margin-top: 1rem; }
+@media (max-width: 860px) { #job-tables, #schedule-tables, #runs { scroll-margin-top: 6.5rem; } } /* below the sticky menu */
 @media (max-width: 1120px) {
   .row-table .wide-col, .row-table .open-col { display: none; }
   .row-table th { white-space: normal; }
   .row-name { white-space: normal; overflow-wrap: anywhere; } /* names that start alike stay apart */
+  .schedule-table .row-line { flex-wrap: wrap; gap: .1rem .5rem; }
+  .schedule-table .row-line > :is(.row-text, .muted) { flex: 0 1 auto; max-width: 100%; }
+  .schedule-table .last-run { flex-direction: column; align-items: flex-start; gap: .15rem; }
 }
 @media (max-width: 760px) {
   .row-line > .icon { display: none; }

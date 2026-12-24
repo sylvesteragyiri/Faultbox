@@ -28,7 +28,7 @@
     </div>
     {{template "bar_chart" .DurationChart}}
   </article>
-  <article class="metric-chart-card">
+  <article class="metric-chart-card wide-card">
     <div class="metric-chart-head" title="From dispatch to start">
       <div><span class="metric-chart-label">Queue wait</span>{{if .Summary.Waited}}<strong class="metric-chart-value">Up to {{duration .Summary.MaxWaitMs}}</strong>{{else}}<strong class="metric-chart-value muted">—</strong>{{end}}</div>
       {{if .Summary.Waited}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgWaitMs}}</strong></div>
