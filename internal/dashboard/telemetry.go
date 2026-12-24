@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
@@ -76,12 +78,8 @@ var (
 	}
 )
 
-// cacheSorts are the orders the cache table offers; the first is the default.
-var cacheSorts = []choice{{string(store.CacheByOperations), "Busiest"}, {string(store.CacheByMisses), "Most misses"}, {string(store.CacheByFailures), "Failed writes"}}
-
 const (
 	statsLimit = 50 // rows of a per-name table
-	cacheLimit = 100
 	listLimit  = 20 // failure reasons, or recent failures and runs
 
 	channelLimit = 7 // channels or mailers listed beside the charts
@@ -166,71 +164,43 @@ func newDeliveryChart(label string, trend []store.DayCount) BarChart {
 }
 
 // newFailureRateChart draws the share of each step's attempts that failed
-// (QueueFailures; Errors succeeded), on a scale of its own: stacked on
-// thousands of others, a handful of failures is too thin to see. all names
-// the attempts in the table view, and none is the tooltip of a step without
-// any, which leaves a gap.
+// (QueueFailures; Errors succeeded). all names the attempts in the table
+// view, and none is the tooltip of a step without any.
 func newFailureRateChart(label string, trend []store.DayCount, scale chartScale, all, none string) BarChart {
-	points := make([]durationPoint, len(trend))
+	points := make([]sharePoint, len(trend))
 	for i, d := range trend {
-		if n := d.Errors + d.QueueFailures; n > 0 {
-			points[i] = durationPoint{P95: (d.QueueFailures*1000 + n/2) / n, Any: true} // in tenths of a percent
+		points[i] = sharePoint{d.Day, d.QueueFailures, d.Errors + d.QueueFailures}
+	}
+	return newShareChart(label, points, scale, Series{Name: "Failed", Class: "series-2"}, all, none)
+}
+
+// sharePoint is one step of a share chart: Part of All.
+type sharePoint struct {
+	At        time.Time
+	Part, All int64
+}
+
+// newShareChart draws a part as a percentage of all, on a scale of its own:
+// stacked on thousands of others, a handful is too thin to see. Steps
+// without any leave a gap.
+func newShareChart(label string, trend []sharePoint, scale chartScale, part Series, all, none string) BarChart {
+	points := make([]durationPoint, len(trend))
+	for i, p := range trend {
+		points[i].At = p.At
+		if p.All > 0 {
+			points[i].P95, points[i].Any = (p.Part*1000+p.All/2)/p.All, true // in tenths of a percent
 		}
-		points[i].At = d.Day
 	}
 	text := func(tenths int64) string { return strconv.FormatFloat(float64(tenths)/10, 'f', -1, 64) + "%" }
 	c := newDurationChart(label, points, jobChartW, scale, text, "", none)
-	c.Lines, c.Empty = c.Lines[1:], false // no failures is a line along the bottom
-	c.Series = []Series{{Name: "Failed", Class: "series-2"}, {Name: all}}
-	for i, d := range trend {
-		n := d.Errors + d.QueueFailures
-		c.Rows[i].Values = []int64{d.QueueFailures, n}
-		if n > 0 {
-			c.Bars[i].Tip = fmt.Sprintf("%s · %s failed: %d of %d", d.Day.Format(scale.tip), text(points[i].P95), d.QueueFailures, n)
+	c.Lines, c.Empty = c.Lines[1:], false // none of them is a line along the bottom
+	c.Lines[0].Class = part.Class
+	c.Series = []Series{part, {Name: all}}
+	for i, p := range trend {
+		c.Rows[i].Values = []int64{p.Part, p.All}
+		if p.All > 0 {
+			c.Bars[i].Tip = fmt.Sprintf("%s · %s %s: %d of %d", p.At.Format(scale.tip), text(points[i].P95), strings.ToLower(part.Name), p.Part, p.All)
 		}
 	}
 	return c
-}
-
-func (h *Handler) cache(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	sc, names, days, err := h.telemetryScope(r)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	form := parseStatsForm(r, "/cache", days, cacheSorts)
-	summary, err := h.store.CacheSummary(ctx, sc, days)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	trend, err := h.store.CacheTrend(ctx, sc, days)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	stores, err := h.store.CacheStores(ctx, sc, days)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	stats, err := h.store.CacheStats(ctx, sc, days, store.CacheSort(form.Sort), form.Q, cacheLimit)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	h.render(w, http.StatusOK, "cache", "", h.newPage(r, "Cache", "cache", map[string]any{
-		"Form":      form,
-		"Range":     days,
-		"Summary":   summary,
-		"Reads":     newSizedBarChart(fmt.Sprintf("Cache reads per day, last %d days", days), trend, []string{"Hits", "Misses"}, pairChartW, pairChartH),
-		"HitRate":   newHitRateChart(fmt.Sprintf("Cache hit rate per day, last %d days", days), trend),
-		"Limit":     cacheLimit,
-		"Stores":    stores,
-		"Stats":     stats,
-		"OtherKey":  store.CacheOtherKey,
-		"ScopeName": names[sc.ProjectID],
-		"Env":       sc.Environment,
-	}))
 }

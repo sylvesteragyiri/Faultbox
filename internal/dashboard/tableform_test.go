@@ -2,33 +2,20 @@ package dashboard
 
 import (
 	"net/http/httptest"
-	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
-func TestStatsForm(t *testing.T) {
-	form := func(query string) statsForm {
-		return parseStatsForm(httptest.NewRequestWithContext(t.Context(), "GET", "/cache?"+query, nil), "/cache", 30, cacheSorts)
+func TestSearchText(t *testing.T) {
+	if got := searchText("  otp "); got != "otp" {
+		t.Errorf("search = %q", got)
 	}
-	f := form("q=+otp+&sort=misses")
-	if f.Q != "otp" || f.Sort != "misses" {
-		t.Fatalf("form = %+v", f)
-	}
-	if got, want := f.RangeURL(7), "/cache?q=otp&range=7d&sort=misses"; got != want {
-		t.Errorf("RangeURL = %s, want %s", got, want)
-	}
-	if got, want := f.ClearURL(), "/cache?sort=misses"; got != want {
-		t.Errorf("ClearURL = %s, want %s", got, want)
-	}
-	if bad := form("sort=drop"); bad.url() != "/cache" {
-		t.Errorf("unknown values should fall back to the defaults, got %s", bad.url())
-	}
-	long := form("q=" + url.QueryEscape(strings.Repeat("é", 300))).Q
-	if len(long) > maxSearch || !utf8.ValidString(long) {
+	if long := searchText(strings.Repeat("é", 300)); len(long) > maxSearch || !utf8.ValidString(long) {
 		t.Errorf("a long search should be cut between characters: %d bytes", len(long))
 	}
 }
@@ -89,15 +76,25 @@ func TestPairCharts(t *testing.T) {
 	}
 }
 
-func TestHitRateChart(t *testing.T) {
-	c := newHitRateChart("Hit rate", []store.DayCount{{Errors: 2, QueueFailures: 1}, {}, {Errors: 5}, {QueueFailures: 5}})
-	for i, want := range []string{"67% hits", "No reads", "100% hits", "0% hits"} {
-		if !strings.HasSuffix(c.Bars[i].Tip, want) {
-			t.Errorf("day %d tip = %q, want %q", i, c.Bars[i].Tip, want)
+func TestCacheCharts(t *testing.T) {
+	trend := make([]store.CacheDay, 4)
+	for i, c := range []store.CacheTotals{{Hits: 2, Misses: 1, Writes: 4, Deletes: 3, Failures: 2}, {Writes: 1}, {Hits: 5}, {Misses: 5}} {
+		trend[i] = store.CacheDay{Day: time.Date(2026, 12, 1+i, 0, 0, 0, 0, time.UTC), CacheTotals: c}
+	}
+	reads, rate, writes := newCacheCharts(" per day", trend)
+	for i, want := range []string{"66.7% hits: 2 of 3", "No reads", "100% hits: 5 of 5", "0% hits: 0 of 5"} {
+		if !strings.HasSuffix(rate.Bars[i].Tip, want) {
+			t.Errorf("day %d tip = %q, want %q", i, rate.Bars[i].Tip, want)
 		}
 	}
-	if !strings.HasSuffix(c.Ticks[0].Label, "%") {
-		t.Errorf("ticks should be percentages, got %q", c.Ticks[0].Label)
+	if top := rate.Ticks[len(rate.Ticks)-1].Label; top != "100%" {
+		t.Errorf("the hit rate's scale should end at 100%%, got %s", top)
+	}
+	if len(rate.Lines) != 1 || rate.Lines[0].Class != "series-1" || strings.Count(rate.Lines[0].Path, "M") != 2 {
+		t.Errorf("want one line with a gap where nothing was read: %+v", rate.Lines)
+	}
+	if r, w := reads.Rows[0].Values, writes.Rows[0].Values; !slices.Equal(r, []int64{2, 1}) || !slices.Equal(w, []int64{4, 3, 2}) {
+		t.Errorf("reads = %v, writes = %v", r, w)
 	}
 }
 

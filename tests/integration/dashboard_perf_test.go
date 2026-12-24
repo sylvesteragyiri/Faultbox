@@ -84,6 +84,7 @@ func TestDashboardPerformance(t *testing.T) {
 	}
 	seeded := time.Since(start)
 	seedTelemetry(t, st, projectIDs, now, events/10)
+	seedCache(t, st, projectIDs[0], now)
 	seedOutgoing(t, st, projectIDs[0], now)
 	seedRequests(t, st, projectIDs[0], now)
 	seedQueries(t, st, projectIDs[0], now)
@@ -140,6 +141,9 @@ func TestDashboardPerformance(t *testing.T) {
 		"/app-notifications?sort=name&q=mail",
 		"/mail",
 		"/mail?runs=failed&sort=rate&q=mail1",
+		"/cache",
+		"/cache?range=7d&sort=misses",
+		"/cache?sort=hit_rate&store=redis&q=section1",
 		"/redis",
 		"/outgoing",
 		"/outgoing?range=1h",
@@ -187,6 +191,24 @@ func TestDashboardPerformance(t *testing.T) {
 	}
 	if len(failed) > 0 {
 		t.Fatalf("pages over the %v p95 target: %v", target, failed)
+	}
+}
+
+// seedCache stores cache totals at the key pattern cap, on every one of 30
+// days in two environments and two cache stores.
+func seedCache(t *testing.T, st *store.Store, projectID int64, now time.Time) {
+	t.Helper()
+	for d := range 30 {
+		b := store.TelemetryBatch{BatchID: testutil.NewEventID()}
+		for k := range store.CacheKeyCap {
+			b.Cache = append(b.Cache, store.NewCacheCount{
+				Environment: []string{"production", "staging"}[k%2], Store: []string{"redis", "file"}[k/2%2], Key: fmt.Sprintf("section%d:*:record%d", k%40, k/2),
+				Hits: int64(k * 7), Misses: int64(k % 300), Writes: int64(k % 300), Deletes: int64(k % 9), Failures: int64(k % 50 / 49), At: now.AddDate(0, 0, -d),
+			})
+		}
+		if _, _, err := st.IngestTelemetry(context.Background(), projectID, b); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

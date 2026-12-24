@@ -153,7 +153,7 @@ func TestTelemetryCache(t *testing.T) {
 	// users:*:profile: 100 hits, 10 misses → 90.9%; settings: 5 of 50 → 10%;
 	// overall 105 of 160 → 65.6%.
 	for _, want := range []string{
-		"<h1>Cache</h1>", "users:*:profile", "settings", "reports:*", ">redis<", ">file<",
+		"<h1>Cache</h1>", "users:*:profile", "settings", "reports:*", ">redis<", ">file<", "3 key patterns", "2 stores",
 		"90.9%", `<strong class="warn-text">10%</strong>`, "65.6%",
 		`href="/cache" aria-current="page"`,
 	} {
@@ -162,20 +162,32 @@ func TestTelemetryCache(t *testing.T) {
 		}
 	}
 	row := func(body, key string) int {
-		i := strings.Index(body, `<span class="issue-title mono">`+key+`</span>`)
+		i := strings.Index(body, `title="`+key+`">`+key+`</span>`)
 		if i < 0 {
 			t.Fatalf("no row for %s", key)
 		}
 		return i
 	}
-	if row(page, "users:*:profile") > row(page, "settings") {
-		t.Error("the busiest pattern should come first")
+	if row(page, "reports:*") > row(page, "users:*:profile") || row(page, "users:*:profile") > row(page, "settings") {
+		t.Error("failed writes should come first, then the busiest pattern")
+	}
+	if low := a.Get("/cache?sort=hit_rate").Body; row(low, "settings") > row(low, "users:*:profile") || row(low, "reports:*") < row(low, "users:*:profile") {
+		t.Error("sorted by hit rate, the lowest should come first and patterns never read last")
 	}
 	if misses := a.Get("/cache?sort=misses").Body; row(misses, "settings") > row(misses, "users:*:profile") {
 		t.Error("sorted by misses, settings should come first")
 	}
-	if failed := a.Get("/cache?sort=failures").Body; row(failed, "reports:*") > row(failed, "users:*:profile") {
-		t.Error("sorted by failed writes, reports should come first")
+	// A store narrows the patterns to its own, and lets go of them again.
+	if !contains(page, `href="/cache?store=file#table"`) {
+		t.Error("a store should link to its patterns")
+	}
+	// Not a search: users:*:profile has "file" in it but is in redis.
+	if one := a.Get("/cache?store=file").Body; !contains(one, "1 key pattern in file<") || !contains(one, `href="/cache#table" title="Show the patterns of every store" aria-current="true">file</a>`) ||
+		!contains(one, `<input type="hidden" name="store" value="file">`) {
+		t.Error("the selected store should be marked, kept by the search and let go of when selected again")
+	}
+	if all := a.Get("/cache?store=nope").Body; !contains(all, "3 key patterns<") {
+		t.Error("an unknown store should be ignored")
 	}
 }
 
@@ -199,11 +211,14 @@ func TestTelemetryCacheCapsKeyPatterns(t *testing.T) {
 	if !contains(page, "(other)") || !contains(page, "new patterns past the daily limit") {
 		t.Error("patterns past the cap should be counted under (other)")
 	}
-	if !contains(page, "1,001 key patterns") && !contains(page, "1001 key patterns") {
+	if !contains(page, "1001 key patterns") || !contains(page, "The first 100 of 1001 patterns") {
 		t.Errorf("want the cap plus (other) as distinct patterns")
 	}
-	if !contains(page, `<span class="stat-value">100%</span>`) {
+	if !contains(page, `<strong class="metric-chart-value">100%</strong>`) {
 		t.Error("every read was a hit, (other) included")
+	}
+	if contains(page, `id="store-list"`) {
+		t.Error("a single store's totals are the page's: it needs no table")
 	}
 }
 

@@ -26,6 +26,12 @@ var octaneRanges = []outgoingRange{
 	{"30d", "30 days", "30 days", "day", store.OutgoingWindow{Days: 30}, dayScale},
 }
 
+// choice is one option of a filter.
+type choice struct {
+	Value string
+	Label string
+}
+
 var octaneKinds = []choice{
 	{"", "All"}, {store.OctaneKindRequests, "Requests"}, {store.OctaneKindStreams, "Streams"}, {store.OctaneKindCrashed, "Crashed"},
 }

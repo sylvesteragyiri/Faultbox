@@ -157,31 +157,6 @@ func newScaledPairCharts(label string, days []store.DayCount, good, bad string, 
 	return [2]BarChart{newScaledBarChart(label+": "+strings.ToLower(good), ok, []string{good}, pairChartW, pairChartH, scale), second}
 }
 
-// newHitRateChart draws the share of cache reads that were hits per day, in
-// percent. Days without reads have no column.
-func newHitRateChart(label string, days []store.DayCount) BarChart {
-	rates := make([]store.DayCount, len(days))
-	for i, d := range days {
-		rates[i].Day = d.Day
-		if reads := d.Errors + d.QueueFailures; reads > 0 {
-			rates[i].Errors = (d.Errors*100 + reads/2) / reads
-		}
-	}
-	c := newSizedBarChart(label, rates, []string{"Hit rate (%)"}, pairChartW, pairChartH)
-	for i := range c.Ticks {
-		c.Ticks[i].Label += "%"
-	}
-	for i, d := range days {
-		c.Bars[i].Tip = d.Day.Format("Mon 2 Jan") + " · "
-		if d.Errors+d.QueueFailures == 0 {
-			c.Bars[i].Tip += "No reads"
-		} else {
-			c.Bars[i].Tip += fmt.Sprintf("%d%% hits", rates[i].Errors)
-		}
-	}
-	return c
-}
-
 func newSizedBarChart(label string, days []store.DayCount, names []string, width, height float64) BarChart {
 	return newScaledBarChart(label, days, names, width, height, dayScale)
 }

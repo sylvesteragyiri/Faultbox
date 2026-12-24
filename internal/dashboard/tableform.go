@@ -5,13 +5,14 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
 // tableForm is the state of a page with one sortable table and a list of runs
-// or failures below it, from its query string: Commands, Notifications and
-// Mail. The most failures come first until another column is chosen. Links
+// or failures below it, from its query string: Commands, Notifications, Mail
+// and Cache. The most failures come first until another column is chosen. Links
 // built from it keep everything but the part they change.
 type tableForm struct {
 	path    string
@@ -19,6 +20,7 @@ type tableForm struct {
 	Days    int // 7, 14 or 30
 	Q       string
 	Runs    string // which list is shown; "" for failure reasons
+	Store   string // the cache store whose patterns are listed; "" for all, and on the other pages
 	sortOrder
 }
 
@@ -29,6 +31,18 @@ func parseTableForm(r *http.Request, path string, days int, columns []sortColumn
 		f.Runs = runs
 	}
 	return f
+}
+
+// maxSearch bounds a search box's text, in bytes.
+const maxSearch = 200
+
+// searchText trims a search box's text and bounds its length.
+func searchText(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxSearch {
+		s = strings.ToValidUTF8(s[:maxSearch], "")
+	}
+	return s
 }
 
 // Path is the page's address without its state.
@@ -58,6 +72,9 @@ func (f tableForm) Hidden() map[string]string {
 	if f.Runs != "" {
 		out["runs"] = f.Runs
 	}
+	if f.Store != "" {
+		out["store"] = f.Store
+	}
 	f.addTo(out, f.columns, store.SortFailing)
 	return out
 }
@@ -70,6 +87,10 @@ func (f tableForm) RunsURL(runs string) string { f.Runs = runs; return f.url() +
 
 // SearchURL searches the table and scrolls to it.
 func (f tableForm) SearchURL(q string) string { f.Q = q; return f.url() + "#table" }
+
+// StoreURL lists one cache store's patterns, or every store's, and scrolls to
+// them.
+func (f tableForm) StoreURL(name string) string { f.Store = name; return f.url() + "#table" }
 
 // Columns lists the table's columns.
 func (f tableForm) Columns() []sortColumn { return f.columns }

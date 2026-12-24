@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -12,8 +11,6 @@ import (
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 	"github.com/sylvesteragyiri/faultbox/tests/testutil"
 )
-
-var statsRows = regexp.MustCompile(`(?s)<table id="stats-rows".*?</table>`)
 
 // seedDeliveries sends mail and commands with repeated and one-off failures.
 func seedDeliveries(t *testing.T) *testutil.App {
@@ -194,28 +191,26 @@ func TestJobAndCacheTablesSearchAndSort(t *testing.T) {
 	}
 	a.Post(telemetryPath, key, testutil.MustJSON(t, cacheBatch("production", cacheItem("redis", "users:*", 5, 1, 0, 0, 0), cacheItem("file", "reports:*", 1, 0, 0, 0, 0))))
 	a.LoginAdmin()
-	table := func(path string) string { t.Helper(); return statsRows.FindString(a.Get(path).Body) }
-
-	jobs := func(path string) string {
+	table := func(path string) string {
 		t.Helper()
 		_, rows, _ := strings.Cut(a.Get(path).Body, `id="table-results"`)
 		return rows
 	}
-	if rows := jobs("/jobs"); strings.Index(rows, "SyncInvoice") > strings.Index(rows, "ResizeImage") {
+	if rows := table("/jobs"); strings.Index(rows, "SyncInvoice") > strings.Index(rows, "ResizeImage") {
 		t.Error("failing jobs come first by default")
 	}
 	for _, sort := range []string{"busiest", "slowest"} {
-		if rows := jobs("/jobs?sort=" + sort); strings.Index(rows, "SyncInvoice") < strings.Index(rows, "ResizeImage") {
+		if rows := table("/jobs?sort=" + sort); strings.Index(rows, "SyncInvoice") < strings.Index(rows, "ResizeImage") {
 			t.Errorf("sort=%s: ResizeImage should come first", sort)
 		}
 	}
-	if rows := jobs("/jobs?q=media"); !contains(rows, "ResizeImage") || contains(rows, "SyncInvoice") {
+	if rows := table("/jobs?q=media"); !contains(rows, "ResizeImage") || contains(rows, "SyncInvoice") {
 		t.Error("jobs search should match the queue name")
 	}
 	if rows := table("/cache?q=file"); !contains(rows, "reports:*") || contains(rows, "users:*") {
 		t.Error("cache search should match the store name")
 	}
-	if page := a.Get("/cache").Body; !contains(page, "Hit rate per day") || !contains(page, "83% hits") && !contains(page, "86% hits") {
+	if page := a.Get("/cache").Body; !contains(page, "Cache hit rate per day, last 30 days") || !contains(page, "85.7% hits: 6 of 7") {
 		t.Error("the cache page should chart the hit rate")
 	}
 }

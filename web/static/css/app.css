@@ -1201,9 +1201,6 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .telemetry-top { display: grid; gap: .85rem; }
 .chart-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
 .chart-pair:has(details[open]) { align-items: start; } /* an open table must not stretch the other card */
-.table-title .table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; flex: 1 1 320px; }
-.table-tools .search-field { flex: 0 1 250px; min-width: 0; }
-.table-tools .search-field input { height: 30px; padding-right: 2.2rem; border-radius: 8px; font-size: .8rem; text-overflow: ellipsis; }
 .reason-cell { width: 100%; overflow-wrap: anywhere; }
 .reason-cell p { margin: .15rem 0 0; }
 .reason-cell .reason { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-2); font-size: .82rem; overflow-wrap: anywhere; }
@@ -1369,7 +1366,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
 
-/* ---- queries, and the tables and headings they share with requests, jobs, commands, scheduled tasks, notifications, mail and outgoing calls ---- */
+/* ---- queries, and the tables and headings they share with requests, jobs, commands, scheduled tasks, notifications, mail, outgoing calls and cache ---- */
 :root { --sql-word: #0b5cad; --sql-name: #9a4a12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sql-word: #6cb2f7; --sql-name: #e39a72; } }
 :root[data-theme="dark"] { --sql-word: #6cb2f7; --sql-name: #e39a72; }
@@ -1439,6 +1436,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .row-table :is(th, td):last-child { padding-right: .9rem; }
 .row-table .row-open { height: 22px; }
 .row-table tbody td.num, .row-table tbody td.mono { font-family: var(--mono); font-size: .72rem; }
+.row-table .row-text[aria-current] { color: var(--accent); }
 .row-table thead th a { display: inline-flex; gap: .25rem; }
 .row-table thead th[aria-sort] a { color: var(--text); }
 .row-table .sort-mark { opacity: .45; }
@@ -1502,12 +1500,10 @@ a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offse
 #run-results .issue-cell { width: 45%; max-width: 0; overflow-wrap: anywhere; }
 #run-results .issue-cell .truncate { white-space: normal; } /* it names the project and environment */
 @media (max-width: 1270px) {
-  #stats-rows .extra-col { display: none; }
   .jobs-table .issue-cell, #run-results .issue-cell { width: 100%; max-width: 0; overflow-wrap: anywhere; }
 }
 @media (max-width: 1080px) {
   .jobs-table .more-col, .redis-table .extra-col { display: none; }
-  #stats-rows .issue-cell { width: 100%; max-width: 0; overflow-wrap: anywhere; }
 }
 @media (max-width: 940px) { .narrow-col { display: none; } }
 @media (min-width: 761px) and (max-width: 1080px) {
@@ -1518,8 +1514,6 @@ a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offse
 }
 @media (max-width: 760px) {
   .chart-pair { grid-template-columns: minmax(0, 1fr); }
-  .table-tools .search-field { flex: 1 1 100%; }
-  .table-title .table-tools { justify-content: flex-start; }
 }
 @media (max-width: 640px) {
   .table-wrap .wide-col { display: none; }

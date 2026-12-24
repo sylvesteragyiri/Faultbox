@@ -5,70 +5,74 @@
     <h1>Cache</h1>
     <p class="page-sub">How your app used its cache{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, per store and key pattern. Keys are reduced to patterns, so <code>users:42:profile</code> is counted as <code>users:*:profile</code>.</p>
   </div>
-  {{if or .Summary.Operations (ne .Range 30)}}{{template "range_nav" $f}}{{end}}
+  {{if or .Summary.Operations (ne $f.Days 30)}}{{template "range_nav" $f}}{{end}}
 </header>
 
 {{if .Summary.Operations}}
-<div class="telemetry-top">
-<section class="stats stats-four" aria-label="Summary">
-  <div class="stat card"><span class="stat-icon">{{template "icon" "check"}}</span><span class="stat-label">Hit rate</span><span class="stat-value">{{if .Summary.Reads}}{{.Summary.HitPercent}}%{{else}}—{{end}}</span><span class="stat-note">{{compact .Summary.Hits}} hits of {{compact .Summary.Reads}} reads</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "search"}}</span><span class="stat-label">Misses</span><span class="stat-value">{{compact .Summary.Misses}}</span><span class="stat-note">Last {{.Range}} days</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "database"}}</span><span class="stat-label">Writes</span><span class="stat-value">{{compact .Summary.Writes}}</span><span class="stat-note">{{compact .Summary.Deletes}} deletes</span></div>
-  <div class="stat card"><span class="stat-icon{{if .Summary.Failures}} tone-danger{{end}}">{{template "icon" "issues"}}</span><span class="stat-label">Failed writes</span><span class="stat-value">{{compact .Summary.Failures}}</span><span class="stat-note">{{.Summary.Keys}} key patterns, {{.Summary.Stores}} {{if eq .Summary.Stores 1}}store{{else}}stores{{end}}</span></div>
+<section class="request-charts query-charts job-charts" aria-label="Cache metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Reads</span><strong class="metric-chart-value">{{compact .Summary.Reads}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-success"></i>Hits</span><strong class="metric-chart-value">{{compact .Summary.Hits}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-client"></i>Misses</span><strong class="metric-chart-value">{{compact .Summary.Misses}}</strong></div>
+    </div>
+    {{template "bar_chart" .ReadsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{.Summary.Hits}} of {{.Summary.Reads}} reads were found in the cache"><span class="metric-chart-label">Hit rate</span><strong class="metric-chart-value">{{if .Summary.Reads}}{{.Summary.HitPercent}}%{{else}}—{{end}}</strong></div>
+    </div>
+    {{template "bar_chart" .RateChart}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label"><i class="status-success"></i>Writes</span><strong class="metric-chart-value">{{compact .Summary.Writes}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-client"></i>Deletes</span><strong class="metric-chart-value">{{compact .Summary.Deletes}}</strong></div>
+      <div class="metric-chart-stat" title="Writes and deletes the store refused"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact .Summary.Failures}}</strong></div>
+    </div>
+    {{template "bar_chart" .WritesChart}}
+  </article>
 </section>
 
-{{template "chart_pair" (dict "First" .Reads "FirstTitle" "Reads per day" "Second" .HitRate "SecondTitle" "Hit rate per day" "SecondNote" "Share of reads found in the cache")}}
+{{if gt (len .Stores) 1}}
+<div class="table-bar"><h2>{{template "icon" "database"}}{{len .Stores}} stores</h2></div>
+<table class="row-table" id="store-list">
+  <thead><tr><th>Store</th><th class="num">Hit rate</th><th class="num hide-sm">Hits</th><th class="num">Misses</th><th class="num wide-col">Writes</th><th class="num wide-col">Deletes</th><th class="num">Failed</th><th class="num hide-sm">Patterns</th></tr></thead>
+  <tbody>
+  {{range .Stores}}{{$on := eq $f.Store .Store}}
+    <tr>
+      <td class="row-cell"><div class="row-line"><a class="row-text row-name" href="{{if $on}}{{$f.StoreURL ""}}{{else}}{{$f.StoreURL .Store}}{{end}}" title="{{if $on}}Show the patterns of every store{{else}}Show only the patterns in {{.Store}}{{end}}"{{if $on}} aria-current="true"{{end}}>{{.Store}}</a></div></td>
+      {{template "cache_counts" .CacheTotals}}
+      <td class="num hide-sm">{{compact .Keys}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+
+<div class="table-bar" id="table">
+  <h2 id="table-count">{{template "icon" "zap"}}{{.Total}} key {{if eq .Total 1}}pattern{{else}}patterns{{end}}{{with $f.Store}} in {{.}}{{end}}</h2>
+  <div class="row" id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search patterns or stores")}}</div>
 </div>
 
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>By store</h2></div>
-  <table>
-    <thead><tr><th>Store</th><th class="num">Hit rate</th><th class="num">Hits</th><th class="num">Misses</th><th class="num hide-sm">Writes</th><th class="num hide-sm">Deletes</th><th class="num">Failed</th><th class="num hide-sm">Patterns</th></tr></thead>
-    <tbody>
-    {{range .Stores}}
-      <tr>
-        <td><span class="mono">{{.Store}}</span></td>
-        <td class="num">{{if .Reads}}{{.HitPercent}}%{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="num">{{compact .Hits}}</td>
-        <td class="num">{{compact .Misses}}</td>
-        <td class="num hide-sm">{{compact .Writes}}</td>
-        <td class="num hide-sm">{{compact .Deletes}}</td>
-        <td class="num">{{if .Failures}}<strong class="error-text">{{compact .Failures}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num hide-sm">{{.Keys}}</td>
-      </tr>
-    {{end}}
-    </tbody>
-  </table>
-</section>
-
-<section class="card table-wrap">
-  <div class="section-head table-title">
-    <h2>By key pattern</h2>
-    {{template "stats_tools" (dict "Form" $f "Search" "Search patterns or stores")}}
-  </div>
+<div id="table-results">
   {{if .Stats}}
-  <table id="stats-rows">
-    <thead><tr><th>Key pattern</th><th class="num">Hit rate</th><th class="num">Hits</th><th class="num">Misses</th><th class="num hide-sm">Writes</th><th class="num hide-sm narrow-col">Deletes</th><th class="num hide-sm">Failed</th><th class="wide-col narrow-col">Last used</th></tr></thead>
+  <table class="row-table call-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" false)}}
     <tbody>
     {{range .Stats}}
       <tr>
-        <td class="issue-cell"><span class="issue-title mono">{{.Key}}</span>
-          <div class="muted small">{{.Store}}{{if eq .Key $.Data.OtherKey}} · new patterns past the daily limit{{end}}</div></td>
-        <td class="num">{{if .Reads}}{{if lt .HitPercent 50.0}}<strong class="warn-text">{{.HitPercent}}%</strong>{{else}}{{.HitPercent}}%{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="num">{{compact .Hits}}</td>
-        <td class="num">{{compact .Misses}}</td>
-        <td class="num hide-sm">{{compact .Writes}}</td>
-        <td class="num hide-sm narrow-col">{{compact .Deletes}}</td>
-        <td class="num hide-sm">{{if .Failures}}<strong class="error-text">{{compact .Failures}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="nowrap wide-col narrow-col"><time datetime="{{isoTime .LastAt}}" title="{{datetime .LastAt}}" class="muted">{{timeago .LastAt}}</time></td>
+        <td class="row-cell"><div class="row-line"><span class="row-text row-name" title="{{.Key}}">{{.Key}}</span><span class="muted small">{{.Store}}{{if eq .Key $.Data.OtherKey}} · new patterns past the daily limit{{end}}</span></div></td>
+        {{template "cache_counts" .CacheTotals}}
+        <td class="hide-sm"><time class="muted" datetime="{{isoTime .LastAt}}" title="{{datetime .LastAt}}">{{timeago .LastAt}}</time></td>
       </tr>
     {{end}}
     </tbody>
-    {{if eq (len .Stats) .Limit}}<tfoot><tr><td colspan="8" class="muted small">The first {{.Limit}} patterns. Search to find others.</td></tr></tfoot>{{end}}
   </table>
-  {{else}}{{template "stats_none" $f.Q}}{{end}}
-</section>
-{{else if ne .Range 30}}{{template "range_empty" $f}}
+  {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
+  <p class="muted small table-foot">{{if gt .Total (len .Stats)}}The first {{len .Stats}} of {{.Total}} patterns; search to find others. {{end}}Hit rates under 50% are highlighted. Failed counts writes and deletes the store refused.</p>
+</div>
+{{else if ne $f.Days 30}}{{template "range_empty" $f}}
 {{else}}
 <section class="card empty">
   <span class="badge">Nothing yet</span>
@@ -77,4 +81,14 @@
 </section>
 {{end}}
 {{end}}
+{{end}}
+
+{{/* cache_counts is the columns both tables share. Arg: the totals. */}}
+{{define "cache_counts"}}
+<td class="num">{{if .Reads}}{{if lt .HitPercent 50.0}}<strong class="warn-text">{{.HitPercent}}%</strong>{{else}}{{.HitPercent}}%{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+<td class="num hide-sm">{{compact .Hits}}</td>
+<td class="num">{{compact .Misses}}</td>
+<td class="num wide-col">{{compact .Writes}}</td>
+<td class="num wide-col">{{compact .Deletes}}</td>
+<td class="num">{{if .Failures}}<strong class="error-text">{{compact .Failures}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
 {{end}}

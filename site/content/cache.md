@@ -1,12 +1,14 @@
 # Cache
 
-The **Cache** page shows how well your cache works: hits, misses, writes, deletes and failed writes, per store and key pattern.
+The **Cache** page shows how well your cache works: hits, misses, writes, deletes and failed writes, per day and per key pattern.
+
+Patterns with failed writes come first, then the busiest. Select a column heading to sort by it. If your app uses more than one cache store, each store's totals are listed too; select one to see only its patterns.
 
 ## Read the page
 
 - **A low hit rate** means a key is looked up often but rarely found. It may expire too soon, or never be written.
 - **Failed writes** mean the store is refusing data. It may be full or unreachable.
-- **Hit rate** is hits as a share of all reads.
+- **Hit rate** is hits as a share of all reads. Rates under 50% are highlighted. Sort by it to see the lowest first.
 
 ## Keys become patterns
 
