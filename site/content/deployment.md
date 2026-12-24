@@ -2,10 +2,12 @@
 
 Follow this page before you put Faultbox on a public server.
 
+> **On Cloudflare? Don't expose the server at all.** Use a [Cloudflare Tunnel with Access](cloudflare.md) in place of the proxy setup below. No port is open to the internet, and only people you list can reach the login page.
+
 ## Checklist
 
-- Faultbox is behind HTTPS
-- Port 8080 can only be reached by your proxy
+- Faultbox is behind HTTPS, or a [Cloudflare Tunnel](cloudflare.md)
+- Port 8080 isn't open to the internet
 - `FAULTBOX_PUBLIC_URL` is your real address
 - `FAULTBOX_TRUST_PROXY` is `true`
 - `FAULTBOX_SECRET` is stored somewhere safe
@@ -53,9 +55,9 @@ server {
 }
 ```
 
-### Behind Cloudflare
+### Behind Cloudflare's proxy
 
-With Cloudflare in front of your proxy, Faultbox would see Cloudflare's address instead of the visitor's. Name the header that holds the real one:
+If you can't use a [tunnel](cloudflare.md) and have Cloudflare in front of your own proxy, Faultbox would see Cloudflare's address instead of the visitor's. Name the header that holds the real one:
 
 ```ini
 FAULTBOX_CLIENT_IP_HEADER=CF-Connecting-IP

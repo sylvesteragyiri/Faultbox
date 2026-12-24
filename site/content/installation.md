@@ -100,4 +100,4 @@ FAULTBOX_PUBLIC_URL=http://localhost:9000
 
 ## Going to production
 
-Before you use Faultbox on a public server, read [Deployment](deployment.md). It covers HTTPS, reverse proxies and backups.
+Before you use Faultbox on a public server, read [Deployment](deployment.md). It covers HTTPS, reverse proxies and backups. If your domain is on Cloudflare, we recommend [Cloudflare Tunnel and Access](cloudflare.md), which keeps your server off the public internet.

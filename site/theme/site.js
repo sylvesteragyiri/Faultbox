@@ -25,6 +25,9 @@
   function fold() { menu.open = !narrow.matches; }
   narrow.addEventListener("change", fold);
   fold();
+  // Show the current page in a menu that is taller than the window
+  var here = menu.querySelector("[aria-current]");
+  if (here && !narrow.matches) menu.scrollTop = Math.max(0, here.offsetTop - menu.clientHeight / 2);
 
   // Copy buttons
   document.querySelectorAll("article pre").forEach(function (pre) {

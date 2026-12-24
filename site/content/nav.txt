@@ -19,6 +19,7 @@ reporting
 alerts
 users
 deployment
+cloudflare
 data
 troubleshooting
 
