@@ -36,4 +36,4 @@
 
 - The reference screenshots are inspiration for layout and density, not Faultbox branding or evidence that every shown feature exists.
 - Follow `../docs/plans/ui-redesign-v2.md` for the planned project/environment scope selector, grouped sidebar, page-level filters, dark-first neutral palette, compact issue rows, metric cards, and shared tables.
-- Requests and successful job runs require new telemetry and are tracked in M10; the UI redesign is M11. Do not present uncollected data as real: use explicit empty states until ingestion exists.
+- Requests and job runs are built on M10's telemetry; the UI redesign is M11. Do not present uncollected data as real: use explicit empty states until ingestion exists.
