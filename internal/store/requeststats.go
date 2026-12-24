@@ -159,7 +159,7 @@ var requestRouteOrders = map[StatsSort]string{
 	SortFailing:     `SUM(server_error)`,
 	SortBusiest:     `SUM(requests)`,
 	SortSlowest:     `SUM(total_ms) / MAX(SUM(requests), 1)`,
-	SortP95:         p95SQL(JobBucketBounds[:], `SUM(requests)`, `MAX(max_ms)`),
+	SortP95:         p95SQL("d", JobBucketBounds[:], `SUM(requests)`, `MAX(max_ms)`),
 }
 
 // RequestRoutes lists the routes of a window's days, by default the ones

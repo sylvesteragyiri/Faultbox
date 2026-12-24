@@ -431,14 +431,15 @@ func (q StatsQuery) order(by map[StatsSort]string, fallback StatsSort) string {
 }
 
 // p95SQL is percentileOf's 95th percentile as an aggregate over the bucket
-// columns d0, d1 and so on, to order by. total and maxSeen are aggregates.
-func p95SQL(bounds []int64, total, maxSeen string) string {
+// columns (d0, d1 and so on for "d"), to order by. total and maxSeen are
+// aggregates.
+func p95SQL(column string, bounds []int64, total, maxSeen string) string {
 	seen, whens := "", ""
 	for i, bound := range bounds {
 		if i > 0 {
 			seen += " + "
 		}
-		seen += "SUM(d" + strconv.Itoa(i) + ")"
+		seen += "SUM(" + column + strconv.Itoa(i) + ")"
 		whens += " WHEN " + seen + " >= (" + total + " * 95 + 99) / 100 THEN MIN(" + strconv.FormatInt(bound, 10) + ", " + maxSeen + ")"
 	}
 	return "CASE" + whens + " ELSE " + maxSeen + " END"

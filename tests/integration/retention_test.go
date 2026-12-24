@@ -156,7 +156,7 @@ func TestSweepDeletesOnlyExpiredRows(t *testing.T) {
 		t.Errorf("issue keeps %d events, want 1", len(evs))
 	}
 	// The rollup's recent days stay.
-	if sum, _ := st.JobRunSummary(ctx, store.TelemetryScope{ProjectID: p.ID}, 30); sum.Runs != 4 {
+	if sum, _, _ := st.JobRunOverview(ctx, store.TelemetryScope{ProjectID: p.ID}, 30); sum.Runs != 4 {
 		t.Errorf("recent rollup days should stay: %d runs", sum.Runs)
 	}
 

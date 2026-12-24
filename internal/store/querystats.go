@@ -153,7 +153,7 @@ var queryShapeOrders = map[StatsSort]string{
 	SortCalls:      `SUM(queries)`,
 	SortTotal:      `SUM(total_us)`,
 	SortAverage:    `SUM(total_us) / MAX(SUM(queries), 1)`,
-	SortP95:        p95SQL(QueryBucketBounds[:], `SUM(queries)`, `MAX(max_us)`),
+	SortP95:        p95SQL("d", QueryBucketBounds[:], `SUM(queries)`, `MAX(max_us)`),
 }
 
 var querySourceOrders = map[StatsSort]string{

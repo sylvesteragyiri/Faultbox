@@ -344,5 +344,5 @@ func newQueryDurationChart(label string, trend []store.QueryPoint, scale chartSc
 	for i, p := range trend {
 		points[i] = durationPoint{At: p.At, Avg: p.AvgUs(), P95: p.P95Us(), Any: p.Queries > 0}
 	}
-	return newDurationChart(label, points, scale, microsText, "µs", "No queries")
+	return newDurationChart(label, points, requestChartW, scale, microsText, "µs", "No queries")
 }

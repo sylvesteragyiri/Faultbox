@@ -65,7 +65,6 @@ var (
 // The orders each page's table offers; the first is the default.
 var (
 	deliverySorts = []choice{{string(store.SortFailing), "Failing"}, {string(store.SortRate), "Failure rate"}, {string(store.SortBusiest), "Busiest"}}
-	runSorts      = []choice{{string(store.SortFailing), "Failing"}, {string(store.SortBusiest), "Busiest"}, {string(store.SortSlowest), "Slowest"}}
 	cacheSorts    = []choice{{string(store.CacheByOperations), "Busiest"}, {string(store.CacheByMisses), "Most misses"}, {string(store.CacheByFailures), "Failed writes"}}
 )
 

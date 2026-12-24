@@ -31,6 +31,20 @@ const (
 	jobsViewAttempts = "runs"
 )
 
+// jobColumns are the per-class table's columns. The most failures come first
+// until another one is chosen.
+var jobColumns = []sortColumn{
+	{Sort: store.SortJob, Label: "Job", Text: true},
+	{Sort: store.SortQueue, Label: "Queue", Class: "wide-col", Text: true},
+	{Sort: store.SortBusiest, Label: "Runs", Class: "num"},
+	{Sort: store.SortRetried, Label: "Retried", Class: "num wide-col"},
+	{Sort: store.SortFailing, Label: "Failed", Class: "num", Title: "Failed or timed out"},
+	{Sort: store.SortSlowest, Label: "Avg", Class: "num hide-sm"},
+	{Sort: store.SortP95, Label: "p95", Class: "num", Title: "Approximate"},
+	{Sort: store.SortP95Wait, Label: "p95 wait", Class: "num hide-sm", Title: "From dispatch to start, approximate"},
+	{Sort: store.SortLastRun, Label: "Last run", Class: "wide-col"},
+}
+
 // jobRunForm is the Jobs page's state, from the query string: the summary
 // window, the selected tab, and the attempts list's filters.
 type jobRunForm struct {
@@ -43,7 +57,7 @@ type jobRunForm struct {
 	Since   string // a runRanges key, or "" for any time
 	Page    int
 	Q       string // the per-class table's search
-	Sort    string // and order, one of runSorts
+	sortOrder
 }
 
 func parseJobRunForm(r *http.Request, days int) jobRunForm {
@@ -56,7 +70,8 @@ func parseJobRunForm(r *http.Request, days int) jobRunForm {
 		Outcome: q.Get("outcome"),
 		Since:   q.Get("since"),
 		Q:       searchText(q.Get("q")),
-		Sort:    sortValue(q.Get("sort"), runSorts),
+
+		sortOrder: parseSortOrder(q, jobColumns, store.SortFailing),
 	}
 	if len(f.Job) > 255 {
 		f.Job = f.Job[:255]
@@ -117,8 +132,10 @@ func (f jobRunForm) values() url.Values {
 		v.Set("view", jobsViewAttempts)
 	} else {
 		set("q", f.Q)
-		if f.Sort != runSorts[0].Value { // an unset order is left out by set
-			set("sort", f.Sort)
+		order := map[string]string{}
+		f.addTo(order, jobColumns, store.SortFailing)
+		for k, val := range order {
+			v.Set(k, val)
 		}
 	}
 	set("job", f.Job)
@@ -164,19 +181,24 @@ func (f jobRunForm) TabURL(view string) string {
 	return f.url() + "#job-tables"
 }
 
-// Path, Sorts and Hidden serve the search form shared with the other
-// telemetry pages (statsForm).
+// Path is the page's address without its state.
 func (f jobRunForm) Path() string { return "/jobs" }
 
-// Sorts lists the per-class table's orders.
-func (f jobRunForm) Sorts() []choice { return runSorts }
+// Columns lists the per-class table's columns.
+func (f jobRunForm) Columns() []sortColumn { return jobColumns }
+
+// SortURL orders the per-class table by a column, or reverses it if it
+// already is.
+func (f jobRunForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
 
 // Hidden lists the state the search form must carry along.
 func (f jobRunForm) Hidden() map[string]string {
+	out := map[string]string{}
 	if f.Days != 30 {
-		return map[string]string{"range": strconv.Itoa(f.Days) + "d"}
+		out["range"] = strconv.Itoa(f.Days) + "d"
 	}
-	return nil
+	f.addTo(out, jobColumns, store.SortFailing)
+	return out
 }
 
 // Filtered reports whether any recent-runs filter is applied.
@@ -249,24 +271,20 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	summary, err := h.store.JobRunSummary(ctx, sc, days)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	trend, err := h.store.JobRunTrend(ctx, sc, days)
+	summary, trend, err := h.store.JobRunOverview(ctx, sc, days)
 	if err != nil {
 		h.serverError(w, err)
 		return
 	}
 	var (
 		stats  []store.JobRunStat
+		total  int
 		facets store.JobRunFacets
 	)
 	if form.Attempts() {
 		facets, err = h.store.JobRunFacets(ctx, sc, days)
 	} else {
-		stats, err = h.store.JobRunStats(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: store.StatsSort(form.Sort), Limit: statsLimit})
+		stats, total, err = h.store.JobRunStats(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
 	}
 	if err != nil {
 		h.serverError(w, err)
@@ -278,13 +296,42 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data["Summary"] = summary
-	data["Charts"] = newPairCharts(fmt.Sprintf("Job runs per day, last %d days", days), trend, "Succeeded", "Failed or retried")
-	data["Limit"] = statsLimit
-	data["Stats"] = stats
+	title := fmt.Sprintf(" per day, last %d days", days)
+	data["RunsChart"] = newJobRunsChart("Job runs"+title, trend)
+	data["DurationChart"], data["WaitChart"] = newJobTimeCharts("Job duration"+title, "Queue wait"+title, trend)
+	data["Stats"], data["Total"] = stats, total
 	data["Facets"] = facets
 	data["Failed"] = failed
 	data["OtherName"] = store.JobOtherName
 	h.render(w, http.StatusOK, "jobs", "", h.newPage(r, "Jobs", "jobs", data))
+}
+
+// Three charts share the row, so they are narrower than a pair's.
+const jobChartW = 380.0
+
+// newJobRunsChart stacks each day's runs by how they ended.
+func newJobRunsChart(label string, trend []store.JobRunDay) BarChart {
+	steps := make([]chartStep, len(trend))
+	for i, d := range trend {
+		steps[i] = chartStep{d.Day, []int64{d.Succeeded, d.Released, d.Failed + d.TimedOut}}
+	}
+	c := newStackedChart(label, steps, []Series{
+		{Name: "Succeeded", Class: "status-success"}, {Name: "Retried", Class: "status-client"}, {Name: "Failed", Class: "status-failure"},
+	}, jobChartW, requestChartH, dayScale)
+	c.HideLegend = true // the card's heading is one
+	return c
+}
+
+// newJobTimeCharts draws how long each day's runs took and how long they
+// waited in the queue before that.
+func newJobTimeCharts(durationLabel, waitLabel string, trend []store.JobRunDay) (duration, wait BarChart) {
+	runs, waits := make([]durationPoint, len(trend)), make([]durationPoint, len(trend))
+	for i, d := range trend {
+		runs[i] = durationPoint{At: d.Day, Avg: d.AvgMs(), P95: d.P95Ms(), Any: d.Runs > 0}
+		waits[i] = durationPoint{At: d.Day, Avg: d.AvgWaitMs(), P95: d.P95WaitMs(), Any: d.Waited > 0}
+	}
+	return newDurationChart(durationLabel, runs, jobChartW, dayScale, durationText, "ms", "No runs"),
+		newDurationChart(waitLabel, waits, jobChartW, dayScale, durationText, "ms", "No waits reported")
 }
 
 // outcomeLabel names the outcome of a job run, a scheduled task or an

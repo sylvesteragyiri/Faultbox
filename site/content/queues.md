@@ -4,7 +4,7 @@ Faultbox records every job your workers run, and gives failed jobs a page of the
 
 ## Every job attempt
 
-The **Jobs** page shows runs, success rate, duration and queue wait for each job class and queue, plus a list of recent attempts. Each attempt counts as one run:
+The **Jobs** page charts runs, duration and queue wait per day, and lists every job class and queue. Select a column heading to sort by it, and again to reverse the order. Select a job, or **Attempts**, to see recent attempts. Each attempt counts as one run:
 
 | Result | Meaning |
 |---|---|

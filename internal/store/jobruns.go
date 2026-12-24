@@ -374,22 +374,60 @@ func (t *JobRunTotals) dest() []any {
 	return d
 }
 
-// JobRunSummary totals the last `days` days.
-func (s *Store) JobRunSummary(ctx context.Context, sc TelemetryScope, days int) (JobRunTotals, error) {
-	var t JobRunTotals
-	where, args := sc.where("day", s.firstDay(days))
-	query := `SELECT ` + jobTotalsSelect + ` FROM queue_job_daily_counts` + where //nolint:gosec // G202: built from constants
-	err := s.reader.QueryRowContext(ctx, query, args...).Scan(t.dest()...)
-	return t, err
+func (t *JobRunTotals) add(o JobRunTotals) {
+	t.Runs += o.Runs
+	t.Succeeded += o.Succeeded
+	t.Released += o.Released
+	t.Failed += o.Failed
+	t.TimedOut += o.TimedOut
+	t.TotalMs += o.TotalMs
+	t.MaxMs = max(t.MaxMs, o.MaxMs)
+	t.Waited += o.Waited
+	t.TotalWaitMs += o.TotalWaitMs
+	t.MaxWaitMs = max(t.MaxWaitMs, o.MaxWaitMs)
+	for i := range t.D {
+		t.D[i] += o.D[i]
+		t.W[i] += o.W[i]
+	}
 }
 
-// JobRunTrend returns successful runs (Errors) and the rest (QueueFailures)
-// per day, oldest first, so newBarChart can stack them.
-func (s *Store) JobRunTrend(ctx context.Context, sc TelemetryScope, days int) ([]DayCount, error) {
+// JobRunDay is one day's runs.
+type JobRunDay struct {
+	Day time.Time
+	JobRunTotals
+}
+
+// JobRunOverview totals the last `days` days, in all and per day, oldest
+// first.
+func (s *Store) JobRunOverview(ctx context.Context, sc TelemetryScope, days int) (JobRunTotals, []JobRunDay, error) {
+	var sum JobRunTotals
 	first := s.firstDay(days)
 	where, args := sc.where("day", first)
-	query := `SELECT day, SUM(succeeded), SUM(released + failed + timed_out) FROM queue_job_daily_counts` + where + ` GROUP BY day` //nolint:gosec // G202: built from constants
-	return s.dayCounts(ctx, query, args, first, days)
+	query := `SELECT day, ` + jobTotalsSelect + ` FROM queue_job_daily_counts` + where + ` GROUP BY day` //nolint:gosec // G202: built from constants
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return sum, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	trend := make([]JobRunDay, days)
+	for i := range trend {
+		trend[i].Day = time.UnixMilli((first + int64(i)) * dayMs).UTC()
+	}
+	for rows.Next() {
+		var (
+			day int64
+			t   JobRunTotals
+		)
+		if err := rows.Scan(append([]any{&day}, t.dest()...)...); err != nil {
+			return sum, nil, err
+		}
+		sum.add(t)
+		// A worker whose clock is ahead can report a day that hasn't started.
+		if i := min(day-first, int64(days)-1); i >= 0 {
+			trend[i].add(t)
+		}
+	}
+	return sum, trend, rows.Err()
 }
 
 // JobRunStat is one job class on one queue and connection over a window.
@@ -403,47 +441,63 @@ type JobRunStat struct {
 	LastOutcome string
 }
 
+// The columns of the jobs table that no other table has.
+const (
+	SortJob     StatsSort = "job"
+	SortQueue   StatsSort = "queue"
+	SortRetried StatsSort = "retried"
+	SortP95Wait StatsSort = "p95_wait"
+)
+
+var jobOrders = map[StatsSort]string{
+	SortJob:     `LOWER(job_name)`,
+	SortQueue:   `LOWER(queue_name)`,
+	SortBusiest: `SUM(runs)`,
+	SortRetried: `SUM(released)`,
+	SortFailing: `SUM(failed + timed_out)`,
+	SortSlowest: `SUM(total_ms) / MAX(SUM(runs), 1)`,
+	SortP95:     p95SQL("d", JobBucketBounds[:], `SUM(runs)`, `MAX(max_ms)`),
+	SortP95Wait: `CASE WHEN SUM(waited) > 0 THEN ` + p95SQL("w", JobBucketBounds[:], `SUM(waited)`, `MAX(max_wait_ms)`) + ` ELSE -1 END`, // unknown is least
+	SortLastRun: `MAX(last_run_at)`,
+}
+
 // JobRunStats lists job classes per queue over the last `days` days, by
-// default the ones failing most first.
-func (s *Store) JobRunStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]JobRunStat, error) {
-	where, args := sc.whereOn("d.", "day", s.firstDay(days))
-	match, args := q.search(args, "d.job_name", "d.queue_name")
+// default the ones failing most first, and how many matched in all.
+func (s *Store) JobRunStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]JobRunStat, int, error) {
+	where, args := sc.where("day", s.firstDay(days))
+	match, args := q.search(args, "job_name", "queue_name")
 	args = append(args, q.Limit)
-	order := `SUM(d.failed + d.timed_out) DESC, SUM(d.released) DESC, SUM(d.runs) DESC`
-	switch q.Sort {
-	case SortBusiest:
-		order = `SUM(d.runs) DESC`
-	case SortSlowest:
-		order = `SUM(d.total_ms) / MAX(SUM(d.runs), 1) DESC`
-	}
 	// The last outcome and kind come from the row with the latest run: the
 	// zero-padded time sorts as text, so MAX picks that row's suffix.
-	query := `SELECT d.job_name, d.queue_name, d.connection_name, MAX(d.last_run_at), ` + jobTotalsSelect + `, ` + //nolint:gosec // G202: built from constants
-		`SUBSTR(MAX(printf('%015d', d.last_run_at) || d.last_outcome || ' ' || d.kind), 16)
-	  FROM queue_job_daily_counts d` + where + match +
-		` GROUP BY d.job_name, d.queue_name, d.connection_name
-	   ORDER BY ` + order + `, 1, 2, 3 LIMIT ?`
+	query := `SELECT COUNT(*) OVER (), job_name, queue_name, connection_name, MAX(last_run_at), ` + jobTotalsSelect + `, ` + //nolint:gosec // G202: built from constants
+		`SUBSTR(MAX(printf('%015d', last_run_at) || last_outcome || ' ' || kind), 16)
+	  FROM queue_job_daily_counts` + where + match +
+		` GROUP BY job_name, queue_name, connection_name
+	   ORDER BY ` + q.order(jobOrders, SortFailing) + `, SUM(released) DESC, SUM(runs) DESC, job_name, queue_name, connection_name LIMIT ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []JobRunStat
+	var (
+		out   []JobRunStat
+		total int
+	)
 	for rows.Next() {
 		var (
 			j    JobRunStat
 			at   int64
 			last sql.NullString
 		)
-		dest := append([]any{&j.JobName, &j.Queue, &j.Connection, &at}, j.dest()...)
+		dest := append([]any{&total, &j.JobName, &j.Queue, &j.Connection, &at}, j.dest()...)
 		if err := rows.Scan(append(dest, &last)...); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		j.LastRunAt = fromMs(at)
 		j.LastOutcome, j.Kind, _ = strings.Cut(last.String, " ")
 		out = append(out, j)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // JobRunFacets are the choices the recent-runs filters offer: job names and

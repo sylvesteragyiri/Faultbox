@@ -188,15 +188,20 @@ func TestJobAndCacheTablesSearchAndSort(t *testing.T) {
 	a.LoginAdmin()
 	table := func(path string) string { t.Helper(); return statsRows.FindString(a.Get(path).Body) }
 
-	if rows := table("/jobs"); strings.Index(rows, "SyncInvoice") > strings.Index(rows, "ResizeImage") {
+	jobs := func(path string) string {
+		t.Helper()
+		_, rows, _ := strings.Cut(a.Get(path).Body, `id="table-results"`)
+		return rows
+	}
+	if rows := jobs("/jobs"); strings.Index(rows, "SyncInvoice") > strings.Index(rows, "ResizeImage") {
 		t.Error("failing jobs come first by default")
 	}
 	for _, sort := range []string{"busiest", "slowest"} {
-		if rows := table("/jobs?sort=" + sort); strings.Index(rows, "SyncInvoice") < strings.Index(rows, "ResizeImage") {
+		if rows := jobs("/jobs?sort=" + sort); strings.Index(rows, "SyncInvoice") < strings.Index(rows, "ResizeImage") {
 			t.Errorf("sort=%s: ResizeImage should come first", sort)
 		}
 	}
-	if rows := table("/jobs?q=media"); !contains(rows, "ResizeImage") || contains(rows, "SyncInvoice") {
+	if rows := jobs("/jobs?q=media"); !contains(rows, "ResizeImage") || contains(rows, "SyncInvoice") {
 		t.Error("jobs search should match the queue name")
 	}
 	if rows := table("/cache?q=file"); !contains(rows, "reports:*") || contains(rows, "users:*") {

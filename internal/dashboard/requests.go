@@ -327,7 +327,7 @@ func newRequestDurationChart(label string, trend []store.RequestPoint, scale cha
 	for i, p := range trend {
 		points[i] = durationPoint{At: p.At, Avg: p.AvgMs(), P95: p.P95Ms(), Any: p.Requests() > 0}
 	}
-	return newDurationChart(label, points, scale, durationText, "ms", "No requests")
+	return newDurationChart(label, points, requestChartW, scale, durationText, "ms", "No requests")
 }
 
 // durationPoint is one step of a duration chart.
@@ -340,14 +340,14 @@ type durationPoint struct {
 // newDurationChart draws an average and p95 duration as two lines. text
 // formats a duration, unit names it in the table view, and none is the tooltip
 // of a step without any.
-func newDurationChart(label string, trend []durationPoint, scale chartScale, text func(int64) string, unit, none string) BarChart {
+func newDurationChart(label string, trend []durationPoint, width float64, scale chartScale, text func(int64) string, unit, none string) BarChart {
 	var top int64
 	steps := make([]chartStep, len(trend))
 	for i, p := range trend {
 		steps[i] = chartStep{At: p.At}
 		top = max(top, p.Avg, p.P95)
 	}
-	c := newStackedChart(label, steps, nil, requestChartW, requestChartH, scale)
+	c := newStackedChart(label, steps, nil, width, requestChartH, scale)
 	c.Series = []Series{{Name: "Average (" + unit + ")", Class: "series-1"}, {Name: "p95 (" + unit + ")", Class: "series-2"}}
 	c.HideLegend, c.Empty = true, top == 0
 	top, step := niceScale(top)

@@ -56,7 +56,7 @@ func TestJobRunsAreStoredAndRolledUp(t *testing.T) {
 	}
 	ingestRuns(t, st, billing.ID, jobRun(`App\Jobs\ChargeCard`, store.JobTimedOut, 60_000, start))
 
-	sum, err := st.JobRunSummary(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30)
+	sum, _, err := st.JobRunOverview(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,24 +71,24 @@ func TestJobRunsAreStoredAndRolledUp(t *testing.T) {
 	if sum.P50Ms() != 50 || sum.P95Ms() != 2000 || sum.P95WaitMs() != 9000 {
 		t.Errorf("p50 %d, p95 %d, p95 wait %d", sum.P50Ms(), sum.P95Ms(), sum.P95WaitMs())
 	}
-	all, err := st.JobRunSummary(ctx, store.TelemetryScope{}, 30)
+	all, _, err := st.JobRunOverview(ctx, store.TelemetryScope{}, 30)
 	if err != nil || all.Runs != 7 || all.TimedOut != 1 {
 		t.Fatalf("every project: %+v, %v", all, err)
 	}
-	if env, _ := st.JobRunSummary(ctx, store.TelemetryScope{Environment: "staging"}, 30); env.Runs != 0 {
+	if env, _, _ := st.JobRunOverview(ctx, store.TelemetryScope{Environment: "staging"}, 30); env.Runs != 0 {
 		t.Errorf("staging should have no runs, got %d", env.Runs)
 	}
 
-	trend, err := st.JobRunTrend(ctx, store.TelemetryScope{ProjectID: shop.ID}, 7)
+	week, trend, err := st.JobRunOverview(ctx, store.TelemetryScope{ProjectID: shop.ID}, 7)
 	if err != nil || len(trend) != 7 {
 		t.Fatalf("trend = %v, %v", trend, err)
 	}
-	if last := trend[6]; last.Errors+trend[5].Errors != 4 || last.QueueFailures+trend[5].QueueFailures != 2 {
+	if trend[6].Succeeded+trend[5].Succeeded != 4 || trend[6].Unsuccessful()+trend[5].Unsuccessful() != 2 || week != sum || trend[0].Runs != 0 || trend[0].Day.IsZero() {
 		t.Errorf("trend should stack 4 succeeded and 2 unsuccessful runs: %+v", trend[5:])
 	}
 
-	stats, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30, store.StatsQuery{Limit: 10})
-	if err != nil || len(stats) != 2 {
+	stats, total, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30, store.StatsQuery{Limit: 10})
+	if err != nil || len(stats) != 2 || total != 2 {
 		t.Fatalf("stats = %+v, %v", stats, err)
 	}
 	if s := stats[0]; s.JobName != sync || s.Runs != 5 || s.Failed != 1 || s.Released != 1 || s.LastOutcome != store.JobFailed || s.Kind != "job" || s.Queue != "default" {
@@ -96,6 +96,23 @@ func TestJobRunsAreStoredAndRolledUp(t *testing.T) {
 	}
 	if s := stats[1]; s.JobName != notify || s.Kind != "notification" || s.Queue != "mail" || s.LastOutcome != store.JobSucceeded {
 		t.Errorf("notification row: %+v", s)
+	}
+
+	// sync is the busier, slower and failing one; only it reported waits.
+	for sort, first := range map[store.StatsSort]string{
+		"": sync, store.SortJob: notify, store.SortQueue: notify, store.SortBusiest: sync, store.SortRetried: sync, store.SortFailing: sync,
+		store.SortSlowest: sync, store.SortP95: sync, store.SortP95Wait: sync, store.SortLastRun: "",
+	} {
+		for _, asc := range []bool{false, true} {
+			q := store.StatsQuery{Limit: 1, Sort: sort, Asc: asc}
+			got, total, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30, q)
+			if err != nil || len(got) != 1 || total != 2 {
+				t.Fatalf("%+v: %+v, %d, %v", q, got, total, err)
+			}
+			if first != "" && (got[0].JobName == first) == asc {
+				t.Errorf("%+v starts with %s", q, got[0].JobName)
+			}
+		}
 	}
 
 	facets, err := st.JobRunFacets(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30)
@@ -161,8 +178,8 @@ func TestJobNamesAreCappedPerDay(t *testing.T) {
 	ingestRuns(t, st, p.ID, jobRun(`App\Jobs\Extra1`, store.JobSucceeded, 1, start),
 		jobRun(`App\Jobs\Extra2`, store.JobFailed, 1, start), jobRun(`App\Jobs\Job7`, store.JobSucceeded, 1, start))
 
-	stats, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: p.ID}, 1, store.StatsQuery{Limit: 2000})
-	if err != nil {
+	stats, total, err := st.JobRunStats(ctx, store.TelemetryScope{ProjectID: p.ID}, 1, store.StatsQuery{Limit: 2000})
+	if err != nil || total != len(stats) {
 		t.Fatal(err)
 	}
 	byName := map[string]int64{}

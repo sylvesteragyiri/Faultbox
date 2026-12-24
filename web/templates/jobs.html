@@ -6,57 +6,79 @@
     <h1>Jobs</h1>
     <p class="page-sub">Every queue job your app ran{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, successful ones included. Each attempt counts as a run. What the scheduler ran is under <a href="/schedule">Scheduled tasks</a>.</p>
   </div>
-  <div class="row">{{if or .Summary.Runs (ne .Range 30)}}{{template "range_nav" $f}}{{end}}<a class="btn" href="{{.FailedURL}}">Failed jobs</a></div>
+  <div class="row">{{if or .Summary.Runs (ne $f.Days 30)}}{{template "range_nav" $f}}{{end}}<a class="btn" href="{{.FailedURL}}">Failed jobs</a></div>
 </header>
 
 {{if .Summary.Runs}}
-<div class="telemetry-top">
-<section class="stats stats-four" aria-label="Job run summary">
-  <div class="stat card"><span class="stat-icon">{{template "icon" "queue"}}</span><span class="stat-label">Runs</span><span class="stat-value">{{compact .Summary.Runs}}</span><span class="stat-note">Last {{.Range}} days</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "activity"}}</span><span class="stat-label">Success rate</span><span class="stat-value">{{.Summary.SuccessPercent}}%</span><span class="stat-note">{{compact .Summary.Failed}} failed · {{compact .Summary.Released}} retried{{if .Summary.TimedOut}} · {{compact .Summary.TimedOut}} timed out{{end}}</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "clock"}}</span><span class="stat-label">p95 duration</span><span class="stat-value">{{duration .Summary.P95Ms}}</span><span class="stat-note">Average {{duration .Summary.AvgMs}} · approximate</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "layers"}}</span><span class="stat-label">p95 queue wait</span>{{if .Summary.Waited}}<span class="stat-value">{{duration .Summary.P95WaitMs}}</span><span class="stat-note">Dispatch to start · average {{duration .Summary.AvgWaitMs}}</span>{{else}}<span class="stat-value muted">—</span><span class="stat-note">Needs jobs dispatched by an app with the Faultbox package</span>{{end}}</div>
+<section class="request-charts query-charts job-charts" aria-label="Job metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Runs</span><strong class="metric-chart-value">{{compact .Summary.Runs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-success"></i>Succeeded</span><strong class="metric-chart-value">{{.Summary.SuccessPercent}}%</strong></div>
+      <div class="metric-chart-stat" title="Threw, and ran again"><span class="metric-chart-label"><i class="status-client"></i>Retried</span><strong class="metric-chart-value">{{compact .Summary.Released}}</strong></div>
+      <div class="metric-chart-stat" title="{{.Summary.Failed}} failed, {{.Summary.TimedOut}} timed out"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact (addInt .Summary.Failed .Summary.TimedOut)}}</strong></div>
+    </div>
+    {{template "bar_chart" .RunsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">Up to {{duration .Summary.MaxMs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95Ms}}</strong></div>
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head" title="From dispatch to start">
+      <div><span class="metric-chart-label">Queue wait</span>{{if .Summary.Waited}}<strong class="metric-chart-value">Up to {{duration .Summary.MaxWaitMs}}</strong>{{else}}<strong class="metric-chart-value muted">—</strong>{{end}}</div>
+      {{if .Summary.Waited}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgWaitMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95WaitMs}}</strong></div>{{end}}
+    </div>
+    {{if .Summary.Waited}}{{template "bar_chart" .WaitChart}}{{else}}<p class="muted small">Needs jobs dispatched by an app with the Faultbox package.</p>{{end}}
+  </article>
 </section>
 
-{{template "chart_pair" (dict "First" (index .Charts 0) "FirstTitle" "Succeeded per day" "Second" (index .Charts 1) "SecondTitle" "Failed or retried per day" "SecondNote" "Own scale")}}
+<div class="table-bar" id="job-tables">
+  <h2 id="table-count">{{if $f.Attempts}}{{template "icon" "clock"}}Recent attempts{{else}}{{template "icon" "queue"}}{{.Total}} {{if eq .Total 1}}job{{else}}jobs{{end}}{{end}}</h2>
+  <div class="row" id="table-tools">
+    <nav id="runs-nav" class="seg" aria-label="Job tables">
+      <a href="{{$f.TabURL "jobs"}}" {{if not $f.Attempts}}aria-current="true"{{end}}>Jobs</a>
+      <a href="{{$f.TabURL "runs"}}" {{if $f.Attempts}}aria-current="true"{{end}}>Attempts</a>
+    </nav>
+    {{if not $f.Attempts}}{{template "row_search" (dict "Form" $f "Search" "Search jobs or queues")}}{{end}}
+  </div>
 </div>
 
-<nav id="job-tables" class="issue-tabs job-tabs" aria-label="Job tables">
-  <a href="{{$f.TabURL "jobs"}}" {{if not $f.Attempts}}aria-current="page"{{end}}>By job</a>
-  <a href="{{$f.TabURL "runs"}}" {{if $f.Attempts}}aria-current="page"{{end}}>Attempts</a>
-</nav>
-
 {{if not $f.Attempts}}
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>By job and queue</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search jobs or queues")}}</div>
+<div id="table-results">
   {{if .Stats}}
-  <table id="stats-rows" class="jobs-table">
-    <thead><tr><th>Job</th><th class="hide-sm">Queue</th><th class="num">Runs</th><th class="num">Failed</th><th class="num hide-sm more-col">Retried</th><th class="num extra-col">Average</th><th class="num hide-sm">p95</th><th class="num hide-sm more-col">p95 wait</th><th class="wide-col">Last run</th></tr></thead>
+  <table class="row-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
     <tbody>
-    {{range .Stats}}
+    {{range .Stats}}{{$other := eq .JobName $.Data.OtherName}}
       <tr>
-        <td class="issue-cell">{{if eq .JobName $.Data.OtherName}}<span class="issue-title" title="More than 1,000 job names in a day; the rest are counted here">{{.JobName}}</span>{{else}}<a class="issue-title" href="{{$f.JobURL .JobName .Queue}}" title="{{.JobName}}">{{classShort .JobName}}</a>{{end}}
-          <div class="muted small mono truncate">{{classNamespace .JobName}}{{if ne .Kind "job"}} · {{.Kind}}{{end}}</div></td>
-        <td class="hide-sm mono small">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}{{if .Connection}}<div class="muted">{{.Connection}}</div>{{end}}</td>
+        <td class="row-cell"><div class="row-line">{{if $other}}<span class="row-text row-name" title="More than 1,000 job names in a day; the rest are counted here">{{.JobName}}</span>{{else}}<a class="row-text row-name" href="{{$f.JobURL .JobName .Queue}}" title="{{.JobName}}">{{classShort .JobName}}</a>{{end}}{{if ne .Kind "job"}}<span class="badge">{{.Kind}}</span>{{end}}{{with classNamespace .JobName}}<span class="muted small mono wide-col">{{.}}</span>{{end}}</div></td>
+        <td class="mono wide-col">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}{{with .Connection}} <span class="muted" title="Connection">{{.}}</span>{{end}}</td>
         <td class="num">{{compact .Runs}}</td>
-        <td class="num">{{if or .Failed .TimedOut}}<strong class="error-text">{{compact (addInt .Failed .TimedOut)}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num hide-sm more-col">{{if .Released}}{{compact .Released}}{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num nowrap extra-col">{{duration .AvgMs}}</td>
-        <td class="num nowrap hide-sm">{{duration .P95Ms}}</td>
-        <td class="num nowrap hide-sm more-col">{{if .Waited}}{{duration .P95WaitMs}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="nowrap wide-col"><time datetime="{{isoTime .LastRunAt}}" title="{{datetime .LastRunAt}}" class="muted">{{timeago .LastRunAt}}</time>{{if ne .LastOutcome "succeeded"}} {{template "job_outcome" .LastOutcome}}{{end}}</td>
+        <td class="num wide-col">{{if .Released}}{{compact .Released}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num">{{if or .Failed .TimedOut}}<strong class="error-text" title="{{.Failed}} failed, {{.TimedOut}} timed out">{{compact (addInt .Failed .TimedOut)}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num hide-sm">{{duration .AvgMs}}</td>
+        <td class="num">{{duration .P95Ms}}</td>
+        <td class="num hide-sm">{{if .Waited}}{{duration .P95WaitMs}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="wide-col"><span class="last-run"><time class="muted" datetime="{{isoTime .LastRunAt}}" title="{{datetime .LastRunAt}}">{{timeago .LastRunAt}}</time>{{if ne .LastOutcome "succeeded"}}{{template "job_outcome" .LastOutcome}}{{end}}</span></td>
+        <td class="open-col">{{if not $other}}<span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span>{{end}}</td>
       </tr>
     {{end}}
     </tbody>
-    <tfoot><tr><td colspan="9" class="muted small">{{if eq (len .Stats) .Limit}}The first {{.Limit}} rows; search to find others. {{end}}Select a job to see its attempts. p95 figures are approximate.</td></tr></tfoot>
   </table>
-  {{else}}{{template "stats_none" $f.Q}}{{end}}
-</section>
+  {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
+  <p class="muted small table-foot">{{if gt .Total (len .Stats)}}The first {{len .Stats}} of {{.Total}} jobs; search to find others. {{end}}One row per job and queue. Select one to see its attempts. p95 figures are approximate.</p>
+</div>
 {{else}}
 <form class="filter-bar" method="get" action="/jobs"
       hx-get="/jobs" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit">
   <input type="hidden" name="view" value="runs">
-  {{if ne .Range 30}}<input type="hidden" name="range" value="{{.Range}}d">{{end}}
+  {{if ne $f.Days 30}}<input type="hidden" name="range" value="{{$f.Days}}d">{{end}}
   <div class="filter-row">
     <fieldset class="seg seg-radio">
       <legend class="sr-only">Outcome</legend>
@@ -101,7 +123,7 @@
 
 {{template "run_results" $}}
 {{end}}
-{{else if ne .Range 30}}{{template "range_empty" $f}}
+{{else if ne $f.Days 30}}{{template "range_empty" $f}}
 {{else}}
 <section class="card empty">
   <span class="badge">Nothing yet</span>
@@ -115,40 +137,34 @@
 
 {{define "run_results"}}
 {{$f := .Data.Form}}
-<section id="run-results" class="card table-wrap" aria-live="polite">
-  <div class="section-head table-title"><h2>Recent attempts</h2><span class="muted small">Successful runs are kept for {{.Data.ShortHours}} hours, the rest as long as issues.</span></div>
+<section id="run-results" aria-live="polite">
   {{if .Data.Runs}}
-  <table class="jobs-table">
-    <thead><tr><th class="wide-col">Finished</th><th>Job</th><th>Result</th><th class="num wide-col">Attempt</th><th class="num wide-col">Duration</th><th class="num hide-sm more-col">Wait</th><th class="hide-sm more-col">Queue</th></tr></thead>
+  <table class="row-table">
+    <thead><tr><th>Job</th><th>Result</th><th class="wide-col">Queue</th><th class="num wide-col">Attempt</th><th class="num hide-sm">Wait</th><th class="num">Duration</th><th class="hide-sm">Finished</th></tr></thead>
     <tbody>
     {{range .Data.Runs}}
       <tr>
-        <td class="nowrap muted wide-col"><time datetime="{{isoTime .FinishedAt}}" title="{{datetime .FinishedAt}}">{{timeago .FinishedAt}}</time></td>
-        <td class="issue-cell"><span class="issue-title" title="{{.JobName}}">{{classShort .JobName}}</span>
-          <div class="muted small mono truncate">{{classNamespace .JobName}}{{if ne .Kind "job"}} · {{.Kind}}{{end}} · {{.ProjectName}} · {{.Environment}}</div>
-          <div class="muted small only-sm">{{timeago .FinishedAt}} · {{duration .DurationMs}} · attempt {{.Attempt}}{{if .MaxTries}} of {{.MaxTries}}{{end}}</div>
-          {{if or .FailureEventID .DeliveryURL}}<div class="small">
-            {{if .FailureEventID}}<a href="/queue-failures/{{.FailureEventID}}">Failed job</a> · <a href="/issues/{{.IssueID}}">Issue</a>{{end}}
-            {{if .DeliveryURL}}{{if .FailureEventID}} · {{end}}<a href="{{.DeliveryURL}}">{{if eq .Kind "mail"}}Mail{{else}}Notifications{{end}}</a>{{end}}
-          </div>{{end}}</td>
+        <td class="row-cell reason-cell"><div class="row-line"><span class="row-text row-name" title="{{.JobName}}">{{classShort .JobName}}</span>{{if .DeliveryURL}}<a class="badge" href="{{.DeliveryURL}}" title="Open {{if eq .Kind "mail"}}Mail{{else}}Notifications{{end}}">{{.Kind}}</a>{{else if ne .Kind "job"}}<span class="badge">{{.Kind}}</span>{{end}}<span class="muted small">{{.ProjectName}} · {{.Environment}}<span class="only-sm"> · {{timeago .FinishedAt}}{{if gt .Attempt 1}} · attempt {{.Attempt}}{{if .MaxTries}} of {{.MaxTries}}{{end}}{{end}}</span></span></div>
+          {{if .FailureEventID}}<div class="small"><a href="/queue-failures/{{.FailureEventID}}">Failed job</a> · <a href="/issues/{{.IssueID}}">Issue</a></div>{{end}}</td>
         <td>{{template "job_outcome" .Outcome}}</td>
-        <td class="num nowrap wide-col">{{.Attempt}}{{if .MaxTries}}<span class="muted"> / {{.MaxTries}}</span>{{end}}</td>
-        <td class="num nowrap wide-col">{{duration .DurationMs}}</td>
-        <td class="num nowrap hide-sm more-col">{{if .HasWait}}{{duration .WaitMs}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="hide-sm more-col mono small">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="mono wide-col">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="num wide-col">{{.Attempt}}{{if .MaxTries}}<span class="muted"> / {{.MaxTries}}</span>{{end}}</td>
+        <td class="num hide-sm">{{if .HasWait}}{{duration .WaitMs}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="num">{{duration .DurationMs}}</td>
+        <td class="muted hide-sm"><time datetime="{{isoTime .FinishedAt}}" title="{{datetime .FinishedAt}}">{{timeago .FinishedAt}}</time></td>
       </tr>
     {{end}}
     </tbody>
   </table>
-  <nav class="pager" aria-label="Pages">
-    <span class="muted small">{{.Data.First}}–{{.Data.Last}}</span>
+  <nav class="row-pager" aria-label="Pages">
+    <span class="muted small">{{.Data.First}}–{{.Data.Last}}. Successful runs are kept for {{.Data.ShortHours}} hours, the rest as long as issues.</span>
     <span class="row">
-      {{if gt .Data.Page.Page 1}}<a class="btn" href="{{$f.PageURL (sub .Data.Page.Page 1)}}" hx-get="{{$f.PageURL (sub .Data.Page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{end}}
-      {{if .Data.Page.HasNext}}<a class="btn" href="{{$f.PageURL (add .Data.Page.Page 1)}}" hx-get="{{$f.PageURL (add .Data.Page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Next</a>{{end}}
+      {{if gt .Data.Page.Page 1}}<a class="btn btn-sm" href="{{$f.PageURL (sub .Data.Page.Page 1)}}" hx-get="{{$f.PageURL (sub .Data.Page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{end}}
+      {{if .Data.Page.HasNext}}<a class="btn btn-sm" href="{{$f.PageURL (add .Data.Page.Page 1)}}" hx-get="{{$f.PageURL (add .Data.Page.Page 1)}}" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true">Next</a>{{end}}
     </span>
   </nav>
   {{else}}
-  <div class="empty">
+  <div class="card empty">
     {{if $f.Filtered}}
       <h2>No matching runs</h2>
       <p class="muted">Nothing matches these filters. Successful runs older than {{.Data.ShortHours}} hours aren't kept, but they're still counted above. <a href="{{$f.ClearURL}}">Clear filters</a></p>

@@ -126,6 +126,7 @@ func TestDashboardPerformance(t *testing.T) {
 		"/queue-failures/jobs?job=" + url.QueryEscape(`App\Jobs\Job7`),
 		"/jobs",
 		"/jobs?sort=slowest&q=job1",
+		"/jobs?sort=p95_wait",
 		"/jobs?view=runs",
 		"/schedule",
 		"/schedule?sort=next&q=task",

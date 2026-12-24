@@ -46,7 +46,7 @@ func TestJobsPageBeforeAnyRuns(t *testing.T) {
 		}
 	}
 	// No invented numbers before job runs arrive.
-	for _, unwanted := range []string{"Success rate", "p95 duration", "Recent runs"} {
+	for _, unwanted := range []string{"metric-chart-value", "Queue wait", "Recent attempts", "table-results"} {
 		if contains(body, unwanted) {
 			t.Errorf("empty Jobs page shows %q", unwanted)
 		}
@@ -82,12 +82,11 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 
 	body := a.Get("/jobs").Body
 	for _, want := range []string{
-		"Success rate", "66.7%", "1 failed · 1 retried", // 4 of 6 succeeded, counted once despite the retry
-		"p95 queue wait", "250 ms", "ProcessPodcast", "InvoicePaid", "notification", "Receipt",
+		`<strong class="metric-chart-value">6</strong>`, "66.7%", `title="1 failed, 0 timed out"`, // 4 of 6 succeeded, counted once despite the retry
+		"Succeeded: 4 · Retried: 1 · Failed: 1", "Queue wait", "Up to 250 ms", "Average: 250 ms · p95: 250 ms", "ProcessPodcast", "InvoicePaid", "notification", "Receipt",
 		// The per-class table is the default tab.
-		`<nav id="job-tables" class="issue-tabs job-tabs" aria-label="Job tables">`,
-		`<a href="/jobs#job-tables" aria-current="page">By job</a>`, `<a href="/jobs?view=runs#job-tables" >Attempts</a>`,
-		"By job and queue",
+		`<a href="/jobs#job-tables" aria-current="true">Jobs</a>`, `<a href="/jobs?view=runs#job-tables" >Attempts</a>`,
+		"</svg>3 jobs</h2>", `aria-sort="descending" title="Failed or timed out"><a id="sort-failing"`,
 	} {
 		if !contains(body, want) {
 			t.Errorf("Jobs page is missing %q", want)
@@ -104,27 +103,42 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 		t.Errorf("job rows should link to their attempts: want %s", want)
 	}
 
+	// Links and the search keep the state they don't change; attempts have no order.
+	sorted := a.Get("/jobs?range=7d&q=mail&sort=p95&dir=asc").Body
+	for _, want := range []string{
+		"</svg>2 jobs</h2>", `aria-sort="ascending" title="Approximate"><a id="sort-p95"`,
+		`href="/jobs?q=mail&amp;range=7d&amp;sort=p95"`, `href="/jobs?q=mail&amp;range=7d&amp;sort=job"`, `href="/jobs?dir=asc&amp;q=mail&amp;range=14d&amp;sort=p95"`,
+		`<input type="hidden" name="sort" value="p95">`, `<input type="hidden" name="dir" value="asc">`, `href="/jobs?range=7d&amp;view=runs#job-tables"`,
+	} {
+		if !contains(sorted, want) {
+			t.Errorf("the sorted table is missing %q", want)
+		}
+	}
+	if none := a.Get("/jobs?q=%3Cb%3E").Body; !contains(none, "Nothing matches “&lt;b&gt;”") || !contains(none, "</svg>0 jobs</h2>") {
+		t.Error("a search without results should say so, escaped")
+	}
+
 	attempts := a.Get("/jobs?view=runs").Body
 	for _, want := range []string{
-		`<a href="/jobs?view=runs#job-tables" aria-current="page">Attempts</a>`, `<a href="/jobs#job-tables" >By job</a>`,
+		`<a href="/jobs?view=runs#job-tables" aria-current="true">Attempts</a>`, `<a href="/jobs#job-tables" >Jobs</a>`,
 		"Recent attempts", "Successful runs are kept for 48 hours", `<input type="hidden" name="view" value="runs">`,
 	} {
 		if !contains(attempts, want) {
 			t.Errorf("Attempts tab is missing %q", want)
 		}
 	}
-	if contains(attempts, "By job and queue") {
+	if contains(attempts, `id="table-results"`) {
 		t.Error("the per-class table belongs to the By job tab only")
 	}
 	// The summary stays on both tabs, and changing its range keeps the tab.
-	if !contains(attempts, "Success rate") || !contains(attempts, `href="/jobs?range=7d&amp;view=runs"`) {
+	if !contains(attempts, "66.7%") || !contains(attempts, `href="/jobs?range=7d&amp;view=runs"`) {
 		t.Error("the summary and its range links should stay on the Attempts tab")
 	}
 	results := runResults(attempts)
 	if m := regexp.MustCompile(`href="/queue-failures/(\d+)">Failed job</a> · <a href="/issues/(\d+)">Issue</a>`).FindStringSubmatch(results); m == nil {
 		t.Error("the failed run should link to its failed job and issue")
 	}
-	if !contains(results, `href="/app-notifications">Notifications</a>`) || !contains(results, `href="/mail">Mail</a>`) {
+	if !contains(results, `href="/app-notifications" title="Open Notifications">notification</a>`) || !contains(results, `href="/mail" title="Open Mail">mail</a>`) {
 		t.Error("queued notifications and mail should link to their pages")
 	}
 
@@ -150,10 +164,10 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 		t.Error("unknown filter values should be ignored")
 	}
 	// Only invalid filters, and no tab chosen: the default tab.
-	if junk := a.Get("/jobs?outcome=bogus").Body; !contains(junk, "By job and queue") {
+	if junk := a.Get("/jobs?outcome=bogus").Body; !contains(junk, `id="table-results"`) {
 		t.Error("invalid filters alone shouldn't switch tabs")
 	}
-	if bad := a.Get("/jobs?view=elsewhere").Body; !contains(bad, "By job and queue") {
+	if bad := a.Get("/jobs?view=elsewhere").Body; !contains(bad, `id="table-results"`) {
 		t.Error("an unknown view falls back to the By job tab")
 	}
 

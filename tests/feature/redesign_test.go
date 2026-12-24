@@ -182,7 +182,7 @@ func TestJobsPageEmptyStatePointsToQueueFailures(t *testing.T) {
 	if want := "(" + strconv.FormatInt(sum.Failures, 10) + " in the last 30 days)"; !contains(body, want) {
 		t.Errorf("empty state should mention the %d failures from Queue Failures", sum.Failures)
 	}
-	if contains(body, "Success rate") || contains(body, `class="stat-value"`) {
+	if contains(body, "metric-chart-value") {
 		t.Error("no run numbers until job runs are collected")
 	}
 }

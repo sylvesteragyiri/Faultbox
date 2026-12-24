@@ -154,7 +154,7 @@ func newCommandDurationChart(label string, trend []store.CommandDay) BarChart {
 	for i, d := range trend {
 		points[i] = durationPoint{At: d.Day, Avg: d.AvgMs(), Any: d.Runs > 0}
 	}
-	c := newDurationChart(label, points, dayScale, durationText, "ms", "No runs")
+	c := newDurationChart(label, points, requestChartW, dayScale, durationText, "ms", "No runs")
 	c.Lines, c.Series[1].Name = c.Lines[:1], "Slowest (ms)"
 	for i, d := range trend {
 		c.Rows[i].Values[1] = d.MaxMs
