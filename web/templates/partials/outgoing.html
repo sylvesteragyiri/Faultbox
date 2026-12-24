@@ -7,19 +7,38 @@
 </nav>
 {{end}}
 
-{{/* outgoing_top is the summary and charts. Arg: the page's data. */}}
-{{define "outgoing_top"}}{{$f := .Form}}{{$s := .Summary}}
-<div class="telemetry-top">
-<section class="stats stats-four" aria-label="Summary">
-  <div class="stat card"><span class="stat-icon">{{template "icon" "globe"}}</span><span class="stat-label">Calls</span><span class="stat-value">{{compact $s.Calls}}</span><span class="stat-note">Last {{$f.Range.Text}} · each retry counts</span></div>
-  <div class="stat card"><span class="stat-icon{{if $s.Failures}} tone-danger{{end}}">{{template "icon" "issues"}}</span><span class="stat-label">Failure rate</span><span class="stat-value">{{$s.FailurePercent}}%</span><span class="stat-note">{{compact $s.ServerError}} server errors · {{compact $s.ConnectionFailed}} not connected</span></div>
-  <div class="stat card"><span class="stat-icon{{if $s.TimedOut}} tone-warn{{end}}">{{template "icon" "clock"}}</span><span class="stat-label">Timeouts</span><span class="stat-value">{{compact $s.TimedOut}}</span><span class="stat-note">Counted as failed</span></div>
-  <div class="stat card"><span class="stat-icon">{{template "icon" "activity"}}</span><span class="stat-label">p95 duration</span><span class="stat-value">{{duration $s.P95Ms}}</span><span class="stat-note">Average {{duration $s.AvgMs}} · approximate</span></div>
+{{/* outgoing_charts is the summary of either page. Arg: the page's data. */}}
+{{define "outgoing_charts"}}{{$f := .Form}}{{$s := .Summary}}
+<section class="request-charts query-charts job-charts" aria-label="Call metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Each retry counts as a call"><span class="metric-chart-label">Calls</span><strong class="metric-chart-value">{{compact $s.Calls}}</strong></div>
+      <div class="metric-chart-stat" title="Answers from 400 to 499, except 429"><span class="metric-chart-label"><i class="status-client"></i>4xx</span><strong class="metric-chart-value">{{compact $s.ClientError}}</strong></div>
+      <div class="metric-chart-stat" title="Rate limited"><span class="metric-chart-label"><i class="status-client"></i>429</span><strong class="metric-chart-value">{{compact $s.RateLimited}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact $s.Failures}}</strong></div>
+    </div>
+    {{template "bar_chart" .CallsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{$s.Failures}} of {{$s.Calls}} calls failed"><span class="metric-chart-label">Failed</span><strong class="metric-chart-value">{{$s.FailurePercent}}%</strong></div>
+      <div class="metric-chart-stat" title="Server errors: answers from 500"><span class="metric-chart-label">5xx</span><strong class="metric-chart-value">{{compact $s.ServerError}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label">Timeouts</span><strong class="metric-chart-value">{{compact $s.TimedOut}}</strong></div>
+      <div class="metric-chart-stat" title="No connection could be made"><span class="metric-chart-label">Unreachable</span><strong class="metric-chart-value">{{compact $s.ConnectionFailed}}</strong></div>
+    </div>
+    {{template "bar_chart" .RateChart}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">Up to {{duration $s.MaxMs}}</strong></div>
+      <div class="metric-chart-stat" title="Half the calls were faster. Approximate"><span class="metric-chart-label">p50</span><strong class="metric-chart-value">{{duration $s.P50Ms}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration $s.AvgMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration $s.P95Ms}}</strong></div>
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
 </section>
-
-{{template "chart_pair" (dict "First" (index .Charts 0) "FirstTitle" (print "Calls per " $f.Range.Per) "Second" (index .Charts 1) "SecondTitle" (print "Failed per " $f.Range.Per) "SecondNote" "Own scale")}}
 {{if and (eq $f.Range.Value "24h") (lt .ShortHours 24)}}<p class="muted small">Hourly detail is kept for {{.ShortHours}} hours, so earlier hours are empty. Admins can change this in Settings.</p>{{end}}
-</div>
 {{end}}
 
 {{/* outgoing_result is a sampled call's outcome. Args: Outcome, Status. */}}

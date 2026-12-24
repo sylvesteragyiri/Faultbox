@@ -2,6 +2,8 @@ package dashboard
 
 import (
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,10 +16,12 @@ func TestOutgoingForm(t *testing.T) {
 		r.SetPathValue("host", host)
 		return parseOutgoingForm(r)
 	}
-	f := form("", "range=24h&q=+pay+&sort=slowest")
+	f := form("", "range=24h&q=+pay+&sort=p95")
 	for got, want := range map[string]string{
-		f.url():                              "/outgoing?q=pay&range=24h&sort=slowest",
-		f.LongestURL():                       "/outgoing?q=pay&sort=slowest",
+		f.url():                              "/outgoing?q=pay&range=24h&sort=p95",
+		f.LongestURL():                       "/outgoing?q=pay&sort=p95",
+		f.SortURL(outgoingColumns[0]):        "/outgoing?q=pay&range=24h&sort=host",
+		f.SortURL(f.Columns()[7]):            "/outgoing?dir=asc&q=pay&range=24h&sort=p95",
 		f.HostURL("[::1]:8080"):              "/outgoing/%5B::1%5D:8080?range=24h",
 		f.HostURL("*.myshopify.com"):         "/outgoing/%2A.myshopify.com?range=24h",
 		form("", "range=2y&sort=drop").url(): "/outgoing",
@@ -26,7 +30,10 @@ func TestOutgoingForm(t *testing.T) {
 			t.Errorf("got %s, want %s", got, want)
 		}
 	}
-	h := form("pay.example.com", "range=1h&kind=failed&outcome=timed_out&page=3&q=ignored")
+	if f.Longest() || !form("", "sort=host").Longest() {
+		t.Error("the longest range is the one of 30 days, however the table is sorted")
+	}
+	h := form("pay.example.com", "sort=p95&range=1h&kind=failed&outcome=timed_out&page=3&q=ignored")
 	for got, want := range map[string]string{
 		h.url():                       "/outgoing/pay.example.com?kind=failed&outcome=timed_out&page=3&range=1h",
 		h.RangeURL(outgoingRanges[2]): "/outgoing/pay.example.com?kind=failed&outcome=timed_out&range=7d",
@@ -39,6 +46,27 @@ func TestOutgoingForm(t *testing.T) {
 	}
 	if !h.Filtered() || f.Filtered() {
 		t.Error("only the host page has sample filters")
+	}
+}
+
+// A host that answers 4xx isn't failing; steps without calls have no rate.
+func TestOutgoingCharts(t *testing.T) {
+	start := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	busy := store.OutgoingTotals{Calls: 10, OK: 5, ClientError: 2, RateLimited: 1, ServerError: 1, TimedOut: 1, TotalMs: 1000, MaxMs: 180}
+	calls, rate, duration := newOutgoingCharts(" per hour", []store.OutgoingPoint{
+		{At: start, OutgoingTotals: busy}, {At: start.Add(time.Hour)},
+	}, hourScale)
+	if got := calls.Rows[0].Values; !slices.Equal(got, []int64{5, 2, 1, 2}) {
+		t.Errorf("calls = %v, want OK, 4xx, 429 and failed", got)
+	}
+	if got := rate.Bars[0].Tip; got != "Mon 09:00 UTC · 20% failed: 2 of 10" {
+		t.Errorf("rate tip = %q", got)
+	}
+	if got := rate.Bars[1].Tip; !strings.Contains(got, "No calls") {
+		t.Errorf("a step without calls says %q", got)
+	}
+	if calls.Unit != "Hour (UTC)" || rate.Unit != calls.Unit || duration.Unit != calls.Unit || duration.Empty {
+		t.Errorf("units = %q, %q, %q", calls.Unit, rate.Unit, duration.Unit)
 	}
 }
 

@@ -143,11 +143,16 @@ func (s *Store) outgoingWhere(sc TelemetryScope, w OutgoingWindow, host string) 
 	return table, column, where, args
 }
 
+// OutgoingPoint is one step of a window's trend.
+type OutgoingPoint struct {
+	At time.Time
+	OutgoingTotals
+}
+
 // OutgoingOverview totals a window, for one host or, when host is empty, all
-// of them. The trend has every call (Errors) and the failed ones
-// (QueueFailures) per step, oldest first. One query answers both, because a
+// of them, and per step, oldest first. One query answers both, because a
 // window can hold a row per host, environment and project for every step.
-func (s *Store) OutgoingOverview(ctx context.Context, sc TelemetryScope, w OutgoingWindow, host string) (OutgoingTotals, []DayCount, error) {
+func (s *Store) OutgoingOverview(ctx context.Context, sc TelemetryScope, w OutgoingWindow, host string) (OutgoingTotals, []OutgoingPoint, error) {
 	var sum OutgoingTotals
 	from, step := w.from(s.now()), w.Step()
 	query, args := s.outgoingOverviewQuery(sc, w, host)
@@ -156,9 +161,9 @@ func (s *Store) OutgoingOverview(ctx context.Context, sc TelemetryScope, w Outgo
 		return sum, nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	trend := make([]DayCount, w.steps())
+	trend := make([]OutgoingPoint, w.steps())
 	for i := range trend {
-		trend[i].Day = from.Add(time.Duration(i) * step)
+		trend[i].At = from.Add(time.Duration(i) * step)
 	}
 	for rows.Next() {
 		var (
@@ -174,8 +179,7 @@ func (s *Store) OutgoingOverview(ctx context.Context, sc TelemetryScope, w Outgo
 		i := (at - from.UnixMilli()) / step.Milliseconds()
 		// An app whose clock is ahead can report a step that hasn't started.
 		if i = min(i, int64(len(trend)-1)); i >= 0 {
-			trend[i].Errors += t.Calls
-			trend[i].QueueFailures += t.Failures()
+			trend[i].add(t)
 			sum.add(t)
 		}
 	}
@@ -203,27 +207,27 @@ type OutgoingHostStat struct {
 }
 
 // OutgoingHosts lists the hosts called in a window, by default the ones
-// failing most first.
-func (s *Store) OutgoingHosts(ctx context.Context, sc TelemetryScope, w OutgoingWindow, q StatsQuery) ([]OutgoingHostStat, error) {
+// failing most first, and counts all that match.
+func (s *Store) OutgoingHosts(ctx context.Context, sc TelemetryScope, w OutgoingWindow, q StatsQuery) ([]OutgoingHostStat, int, error) {
 	query, args := s.outgoingHostsQuery(sc, w, q)
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []OutgoingHostStat
 	for rows.Next() {
 		var h OutgoingHostStat
 		if err := rows.Scan(append([]any{&h.Host}, h.dest()...)...); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, h)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	slices.SortFunc(out, func(a, b OutgoingHostStat) int { return compareOutgoingHosts(a, b, q.Sort) })
-	return out[:min(len(out), q.Limit)], nil
+	slices.SortFunc(out, func(a, b OutgoingHostStat) int { return compareOutgoingHosts(a, b, q) })
+	return out[:min(len(out), q.Limit)], len(out), nil
 }
 
 func (s *Store) outgoingHostsQuery(sc TelemetryScope, w OutgoingWindow, q StatsQuery) (string, []any) {
@@ -243,19 +247,40 @@ func (s *Store) ExplainOutgoingHosts(ctx context.Context, sc TelemetryScope, w O
 	return s.explain(ctx, query, args...)
 }
 
-// compareOutgoingHosts puts the host to look at first first. Ties go to the
-// busier one, then by name, so the order is stable.
-func compareOutgoingHosts(a, b OutgoingHostStat, sort StatsSort) int {
+// The columns of the hosts table that no other table has.
+const (
+	SortHost        StatsSort = "host"
+	SortRateLimited StatsSort = "rate_limited"
+	SortTimeouts    StatsSort = "timeouts"
+)
+
+// compareOutgoingHosts orders two hosts by a column. Ties go to the busier
+// one, then by name, so the order is stable.
+func compareOutgoingHosts(a, b OutgoingHostStat, q StatsQuery) int {
 	var by int
-	switch sort {
+	switch q.Sort {
+	case SortHost:
+		by = cmp.Compare(a.Host, b.Host)
 	case SortBusiest:
+		by = cmp.Compare(a.Calls, b.Calls)
+	case SortClientError:
+		by = cmp.Compare(a.ClientError, b.ClientError)
+	case SortRateLimited:
+		by = cmp.Compare(a.RateLimited, b.RateLimited)
+	case SortTimeouts:
+		by = cmp.Compare(a.TimedOut, b.TimedOut)
 	case SortRate:
 		// Compared as fractions: FailurePercent is rounded.
-		by = cmp.Compare(b.Failures()*a.Calls, a.Failures()*b.Calls)
-	case SortSlowest:
-		by = cmp.Or(cmp.Compare(b.P95Ms(), a.P95Ms()), cmp.Compare(b.AvgMs(), a.AvgMs()))
+		by = cmp.Compare(a.Failures()*b.Calls, b.Failures()*a.Calls)
+	case SortP95:
+		by = cmp.Or(cmp.Compare(a.P95Ms(), b.P95Ms()), cmp.Compare(a.AvgMs(), b.AvgMs()))
+	case SortMax:
+		by = cmp.Compare(a.MaxMs, b.MaxMs)
 	default:
-		by = cmp.Compare(b.Failures(), a.Failures())
+		by = cmp.Compare(a.Failures(), b.Failures())
+	}
+	if !q.Asc {
+		by = -by
 	}
 	return cmp.Or(by, cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Host, b.Host))
 }

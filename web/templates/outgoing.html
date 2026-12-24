@@ -9,34 +9,37 @@
 </header>
 
 {{if .Summary.Calls}}
-{{template "outgoing_top" .}}
+{{template "outgoing_charts" .}}
 
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>By host</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search hosts")}}</div>
+<div class="table-bar">
+  <h2 id="table-count">{{template "icon" "globe"}}{{.Total}} {{if eq .Total 1}}host{{else}}hosts{{end}}</h2>
+  <div class="row" id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search hosts")}}</div>
+</div>
+
+<div id="table-results">
   {{if .Hosts}}
-  <table id="stats-rows" class="jobs-table">
-    <thead><tr><th>Host</th><th class="num">Calls</th><th class="num">Failure rate</th><th class="num hide-sm">Timeouts</th><th class="num hide-sm more-col" title="Answers from 400 to 499, except 429">4xx</th><th class="num hide-sm more-col" title="Rate limited">429</th><th class="num hide-sm extra-col">p50</th><th class="num hide-sm">p95</th><th class="num hide-sm more-col">Slowest</th></tr></thead>
+  <table class="row-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
     <tbody>
     {{range .Hosts}}
       <tr>
-        <td class="issue-cell"><a class="issue-title mono" href="{{$f.HostURL .Host}}" title="{{.Host}}">{{.Host}}</a>
-          {{if eq .Host $.Data.OtherHost}}<div class="muted small">Hosts past the first {{$.Data.HostCap}} of a day</div>{{end}}
-          <div class="muted small only-sm">p95 {{duration .P95Ms}}{{if .TimedOut}} · {{compact .TimedOut}} timed out{{end}}</div></td>
+        <td class="row-cell"><div class="row-line"><a class="row-text row-name" href="{{$f.HostURL .Host}}" title="{{.Host}}">{{.Host}}</a>{{if eq .Host $.Data.OtherHost}}<span class="muted small">past the first {{$.Data.HostCap}} of a day</span>{{end}}</div></td>
         <td class="num">{{compact .Calls}}</td>
-        <td class="num nowrap">{{if .Failures}}<strong class="error-text" title="{{.Failures}} of {{.Calls}} calls failed">{{.FailurePercent}}%</strong>{{else}}<span class="muted">0%</span>{{end}}</td>
-        <td class="num hide-sm">{{if .TimedOut}}{{compact .TimedOut}}{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num hide-sm more-col">{{if .ClientError}}{{compact .ClientError}}{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num hide-sm more-col">{{if .RateLimited}}<strong class="warn-text">{{compact .RateLimited}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num nowrap hide-sm extra-col">{{duration .P50Ms}}</td>
-        <td class="num nowrap hide-sm">{{duration .P95Ms}}</td>
-        <td class="num nowrap hide-sm more-col">{{duration .MaxMs}}</td>
+        <td class="num wide-col">{{if .ClientError}}{{compact .ClientError}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num wide-col">{{if .RateLimited}}<strong class="warn-text">{{compact .RateLimited}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num wide-col">{{if .TimedOut}}{{compact .TimedOut}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num">{{if .Failures}}<strong class="error-text">{{compact .Failures}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num hide-sm">{{if .Failures}}{{.FailurePercent}}%{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="num">{{duration .P95Ms}}</td>
+        <td class="num hide-sm">{{duration .MaxMs}}</td>
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
       </tr>
     {{end}}
     </tbody>
-    <tfoot><tr><td colspan="9" class="muted small">{{if eq (len .Hosts) .Limit}}The first {{.Limit}} hosts; search to find others. {{end}}Failures are server errors, timeouts and failed connections. p50 and p95 are approximate.</td></tr></tfoot>
   </table>
-  {{else}}{{template "stats_none" $f.Q}}{{end}}
-</section>
+  {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
+  <p class="muted small table-foot">{{if gt .Total (len .Hosts)}}The first {{len .Hosts}} of {{.Total}} hosts; search to find others. {{end}}Select a host to see its slow and failed calls. Server errors, timeouts and failed connections count as failed; a 4xx is an answer, so it doesn't. p95 is approximate.</p>
+</div>
 {{else if not $f.Longest}}
 <section class="card empty">
   <h2>No calls in the last {{$f.Range.Text}}</h2>

@@ -1369,7 +1369,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
 
-/* ---- queries, and the tables and headings they share with requests, jobs, commands, scheduled tasks, notifications and mail ---- */
+/* ---- queries, and the tables and headings they share with requests, jobs, commands, scheduled tasks, notifications, mail and outgoing calls ---- */
 :root { --sql-word: #0b5cad; --sql-name: #9a4a12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sql-word: #6cb2f7; --sql-name: #e39a72; } }
 :root[data-theme="dark"] { --sql-word: #6cb2f7; --sql-name: #e39a72; }
@@ -1386,21 +1386,23 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-head .metric-chart-label i.series-1 { background: var(--series-1); }
 .metric-chart-head .metric-chart-label i.series-2 { background: var(--series-2); }
 .job-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.job-charts .metric-chart-value { font-size: 1.05rem; }
+.job-charts .metric-chart-value { font-size: 1.05rem; white-space: nowrap; }
+.job-charts .metric-chart-head { gap: .75rem; }
+.job-charts .metric-chart-stat { text-align: end; }
 @media (max-width: 1240px) {
   /* One card gets a row of its own, its chart or list beside its figures. */
   .job-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .job-charts .wide-card { grid-column: 1 / -1; }
 }
 @media (min-width: 761px) and (max-width: 1240px) {
-  .job-charts .wide-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+  .job-charts .wide-card { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr); gap: 1rem; }
 }
 @media (max-width: 760px) { .job-charts { grid-template-columns: minmax(0, 1fr); } }
 .metric-chart-value.error-text { margin: 0; color: var(--danger); }
-.due-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; font-size: .78rem; }
+.due-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 0; padding: 0; list-style: none; font-size: .78rem; }
 .due-list li { position: relative; display: flex; align-items: center; gap: .6rem; min-height: 27px; border-top: 1px solid var(--border); }
 .due-list li > .muted, .due-list .badge { margin-left: auto; flex: none; white-space: nowrap; }
-.due-list .row-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-list .row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .due-list li:hover .row-text, .due-list .row-text[aria-current] { color: var(--accent); }
 .due-list .error-text { margin: 0; font-weight: 550; }
 .due-list + p { margin: .4rem 0 0; }
@@ -1466,8 +1468,8 @@ a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offse
   .row-table .wide-col, .row-table .open-col { display: none; }
   .row-table th { white-space: normal; }
   .row-name { white-space: normal; overflow-wrap: anywhere; } /* names that start alike stay apart */
-  .schedule-table .row-line { flex-wrap: wrap; gap: .1rem .5rem; }
-  .schedule-table .row-line > :is(.row-text, .muted) { flex: 0 1 auto; max-width: 100%; }
+  :is(.schedule-table, .call-table) .row-line { flex-wrap: wrap; gap: .1rem .5rem; }
+  :is(.schedule-table, .call-table) .row-line > :is(.row-text, .muted) { flex: 0 1 auto; max-width: 100%; }
   .schedule-table .last-run { flex-direction: column; align-items: flex-start; gap: .15rem; }
 }
 @media (max-width: 760px) {

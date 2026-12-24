@@ -90,7 +90,7 @@ func TestOutgoingPageBeforeAnyCalls(t *testing.T) {
 		}
 	}
 	// No invented numbers before calls arrive.
-	for _, unwanted := range []string{"Failure rate", "p95 duration", "stats-rows", "range-nav"} {
+	for _, unwanted := range []string{"Failure rate", "metric-chart-card", "row-table", "range-nav"} {
 		if contains(body, unwanted) {
 			t.Errorf("empty page shows %q", unwanted)
 		}
@@ -123,18 +123,26 @@ func TestOutgoingCallsAppearOnTheirPages(t *testing.T) {
 
 	for _, rg := range []string{"", "?range=1h", "?range=24h", "?range=7d", "?range=nonsense"} {
 		body := a.Get("/outgoing" + rg).Body
-		for _, want := range []string{"api.example.com", "erp.internal:8443", "rates.example.com", "25%", `<span class="stat-value">12</span>`} {
+		for _, want := range []string{"api.example.com", "erp.internal:8443", "rates.example.com", "25%", `<strong class="metric-chart-value">12</strong>`, "3 hosts"} {
 			if !contains(body, want) {
 				t.Errorf("/outgoing%s is missing %q", rg, want)
 			}
 		}
 	}
 	body := a.Get("/outgoing?range=1h").Body
-	if !contains(body, "Failed per 5 minutes") || !contains(body, `href="/outgoing/erp.internal:8443?range=1h"`) {
+	if !contains(body, "Outgoing calls per 5 minutes, last hour") || !contains(body, `href="/outgoing/erp.internal:8443?range=1h"`) {
 		t.Error("the hour should chart 5-minute steps and keep its range in host links")
 	}
 	if body := a.Get("/outgoing?q=RATES").Body; contains(body, "erp.internal") || !contains(body, "rates.example.com") {
 		t.Error("the search should narrow the host table")
+	}
+	// A heading sorts the table and keeps the range and the search.
+	body = a.Get("/outgoing?range=1h&q=example&sort=host").Body
+	if strings.Index(body, `title="api.example.com"`) > strings.Index(body, `title="rates.example.com"`) || !contains(body, "2 hosts") {
+		t.Error("sorted by host, api should come before rates")
+	}
+	if !contains(body, `aria-sort="ascending"`) || !contains(body, `/outgoing?dir=desc&amp;q=example&amp;range=1h&amp;sort=host`) {
+		t.Error("the sorted heading should say so and link to the reverse")
 	}
 	if body := a.Get("/outgoing?q=%3Cscript%3E").Body; !contains(body, "Nothing matches") || contains(body, "<script>”") {
 		t.Error("an unmatched search should say so, escaped")
@@ -142,7 +150,7 @@ func TestOutgoingCallsAppearOnTheirPages(t *testing.T) {
 
 	// One host: its totals, its sample and the issue from the same request.
 	body = a.Get("/outgoing/api.example.com").Body
-	for _, want := range []string{"api.example.com</h1>", "How calls ended", "POST /v1/charges/*", "503 Server error", "1.8 s", "req-42", "Issue from the same request"} {
+	for _, want := range []string{"api.example.com</h1>", "Slow and failed calls", "Timeouts", "Unreachable", "POST /v1/charges/*", "503 Server error", "1.8 s", "req-42", "Issue from the same request"} {
 		if !contains(body, want) {
 			t.Errorf("host page is missing %q", want)
 		}

@@ -140,7 +140,7 @@ func (h *Handler) deliveryLists(r *http.Request, sc store.TelemetryScope, p deli
 	}
 	title := fmt.Sprintf(" per day, last %d days", form.Days)
 	data["SentChart"] = newDeliveryChart(p.Title+title, trend)
-	data["RateChart"] = newFailureRateChart(p.Title+", failure rate"+title, trend)
+	data["RateChart"] = newFailureRateChart(p.Title+", failure rate"+title, trend, dayScale, "Attempts", "Nothing sent")
 	if data["Channels"], data["ChannelTotal"], err = h.store.DeliveryChannels(ctx, p.Kind, sc, form.Days, channelLimit); err != nil {
 		return err
 	}
@@ -165,10 +165,12 @@ func newDeliveryChart(label string, trend []store.DayCount) BarChart {
 	return c
 }
 
-// newFailureRateChart draws the share of each day's attempts that failed, on
-// a scale of its own: stacked on thousands of sent ones, a handful of
-// failures is too thin to see. Days without attempts leave a gap.
-func newFailureRateChart(label string, trend []store.DayCount) BarChart {
+// newFailureRateChart draws the share of each step's attempts that failed
+// (QueueFailures; Errors succeeded), on a scale of its own: stacked on
+// thousands of others, a handful of failures is too thin to see. all names
+// the attempts in the table view, and none is the tooltip of a step without
+// any, which leaves a gap.
+func newFailureRateChart(label string, trend []store.DayCount, scale chartScale, all, none string) BarChart {
 	points := make([]durationPoint, len(trend))
 	for i, d := range trend {
 		if n := d.Errors + d.QueueFailures; n > 0 {
@@ -177,14 +179,14 @@ func newFailureRateChart(label string, trend []store.DayCount) BarChart {
 		points[i].At = d.Day
 	}
 	text := func(tenths int64) string { return strconv.FormatFloat(float64(tenths)/10, 'f', -1, 64) + "%" }
-	c := newDurationChart(label, points, jobChartW, dayScale, text, "", "Nothing sent")
+	c := newDurationChart(label, points, jobChartW, scale, text, "", none)
 	c.Lines, c.Empty = c.Lines[1:], false // no failures is a line along the bottom
-	c.Series = []Series{{Name: "Failed", Class: "series-2"}, {Name: "Attempts"}}
+	c.Series = []Series{{Name: "Failed", Class: "series-2"}, {Name: all}}
 	for i, d := range trend {
 		n := d.Errors + d.QueueFailures
 		c.Rows[i].Values = []int64{d.QueueFailures, n}
 		if n > 0 {
-			c.Bars[i].Tip = fmt.Sprintf("%s · %s failed: %d of %d", d.Day.Format(dayScale.tip), text(points[i].P95), d.QueueFailures, n)
+			c.Bars[i].Tip = fmt.Sprintf("%s · %s failed: %d of %d", d.Day.Format(scale.tip), text(points[i].P95), d.QueueFailures, n)
 		}
 	}
 	return c

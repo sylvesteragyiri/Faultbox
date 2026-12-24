@@ -71,18 +71,18 @@ func TestOutgoingWindowsAddUpToTheirCharts(t *testing.T) {
 		}
 		var calls, failed int64
 		for _, p := range trend {
-			calls, failed = calls+p.Errors, failed+p.QueueFailures
+			calls, failed = calls+p.Calls, failed+p.Failures()
 		}
 		if sum.Calls != tt.calls || sum.Failures() != tt.failed || calls != tt.calls || failed != tt.failed {
 			t.Errorf("%s: summary %d/%d, chart %d/%d, want %d/%d", tt.name, sum.Calls, sum.Failures(), calls, failed, tt.calls, tt.failed)
 		}
-		if len(trend) != tt.points || trend[0].Day.Format("15:04") != tt.first || trend[len(trend)-1].Day.Format("15:04") != tt.last {
-			t.Errorf("%s: %d points from %s to %s", tt.name, len(trend), trend[0].Day, trend[len(trend)-1].Day)
+		if len(trend) != tt.points || trend[0].At.Format("15:04") != tt.first || trend[len(trend)-1].At.Format("15:04") != tt.last {
+			t.Errorf("%s: %d points from %s to %s", tt.name, len(trend), trend[0].At, trend[len(trend)-1].At)
 		}
 	}
 	// 12:32 falls in the 12:00 bar, three before the last.
 	_, trend, _ := st.OutgoingOverview(ctx, sc, lastDay, "")
-	if p := trend[len(trend)-4]; p.Errors != 8 || p.QueueFailures != 3 || p.Day.Hour() != 12 {
+	if p := trend[len(trend)-4]; p.Calls != 8 || p.Failures() != 3 || p.ClientError != 4 || p.TimedOut != 2 || p.P95Ms() == 0 || p.At.Hour() != 12 {
 		t.Errorf("12:00 bar = %+v", p)
 	}
 }
@@ -98,11 +98,13 @@ func TestOutgoingHostsOrderAndSearch(t *testing.T) {
 		return c
 	}
 	slow := host("slow.example.com", 90, 0, 1, 20) // mostly fast, but 10 in 100 take up to 5 s
-	slow.OK, slow.MaxMs, slow.TotalMs = 100, 4200, 90*20+10*4200
+	slow.OK, slow.ClientError, slow.MaxMs, slow.TotalMs = 95, 5, 4200, 90*20+10*4200
 	slow.Buckets[8] = 10
+	down := host("down.example.com", 1, 9, 3, 90) // 90%
+	down.OK, down.RateLimited, down.ServerError, down.TimedOut = 0, 1, 6, 3
 	ingestCalls(t, st, shop.ID, store.TelemetryBatch{Outgoing: []store.NewOutgoingCount{
 		host("busy.example.com", 970, 30, 2, 50), // 3%
-		host("down.example.com", 1, 9, 3, 90),    // 90%
+		down,
 		host("steady.example.com", 200, 0, 5, 450),
 		slow,
 	}})
@@ -110,19 +112,28 @@ func TestOutgoingHostsOrderAndSearch(t *testing.T) {
 	sc := store.TelemetryScope{ProjectID: shop.ID}
 	for _, tt := range []struct {
 		sort   store.StatsSort
+		asc    bool
 		search string
 		want   string
 	}{
-		{store.SortFailing, "", "busy down steady slow"},
-		{"unknown", "", "busy down steady slow"},
-		{store.SortRate, "", "down busy steady slow"},
-		{store.SortBusiest, "", "busy steady slow down"},
-		{store.SortSlowest, "", "slow steady down busy"}, // by p95, not by average
-		{store.SortFailing, "DOWN", "down"},
-		{store.SortFailing, "100%", ""}, // a literal percent sign
+		{store.SortFailing, false, "", "busy down steady slow"},
+		{store.SortFailing, true, "", "steady slow down busy"}, // ties still go to the busier
+		{"unknown", false, "", "busy down steady slow"},
+		{store.SortHost, true, "", "busy down slow steady"},
+		{store.SortHost, false, "", "steady slow down busy"},
+		{store.SortRate, false, "", "down busy steady slow"},
+		{store.SortBusiest, false, "", "busy steady slow down"},
+		{store.SortBusiest, true, "", "down slow steady busy"},
+		{store.SortP95, false, "", "slow steady down busy"}, // not by average
+		{store.SortMax, true, "", "busy down steady slow"},
+		{store.SortClientError, false, "", "slow busy steady down"},
+		{store.SortRateLimited, false, "", "down busy steady slow"},
+		{store.SortTimeouts, false, "", "down busy steady slow"},
+		{store.SortFailing, false, "DOWN", "down"},
+		{store.SortFailing, false, "100%", ""}, // a literal percent sign
 	} {
 		for _, w := range []store.OutgoingWindow{lastHour, lastWeek} {
-			hosts, err := st.OutgoingHosts(ctx, sc, w, store.StatsQuery{Search: tt.search, Sort: tt.sort, Limit: 50})
+			hosts, total, err := st.OutgoingHosts(ctx, sc, w, store.StatsQuery{Search: tt.search, Sort: tt.sort, Asc: tt.asc, Limit: 50})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,13 +141,13 @@ func TestOutgoingHostsOrderAndSearch(t *testing.T) {
 			for _, h := range hosts {
 				got = append(got, strings.TrimSuffix(h.Host, ".example.com"))
 			}
-			if strings.Join(got, " ") != tt.want {
-				t.Errorf("sort %s, search %q = %v, want %s", tt.sort, tt.search, got, tt.want)
+			if strings.Join(got, " ") != tt.want || total != len(got) {
+				t.Errorf("sort %s (asc %v), search %q = %v of %d, want %s", tt.sort, tt.asc, tt.search, got, total, tt.want)
 			}
 		}
 	}
-	hosts, _ := st.OutgoingHosts(ctx, sc, lastHour, store.StatsQuery{Sort: store.SortSlowest, Limit: 1})
-	if len(hosts) != 1 || hosts[0].P50Ms() != 25 || hosts[0].P95Ms() != 4200 || hosts[0].AvgMs() != 438 {
+	hosts, total, _ := st.OutgoingHosts(ctx, sc, lastHour, store.StatsQuery{Sort: store.SortP95, Limit: 1})
+	if len(hosts) != 1 || total != 4 || hosts[0].P50Ms() != 25 || hosts[0].P95Ms() != 4200 || hosts[0].AvgMs() != 438 {
 		t.Errorf("slowest host = %+v (p50 %d, p95 %d, average %d)", hosts, hosts[0].P50Ms(), hosts[0].P95Ms(), hosts[0].AvgMs())
 	}
 }
@@ -274,10 +285,10 @@ func TestOutgoingCallsFromAClockThatIsAhead(t *testing.T) {
 	}})
 	for _, w := range []store.OutgoingWindow{lastHour, lastDay, lastWeek} {
 		sum, trend, err := st.OutgoingOverview(ctx, store.TelemetryScope{}, w, "")
-		if err != nil || sum.Calls != 7 || trend[len(trend)-1].Errors != 7 {
+		if err != nil || sum.Calls != 7 || trend[len(trend)-1].Calls != 7 {
 			t.Errorf("%+v: %d calls, last step %+v, %v", w, sum.Calls, trend[len(trend)-1], err)
 		}
-		hosts, err := st.OutgoingHosts(ctx, store.TelemetryScope{}, w, store.StatsQuery{Limit: 50})
+		hosts, _, err := st.OutgoingHosts(ctx, store.TelemetryScope{}, w, store.StatsQuery{Limit: 50})
 		if err != nil || len(hosts) != 1 || hosts[0].Calls != 7 {
 			t.Errorf("%+v: hosts %+v, %v", w, hosts, err)
 		}

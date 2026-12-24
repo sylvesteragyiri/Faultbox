@@ -34,9 +34,18 @@ var outgoingRanges = []outgoingRange{
 	{"30d", "30 days", "30 days", "day", store.OutgoingWindow{Days: 30}, dayScale},
 }
 
-var outgoingSorts = []choice{
-	{string(store.SortFailing), "Failing"}, {string(store.SortRate), "Failure rate"},
-	{string(store.SortBusiest), "Busiest"}, {string(store.SortSlowest), "Slowest"},
+// outgoingColumns are the hosts table's columns. The most failures come first
+// until another one is chosen.
+var outgoingColumns = []sortColumn{
+	{Sort: store.SortHost, Label: "Host", Text: true},
+	{Sort: store.SortBusiest, Label: "Calls", Class: "num"},
+	{Sort: store.SortClientError, Label: "4xx", Class: "num wide-col", Title: "Answers from 400 to 499, except 429"},
+	{Sort: store.SortRateLimited, Label: "429", Class: "num wide-col", Title: "Rate limited"},
+	{Sort: store.SortTimeouts, Label: "Timeouts", Class: "num wide-col", Title: "Also counted as failed"},
+	{Sort: store.SortFailing, Label: "Failed", Class: "num", Title: "Server errors, timeouts and failed connections"},
+	{Sort: store.SortRate, Label: "Failure rate", Class: "num hide-sm"},
+	{Sort: store.SortP95, Label: "p95", Class: "num", Title: "Approximate"},
+	{Sort: store.SortMax, Label: "Slowest", Class: "num hide-sm"},
 }
 
 const (
@@ -50,21 +59,21 @@ type outgoingForm struct {
 	Host    string // "" on the page of all hosts
 	Range   outgoingRange
 	Q       string
-	Sort    string
 	Kind    string // store.OutgoingKindFailed, store.OutgoingKindSlow or ""
 	Outcome string
 	Page    int
+	sortOrder
 }
 
 func parseOutgoingForm(r *http.Request) outgoingForm {
 	q := r.URL.Query()
 	f := outgoingForm{
-		Host:    r.PathValue("host"),
-		Range:   outgoingRanges[len(outgoingRanges)-1],
-		Q:       searchText(q.Get("q")),
-		Sort:    sortValue(q.Get("sort"), outgoingSorts),
-		Kind:    q.Get("kind"),
-		Outcome: q.Get("outcome"),
+		Host:      r.PathValue("host"),
+		Range:     outgoingRanges[len(outgoingRanges)-1],
+		Q:         searchText(q.Get("q")),
+		Kind:      q.Get("kind"),
+		Outcome:   q.Get("outcome"),
+		sortOrder: parseSortOrder(q, outgoingColumns, store.SortFailing),
 	}
 	for _, rg := range outgoingRanges {
 		if rg.Value == q.Get("range") {
@@ -100,9 +109,6 @@ func (f outgoingForm) url() string {
 		if f.Q != "" {
 			v.Set("q", f.Q)
 		}
-		if f.Sort != "" && f.Sort != outgoingSorts[0].Value {
-			v.Set("sort", f.Sort)
-		}
 	} else {
 		if f.Kind != "" {
 			v.Set("kind", f.Kind)
@@ -122,10 +128,14 @@ func (f outgoingForm) url() string {
 
 // Hidden lists the state the search and filter forms must carry along.
 func (f outgoingForm) Hidden() map[string]string {
-	if f.Range.Value == outgoingRanges[len(outgoingRanges)-1].Value {
-		return nil
+	out := map[string]string{}
+	if f.Host == "" {
+		f.addTo(out, outgoingColumns, store.SortFailing)
 	}
-	return map[string]string{"range": f.Range.Value}
+	if !f.Longest() {
+		out["range"] = f.Range.Value
+	}
+	return out
 }
 
 // Ranges lists the time ranges; RangeURL changes to one.
@@ -140,7 +150,9 @@ func (f outgoingForm) LongestURL() string {
 }
 
 // Longest reports whether the longest range is selected.
-func (f outgoingForm) Longest() bool { return f.Hidden() == nil }
+func (f outgoingForm) Longest() bool {
+	return f.Range.Value == outgoingRanges[len(outgoingRanges)-1].Value
+}
 
 // HostURL opens one host over the same range.
 func (f outgoingForm) HostURL(host string) string {
@@ -159,20 +171,44 @@ func (f outgoingForm) Filtered() bool { return f.Kind != "" || f.Outcome != "" }
 // ClearURL drops the sample filters.
 func (f outgoingForm) ClearURL() string { return f.HostURL(f.Host) }
 
-// Sorts lists the host table's orders.
-func (f outgoingForm) Sorts() []choice { return outgoingSorts }
+// Columns lists the hosts table's columns.
+func (f outgoingForm) Columns() []sortColumn { return outgoingColumns }
+
+// SortURL orders the table by a column, or reverses it if it already is.
+func (f outgoingForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
 
 // outgoingOverview loads what both pages show above their table.
-func (h *Handler) outgoingOverview(r *http.Request, sc store.TelemetryScope, form outgoingForm) (store.OutgoingTotals, [2]BarChart, error) {
+func (h *Handler) outgoingOverview(r *http.Request, sc store.TelemetryScope, form outgoingForm, data map[string]any) (store.OutgoingTotals, error) {
 	summary, trend, err := h.store.OutgoingOverview(r.Context(), sc, form.Range.Window, form.Host)
-	if err != nil || summary.Calls == 0 {
-		return summary, [2]BarChart{}, err
+	if err != nil {
+		return summary, err
 	}
-	title := "Outgoing calls per " + form.Range.Per + ", last " + form.Range.Text
-	if form.Host != "" {
-		title += ", " + form.Host
+	data["Summary"] = summary
+	if summary.Calls > 0 {
+		title := " per " + form.Range.Per + ", last " + form.Range.Text
+		if form.Host != "" {
+			title += ", " + form.Host
+		}
+		data["CallsChart"], data["RateChart"], data["DurationChart"] = newOutgoingCharts(title, trend, form.Range.scale)
 	}
-	return summary, newScaledPairCharts(title, trend, "Calls", "Failed", form.Range.scale), nil
+	return summary, nil
+}
+
+// newOutgoingCharts draws how a trend's calls ended, the share that failed
+// and how long they took.
+func newOutgoingCharts(title string, trend []store.OutgoingPoint, scale chartScale) (calls, rate, duration BarChart) {
+	steps, failed, points := make([]chartStep, len(trend)), make([]store.DayCount, len(trend)), make([]durationPoint, len(trend))
+	for i, p := range trend {
+		steps[i] = chartStep{p.At, []int64{p.OK, p.ClientError, p.RateLimited, p.Failures()}}
+		failed[i] = store.DayCount{Day: p.At, Errors: p.Calls - p.Failures(), QueueFailures: p.Failures()}
+		points[i] = durationPoint{At: p.At, Avg: p.AvgMs(), P95: p.P95Ms(), Any: p.Calls > 0}
+	}
+	calls = newStackedChart("Outgoing calls"+title, steps, []Series{
+		{Name: "OK", Class: "status-success"}, {Name: "4xx", Class: "status-client"}, {Name: "429", Class: "status-client"}, {Name: "Failed", Class: "status-failure"},
+	}, jobChartW, requestChartH, scale)
+	calls.HideLegend = true // the card's heading is one
+	return calls, newFailureRateChart("Outgoing calls, failure rate"+title, failed, scale, "Calls", "No calls"),
+		newDurationChart("Outgoing call duration"+title, points, jobChartW, scale, durationText, "ms", "No calls")
 }
 
 func (h *Handler) outgoingPage(w http.ResponseWriter, r *http.Request) {
@@ -187,32 +223,28 @@ func (h *Handler) outgoingPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := parseOutgoingForm(r)
-	summary, charts, err := h.outgoingOverview(r, sc, form)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	var hosts []store.OutgoingHostStat
-	if summary.Calls > 0 {
-		hosts, err = h.store.OutgoingHosts(r.Context(), sc, form.Range.Window,
-			store.StatsQuery{Search: form.Q, Sort: store.StatsSort(form.Sort), Limit: statsLimit})
-		if err != nil {
-			h.serverError(w, err)
-			return
-		}
-	}
-	h.render(w, http.StatusOK, "outgoing", "", h.newPage(r, "Outgoing", "outgoing", map[string]any{
+	data := map[string]any{
 		"Form":       form,
-		"Summary":    summary,
-		"Charts":     charts,
-		"Hosts":      hosts,
-		"Limit":      statsLimit,
 		"OtherHost":  store.OutgoingOtherHost,
 		"HostCap":    store.OutgoingHostCap,
 		"ShortHours": policy.ShortHours,
 		"ScopeName":  names[sc.ProjectID],
 		"Env":        sc.Environment,
-	}))
+	}
+	summary, err := h.outgoingOverview(r, sc, form, data)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	if summary.Calls > 0 {
+		data["Hosts"], data["Total"], err = h.store.OutgoingHosts(r.Context(), sc, form.Range.Window,
+			store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
+		if err != nil {
+			h.serverError(w, err)
+			return
+		}
+	}
+	h.render(w, http.StatusOK, "outgoing", "", h.newPage(r, "Outgoing", "outgoing", data))
 }
 
 // outgoingSampleRow is one sampled call with its project's name.
@@ -267,7 +299,7 @@ func (h *Handler) outgoingHost(w http.ResponseWriter, r *http.Request) {
 		h.render(w, http.StatusOK, "outgoing_host", "sample_results", h.newPage(r, form.Host, "outgoing", data))
 		return
 	}
-	if data["Summary"], data["Charts"], err = h.outgoingOverview(r, sc, form); err != nil {
+	if _, err := h.outgoingOverview(r, sc, form, data); err != nil {
 		h.serverError(w, err)
 		return
 	}
