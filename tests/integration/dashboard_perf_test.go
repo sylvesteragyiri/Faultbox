@@ -152,8 +152,10 @@ func TestDashboardPerformance(t *testing.T) {
 		"/queries",
 		"/queries?range=1h",
 		"/queries?range=24h",
-		"/queries?sort=slowest",
-		"/queries?sort=repeated&q=section1",
+		"/queries?sort=p95",
+		"/queries?sort=query&dir=desc",
+		"/queries?connection=mysql&sort=avg",
+		"/queries?repeated=1&q=section1",
 		"/queries?view=sources",
 		"/queries/1",
 	}

@@ -1,88 +1,83 @@
 {{define "content"}}
 {{with .Data}}{{$f := .Form}}
-<header class="page-head">
-  <div>
-    <h1>Queries</h1>
-    <p class="page-sub">Database queries your app ran{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}. Queries that differ only in their values are counted as one.</p>
-  </div>
-  {{if or .Summary.Queries (not $f.Longest)}}{{template "request_range" $f}}{{end}}
+<header class="page-head query-page-head">
+  <h1>Queries</h1>
+  {{if or .Connections $f.Connection (not $f.Longest)}}<div class="row">{{if and (not $f.View) (or .Connections $f.Connection)}}{{template "query_connections" .}}{{end}}{{template "request_range" $f}}</div>{{end}}
 </header>
 
 {{if .Summary.Queries}}
 {{template "query_charts" .}}
 
-<section class="card table-wrap route-section">
-  <div class="section-head table-title"><h2>By connection</h2></div>
-  <table>
-    <thead><tr><th>Connection</th><th class="num">Queries</th><th class="num">Total time</th><th class="num hide-sm">Share of time</th><th class="num hide-sm">Average</th><th class="num">p95</th><th class="num hide-sm">Slowest</th></tr></thead>
-    <tbody>
-    {{range .Connections}}
-      <tr>
-        <td><span class="mono">{{.Name}}</span></td>
-        <td class="num">{{compact .Queries}}</td>
-        <td class="num nowrap">{{micros .TotalUs}}</td>
-        <td class="num hide-sm">{{percent .TotalUs $.Data.Summary.TotalUs}}%</td>
-        <td class="num nowrap hide-sm">{{micros .AvgUs}}</td>
-        <td class="num nowrap">{{micros .P95Us}}</td>
-        <td class="num nowrap hide-sm">{{micros .MaxUs}}</td>
-      </tr>
-    {{end}}
-    </tbody>
-  </table>
-</section>
+<div class="query-bar">
+  <h2 id="query-count">{{template "icon" "database"}}{{if $f.View}}{{.Total}} {{if eq .Total 1}}request or job{{else}}requests and jobs{{end}}{{else}}{{.Total}} {{if eq .Total 1}}query{{else}}queries{{end}}{{end}}</h2>
+  <div class="row" id="query-tools">
+    <nav id="runs-nav" class="seg" aria-label="Query tables">
+      <a href="{{$f.TabURL ""}}" {{if not $f.View}}aria-current="true"{{end}}>Queries</a>
+      <a href="{{$f.TabURL "sources"}}" {{if $f.View}}aria-current="true"{{end}}>Requests and jobs</a>
+    </nav>
+    {{if not $f.View}}<a id="query-repeated" class="menu-trigger{{if $f.Repeated}} is-set{{end}}" href="{{$f.RepeatedURL}}" {{if $f.Repeated}}aria-current="true"{{end}} title="Queries repeated many times in one request or job">N+1 only</a>{{end}}
+    <form class="query-search" method="get" action="{{$f.Path}}" role="search"
+          hx-get="{{$f.Path}}" hx-target="#query-results" hx-select="#query-results" hx-select-oob="#query-count,#range-nav,#connection-menu,#runs-nav,#query-repeated" hx-swap="outerHTML" hx-push-url="true"
+          hx-trigger="submit, input changed delay:300ms from:find input[name=q]">
+      {{range $name, $value := $f.Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+      <div class="search-field">
+        {{template "icon" "search"}}
+        <input id="stats-search" type="search" name="q" value="{{$f.Q}}" placeholder="{{if $f.View}}Search routes, jobs or commands{{else}}Search queries or files{{end}}" aria-label="{{if $f.View}}Search routes, jobs or commands{{else}}Search queries or files{{end}}" maxlength="200" autocomplete="off" data-hotkey="/">
+        <button class="search-clear" type="button" data-clear="#stats-search" aria-label="Clear search">{{template "icon" "close"}}</button>
+      </div>
+      <noscript><button class="btn btn-sm" type="submit">Search</button></noscript>
+    </form>
+  </div>
+</div>
 
-<nav id="runs-nav" class="issue-tabs job-tabs" aria-label="Query tables">
-  <a href="{{$f.TabURL ""}}" {{if not $f.View}}aria-current="page"{{end}}>By query</a>
-  <a href="{{$f.TabURL "sources"}}" {{if $f.View}}aria-current="page"{{end}}>By request and job</a>
-</nav>
-
+<div id="query-results">
 {{if $f.View}}
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>By request and job</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search routes, jobs or commands")}}</div>
   {{if .Sources}}
-  <table id="stats-rows">
-    <thead><tr><th>Request, job or command</th><th class="num">Queries per run</th><th class="num">Most in one</th><th class="num">Time per run</th><th class="num hide-sm">Total time</th><th class="num hide-sm" title="Runs that used the database">Runs</th></tr></thead>
+  <table class="query-table">
+    {{template "query_head" (dict "Form" $f "Project" false "Last" false)}}
     <tbody>
     {{range .Sources}}
       <tr>
-        <td class="issue-cell"><span class="issue-title mono">{{.Name}}</span>
-          <div class="muted small">{{if eq .Kind "request"}}Request{{else if eq .Kind "job"}}Job{{else if eq .Kind "command"}}Command{{else}}Past the first {{$.Data.SourceCap}} of a day{{end}}</div></td>
-        <td class="num">{{.PerRun}}</td>
-        <td class="num">{{compact .MaxQueries}}</td>
-        <td class="num nowrap">{{micros .UsPerRun}}</td>
-        <td class="num nowrap hide-sm">{{micros .TotalUs}}</td>
+        <td class="query-cell"><div class="query-line"><span class="query-text">{{.Name}}</span>{{if .Kind}}<span class="badge">{{.Kind}}</span>{{else}}<span class="muted small">past the first {{$.Data.SourceCap}} of a day</span>{{end}}</div></td>
         <td class="num hide-sm">{{compact .Runs}}</td>
+        <td class="num">{{.PerRun}}</td>
+        <td class="num hide-sm">{{compact .MaxQueries}}</td>
+        <td class="num">{{micros .UsPerRun}}</td>
+        <td class="num hide-sm">{{micros .TotalUs}}</td>
       </tr>
     {{end}}
     </tbody>
-    <tfoot><tr><td colspan="6" class="muted small">{{if gt .Total (len .Sources)}}{{len .Sources}} of {{.Total}} rows; search to find others. {{end}}{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}Runs without any query aren't counted.</td></tr></tfoot>
   </table>
-  {{else if $f.Q}}{{template "stats_none" $f.Q}}{{else}}<p id="stats-rows" class="muted table-empty">No requests, jobs or commands in this period.</p>{{end}}
-</section>
+  {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else}}No requests, jobs or commands in this period.{{end}}</p>{{end}}
+  <p class="muted small query-foot">{{if gt .Total (len .Sources)}}The first {{len .Sources}} of {{.Total}}; search to find others. {{end}}{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}Runs without any query aren't counted.</p>
 {{else}}
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>By query</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search queries or files")}}</div>
-  {{if .Shapes}}
-  <table id="stats-rows">
-    <thead><tr><th>Query</th><th class="num hide-sm">Count</th><th class="num">Total time</th><th class="num hide-sm">Average</th><th class="num">p95</th><th class="num hide-sm extra-col">Slowest</th></tr></thead>
+  {{if .Shapes}}{{$project := not .ScopeName}}
+  <table class="query-table">
+    {{template "query_head" (dict "Form" $f "Project" $project "Last" true)}}
     <tbody>
     {{range .Shapes}}
       <tr>
-        <td class="issue-cell"><a class="issue-title mono query-text" href="{{$f.ShapeURL .ID}}" title="{{truncate .SQL 600}}">{{truncate .SQL 240}}</a>
-          <div class="muted small">{{if .Repeated}}{{template "query_repeats" (dict "Runs" .Repeated "Most" .MaxRepeats)}} {{end}}{{if not $.Data.ScopeName}}{{index $.Data.Names .ProjectID}} · {{end}}{{.Connections}}{{with .Origin}} · <span class="mono">{{.}}</span>{{end}}{{if eq .SQL $.Data.Other}} · queries past the first {{$.Data.ShapeCap}} of a day{{end}}</div></td>
+        <td class="query-cell"><div class="query-line">{{template "icon" "database"}}<a class="query-text" href="{{$f.ShapeURL .ID}}" title="{{truncate .SQL 600}}{{with .Origin}}&#10;&#10;{{.}}{{end}}">{{template "sql_text" (truncate .SQL 300)}}</a>{{if .Repeated}}{{template "query_repeats" (dict "Runs" .Repeated "Most" .MaxRepeats)}}{{end}}{{if eq .SQL $.Data.Other}}<span class="muted small">past the first {{$.Data.ShapeCap}} of a day</span>{{end}}</div></td>
+        {{if $project}}<td class="wide-col">{{index $.Data.Names .ProjectID}}</td>{{end}}
+        <td class="mono wide-col">{{.Connections}}</td>
         <td class="num hide-sm">{{compact .Queries}}</td>
-        <td class="num nowrap">{{micros .TotalUs}}</td>
-        <td class="num nowrap hide-sm">{{micros .AvgUs}}</td>
-        <td class="num nowrap">{{micros .P95Us}}</td>
-        <td class="num nowrap hide-sm extra-col">{{micros .MaxUs}}</td>
+        <td class="num">{{micros .TotalUs}}</td>
+        <td class="num hide-sm">{{micros .AvgUs}}</td>
+        <td class="num">{{micros .P95Us}}</td>
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
       </tr>
     {{end}}
     </tbody>
-    <tfoot><tr><td colspan="6" class="muted small">{{if gt .Total (len .Shapes)}}{{len .Shapes}} of {{.Total}} queries; search to find others. {{end}}{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}p95 is approximate. <strong>N+1?</strong> marks queries repeated many times in one request or job.</td></tr></tfoot>
   </table>
-  {{else if $f.Q}}{{template "stats_none" $f.Q}}{{else if eq $f.Sort "repeated"}}<p id="stats-rows" class="muted table-empty">No request, job or command repeated a query many times in this period.</p>{{else}}<p id="stats-rows" class="muted table-empty">No queries in this period.</p>{{end}}
-</section>
+  {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else if $f.Repeated}}No request, job or command repeated a query many times in this period.{{else}}No queries in this period.{{end}}</p>{{end}}
+  <p class="muted small query-foot">{{if gt .Total (len .Shapes)}}The first {{len .Shapes}} of {{.Total}} queries; search to find others. {{end}}{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}Queries that differ only in their values are counted as one.</p>
 {{end}}
+</div>
+{{else if $f.Connection}}
+<section class="card empty">
+  <h2>No queries on {{$f.Connection}} in the last {{$f.Range.Text}}</h2>
+  <p class="muted"><a href="{{$f.ConnectionURL ""}}">Show every connection</a></p>
+</section>
 {{else if not $f.Longest}}
 <section class="card empty">
   <h2>No queries in the last {{$f.Range.Text}}</h2>

@@ -281,6 +281,7 @@ func (h *Handler) parseTemplates() error {
 		"lower":     strings.ToLower,
 		"duration":  durationText,
 		"micros":    microsText,
+		"sql":       highlightSQL,
 		"outcome":   outcomeLabel,
 		"cronText":  cronText,
 		"timeUntil": timeUntil,

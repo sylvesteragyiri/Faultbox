@@ -231,6 +231,28 @@
   document.addEventListener("click", function (e) {
     closeMenus(e.target.closest && e.target.closest("details[data-menu]"));
   });
+  // A long menu has a search field that narrows its links. It only works with
+  // this script, so it's hidden without it.
+  document.addEventListener("toggle", function (e) {
+    var field = e.target.open && e.target.querySelector && e.target.querySelector("[data-menu-search]");
+    if (!field) return;
+    field.closest(".menu-search").hidden = false;
+    field.value = "";
+    filterMenu(field);
+    field.focus();
+  }, true);
+  document.addEventListener("input", function (e) {
+    if (e.target.matches("[data-menu-search]")) filterMenu(e.target);
+  });
+  function filterMenu(field) {
+    var text = field.value.trim().toLowerCase(), any = false;
+    var menu = field.closest(".menu-panel");
+    menu.querySelectorAll("[data-menu-option]").forEach(function (o) {
+      o.hidden = o.dataset.menuOption.toLowerCase().indexOf(text) < 0;
+      any = any || !o.hidden;
+    });
+    menu.querySelector("[data-menu-none]").hidden = any;
+  }
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
     var open = document.querySelector("details[data-menu][open]");

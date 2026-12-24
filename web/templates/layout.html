@@ -26,7 +26,7 @@
         <p class="nav-label" id="nav-activity">Activity</p>
         <ul aria-labelledby="nav-activity">
           <li><a href="/requests" {{if eq .Nav "requests"}}aria-current="page"{{end}}>{{template "icon" "activity"}}<span>Requests</span></a></li>
-          <li><a href="/queries" {{if eq .Nav "queries"}}aria-current="page"{{end}}>{{template "icon" "search"}}<span>Queries</span></a></li>
+          <li><a href="/queries" {{if eq .Nav "queries"}}aria-current="page"{{end}}>{{template "icon" "database"}}<span>Queries</span></a></li>
           <li><a href="/jobs" {{if or (eq .Nav "jobs") (eq .Nav "queue")}}aria-current="page"{{end}}>{{template "icon" "queue"}}<span>Jobs</span></a></li>
           <li><a href="/schedule" {{if eq .Nav "schedule"}}aria-current="page"{{end}}>{{template "icon" "clock"}}<span>Scheduled tasks</span></a></li>
           <li><a href="/commands" {{if eq .Nav "commands"}}aria-current="page"{{end}}>{{template "icon" "terminal"}}<span>Commands</span></a></li>
@@ -35,7 +35,7 @@
           <li><a href="/outgoing" {{if eq .Nav "outgoing"}}aria-current="page"{{end}}>{{template "icon" "globe"}}<span>Outgoing</span></a></li>
           <li><a href="/cache" {{if eq .Nav "cache"}}aria-current="page"{{end}}>{{template "icon" "zap"}}<span>Cache</span></a></li>
           <li><a href="/octane" {{if eq .Nav "octane"}}aria-current="page"{{end}}>{{template "icon" "layers"}}<span>Octane</span></a></li>
-          <li><a href="/redis" {{if eq .Nav "redis"}}aria-current="page"{{end}}>{{template "icon" "database"}}<span>Redis</span></a></li>
+          <li><a href="/redis" {{if eq .Nav "redis"}}aria-current="page"{{end}}>{{template "icon" "memory"}}<span>Redis</span></a></li>
         </ul>
       </nav>
       <div class="sidebar-spacer"></div>

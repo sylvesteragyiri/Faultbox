@@ -21,22 +21,48 @@ const (
 	queriesViewSources = "sources"
 )
 
-// The orders of the two tables; the first is the default.
+// queryColumn is a column of one of the two tables, which orders it.
+type queryColumn struct {
+	Sort  store.StatsSort
+	Label string
+	Class string
+	Title string
+	Text  bool // names, which start with A; numbers start with the highest
+}
+
+// The columns of the two tables, and the one they are ordered by at first.
 var (
-	querySorts       = []choice{{string(store.SortTime), "Most time"}, {string(store.SortSlowest), "Slowest"}, {string(store.SortBusiest), "Busiest"}, {string(store.SortRepeated), "Repeated"}}
-	querySourceSorts = []choice{{string(store.SortQueries), "Most queries"}, {string(store.SortTime), "Most time"}, {string(store.SortBusiest), "Busiest"}}
+	queryColumns = []queryColumn{
+		{Sort: store.SortQuery, Label: "Query", Text: true},
+		{Sort: store.SortConnection, Label: "Connection", Class: "wide-col", Text: true},
+		{Sort: store.SortCalls, Label: "Calls", Class: "num hide-sm"},
+		{Sort: store.SortTotal, Label: "Total", Class: "num"},
+		{Sort: store.SortAverage, Label: "Avg", Class: "num hide-sm"},
+		{Sort: store.SortP95, Label: "p95", Class: "num", Title: "Approximate"},
+	}
+	querySourceColumns = []queryColumn{
+		{Sort: store.SortSource, Label: "Request, job or command", Text: true},
+		{Sort: store.SortRuns, Label: "Runs", Class: "num hide-sm", Title: "Runs that used the database"},
+		{Sort: store.SortPerRun, Label: "Queries per run", Class: "num"},
+		{Sort: store.SortMost, Label: "Most in one", Class: "num hide-sm"},
+		{Sort: store.SortTimePerRun, Label: "Time per run", Class: "num"},
+		{Sort: store.SortTotal, Label: "Total", Class: "num hide-sm"},
+	}
 )
 
 // queryForm is the state of both pages, from the query string: the time
-// range, the table shown with its search and order, and one shape's examples.
+// range, the table shown with its filters and order, and one shape's examples.
 type queryForm struct {
-	Shape int64 // 0 on the page of all queries
-	Range requestRange
-	View  string // "" for shapes, or queriesViewSources
-	Q     string
-	Sort  string
-	Kind  string // one of store.QueryKinds or ""
-	Page  int
+	Shape      int64 // 0 on the page of all queries
+	Range      requestRange
+	View       string // "" for shapes, or queriesViewSources
+	Q          string
+	Connection string // only this one; "" for all, and always for sources
+	Repeated   bool   // only possible N+1s, likewise
+	Sort       store.StatsSort
+	Asc        bool
+	Kind       string // one of store.QueryKinds or ""
+	Page       int
 }
 
 func parseQueryForm(r *http.Request, shape int64) queryForm {
@@ -44,8 +70,22 @@ func parseQueryForm(r *http.Request, shape int64) queryForm {
 	f := queryForm{Shape: shape, Range: requestRanges[len(requestRanges)-1], Q: searchText(q.Get("q")), Kind: q.Get("kind")}
 	if q.Get("view") == queriesViewSources {
 		f.View = queriesViewSources
+	} else if shape == 0 {
+		f.Connection, f.Repeated = searchText(q.Get("connection")), q.Get("repeated") == "1"
 	}
-	f.Sort = sortValue(q.Get("sort"), f.Sorts())
+	f.Sort = f.defaultSort()
+	for _, c := range f.Columns() {
+		if string(c.Sort) == q.Get("sort") {
+			f.Sort = c.Sort
+		}
+	}
+	f.Asc = f.startsAsc(f.Sort)
+	switch q.Get("dir") {
+	case "asc":
+		f.Asc = true
+	case "desc":
+		f.Asc = false
+	}
 	for _, rg := range f.Ranges() {
 		if rg.Value == q.Get("range") {
 			f.Range = rg
@@ -73,14 +113,10 @@ func (f queryForm) url() string {
 	for k, val := range f.Hidden() {
 		v.Set(k, val)
 	}
-	if f.Shape == 0 {
-		if f.Q != "" {
-			v.Set("q", f.Q)
-		}
-		if f.Sort != "" && f.Sort != f.Sorts()[0].Value {
-			v.Set("sort", f.Sort)
-		}
-	} else {
+	switch {
+	case f.Shape == 0 && f.Q != "":
+		v.Set("q", f.Q)
+	case f.Shape > 0:
 		if f.Kind != "" {
 			v.Set("kind", f.Kind)
 		}
@@ -97,8 +133,22 @@ func (f queryForm) url() string {
 // Hidden lists the state the search and filter forms must carry along.
 func (f queryForm) Hidden() map[string]string {
 	out := map[string]string{}
-	if f.View != "" && f.Shape == 0 {
-		out["view"] = f.View
+	if f.Shape == 0 {
+		if f.View != "" {
+			out["view"] = f.View
+		}
+		if f.Connection != "" {
+			out["connection"] = f.Connection
+		}
+		if f.Repeated {
+			out["repeated"] = "1"
+		}
+		if f.Sort != "" && f.Sort != f.defaultSort() {
+			out["sort"] = string(f.Sort)
+		}
+		if f.Sort != "" && f.Asc != f.startsAsc(f.Sort) {
+			out["dir"] = map[bool]string{true: "asc", false: "desc"}[f.Asc]
+		}
 	}
 	if !f.Longest() {
 		out["range"] = f.Range.Value
@@ -146,17 +196,44 @@ func (f queryForm) PageURL(page int) string { f.Page = page; return f.url() }
 // ClearURL drops the examples' filter.
 func (f queryForm) ClearURL() string { return f.ShapeURL(f.Shape) }
 
-// Sorts lists the shown table's orders.
-func (f queryForm) Sorts() []choice {
-	if f.View == queriesViewSources {
-		return querySourceSorts
+// ConnectionURL shows one connection's queries, or every one's.
+func (f queryForm) ConnectionURL(name string) string { f.Connection = name; return f.url() }
+
+// RepeatedURL turns the filter on possible N+1s on or off.
+func (f queryForm) RepeatedURL() string { f.Repeated = !f.Repeated; return f.url() }
+
+// SortURL orders the table by a column, or reverses it if it already is.
+func (f queryForm) SortURL(c queryColumn) string {
+	if c.Sort == f.Sort {
+		f.Asc = !f.Asc
+	} else {
+		f.Sort, f.Asc = c.Sort, c.Text
 	}
-	return querySorts
+	return f.url()
+}
+
+// Columns lists the shown table's columns.
+func (f queryForm) Columns() []queryColumn {
+	if f.View == queriesViewSources {
+		return querySourceColumns
+	}
+	return queryColumns
+}
+
+func (f queryForm) defaultSort() store.StatsSort {
+	if f.View == queriesViewSources {
+		return store.SortPerRun
+	}
+	return store.SortTotal
+}
+
+func (f queryForm) startsAsc(sort store.StatsSort) bool {
+	return slices.ContainsFunc(f.Columns(), func(c queryColumn) bool { return c.Sort == sort && c.Text })
 }
 
 // queryOverview loads what both pages show above their tables.
 func (h *Handler) queryOverview(r *http.Request, sc store.TelemetryScope, form queryForm, data map[string]any) (store.QueryCounts, error) {
-	summary, trend, connections, err := h.store.QueryOverview(r.Context(), sc, form.Range.Window, form.Shape)
+	summary, trend, connections, err := h.store.QueryOverview(r.Context(), sc, form.Range.Window, form.Shape, form.Connection)
 	if err != nil {
 		return summary, err
 	}
@@ -198,7 +275,11 @@ func (h *Handler) queriesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if summary.Queries > 0 {
-		window, q := form.Range.Window, store.StatsQuery{Search: form.Q, Sort: store.StatsSort(form.Sort), Limit: statsLimit}
+		window := form.Range.Window
+		q := store.QueryList{
+			StatsQuery: store.StatsQuery{Search: form.Q, Sort: form.Sort, Limit: statsLimit},
+			Asc:        form.Asc, Connection: form.Connection, Repeated: form.Repeated,
+		}
 		var total int
 		if form.View == queriesViewSources {
 			data["Sources"], total, err = h.store.QuerySources(r.Context(), sc, window, q)

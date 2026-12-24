@@ -9,7 +9,7 @@
   {{if or .Summary.Queries (not $f.Longest)}}{{template "request_range" $f}}{{end}}
 </header>
 
-<pre class="query-sql" tabindex="0" aria-label="Statement"><code>{{.Shape.SQL}}</code></pre>
+<pre class="query-sql" tabindex="0" aria-label="Statement"><code>{{template "sql_text" .Shape.SQL}}</code></pre>
 
 {{if .Summary.Queries}}
 {{if .Repeated}}

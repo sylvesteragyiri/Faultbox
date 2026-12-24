@@ -1369,9 +1369,81 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
 
-/* ---- queries: long statements, wrapped rather than cut ---- */
+/* ---- queries ---- */
+:root { --sql-word: #0b5cad; --sql-name: #9a4a12; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sql-word: #6cb2f7; --sql-name: #e39a72; } }
+:root[data-theme="dark"] { --sql-word: #6cb2f7; --sql-name: #e39a72; }
+.sql-word { color: var(--sql-word); }
+.sql-name { color: var(--sql-name); }
+.query-charts { --series-1: var(--status-success); } /* the average steps back behind the p95 */
+.metric-chart-head > div:first-child { margin-right: auto; }
+.metric-chart-stat { display: grid; justify-items: end; align-content: start; }
+.metric-chart-stat .metric-chart-label { display: inline-flex; align-items: center; gap: .3rem; }
+.metric-chart-stat i { width: 4px; height: 8px; border-radius: 3px; }
+.metric-chart-stat i.status-client { background: var(--status-client); }
+.metric-chart-stat i.series-1 { background: var(--series-1); }
+.metric-chart-stat i.series-2 { background: var(--series-2); }
+.query-page-head { align-items: center; position: relative; z-index: 4; } /* its menu opens over the charts */
+.query-page-head h1 { margin: 0; }
+.connection-menu .menu-trigger > .truncate { max-width: 180px; }
+.menu.is-set > .menu-trigger, .menu-trigger.is-set { border-color: transparent; background: var(--accent); color: var(--accent-text); }
+.menu.is-set > .menu-trigger .icon { color: inherit; }
+.connection-menu .menu-panel { width: min(260px, calc(100vw - 2rem)); }
+.connection-menu nav { display: grid; gap: 1px; max-height: 300px; overflow-y: auto; }
+.connection-menu [hidden] { display: none; }
+.menu-search { display: flex; align-items: center; gap: .4rem; margin-bottom: .2rem; padding: 0 .55rem; border-bottom: 1px solid var(--border); }
+.menu-search .icon { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.menu-search input { width: 100%; height: 34px; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: .8rem; }
+.menu-search:focus-within { border-color: var(--focus); }
+.menu-search input:focus, .menu-search input:focus-visible { outline: 0; box-shadow: none; }
+.menu-clear { justify-content: flex-start; gap: .4rem; }
+.menu-clear .icon { color: var(--muted); }
+.menu-note { display: inline-flex; align-items: center; gap: .4rem; flex: none; color: var(--muted); font-size: .72rem; font-weight: 450; font-variant-numeric: tabular-nums; }
+.menu-none { margin: 0; padding: .4rem .55rem; color: var(--muted); font-size: .8rem; }
+.query-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin: .6rem 0 -.4rem; }
+.query-bar h2 { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: 1rem; font-weight: 600; }
+.query-bar h2 .icon { width: 15px; height: 15px; color: var(--muted); }
+.query-bar .search-field { width: 230px; }
+/* Each row is a strip of its own, one line high; the statement gives way. */
+.query-table { border-collapse: separate; border-spacing: 0 4px; font-size: .78rem; }
+.query-table :is(th, td) { padding: .34rem .7rem; border: solid var(--border); border-width: 1px 0; background: var(--surface); vertical-align: middle; white-space: nowrap; }
+.query-table th { background: var(--surface-2); }
+.query-table .row-open { height: 22px; }
+.query-table tbody tr:last-child td { border-bottom: 1px solid var(--border); }
+.query-table :is(th, td):first-child { border-left-width: 1px; border-radius: 6px 0 0 6px; padding-left: .9rem; }
+.query-table :is(th, td):last-child { border-right-width: 1px; border-radius: 0 6px 6px 0; padding-right: .9rem; }
+.query-table tbody td.num, .query-table tbody td.mono { font-family: var(--mono); font-size: .72rem; }
+.query-table thead th a { display: inline-flex; gap: .25rem; }
+.query-table thead th[aria-sort] a { color: var(--text); }
+.query-table .sort-mark { opacity: .45; }
+.query-table [aria-sort] .sort-mark { opacity: 1; }
+.query-table tbody tr { position: relative; }
+.query-table tbody tr:has(a):hover td { background: var(--surface-2); }
+.query-table tbody tr:hover .row-open { border-color: var(--border-strong); color: var(--text); }
+.query-cell { width: 100%; max-width: 0; }
+.query-line { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.query-line > .icon { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.query-line .badge { flex: none; position: relative; z-index: 1; } /* its tooltip, above the row's link */
+.query-line .query-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+a.query-text::after { content: ""; position: absolute; inset: 0; border-radius: 6px; } /* the whole row opens the query */
+a.query-text:hover { text-decoration: none; }
+a.query-text:focus-visible { outline: 0; }
+a.query-text:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
+.query-foot { margin: .5rem 0 0; }
+@media (max-width: 1120px) { .query-table .wide-col, .query-table .open-col { display: none; }
+  .query-table tr:has(> .open-col) > :nth-last-child(2) { border-right-width: 1px; border-radius: 0 6px 6px 0; padding-right: .9rem; }
+}
+@media (max-width: 760px) {
+  .query-line > .icon { display: none; }
+  .query-table tr:not(:has(> .open-col)) > :nth-last-child(2) { border-right-width: 1px; border-radius: 0 6px 6px 0; padding-right: .9rem; }
+  .query-table th { white-space: normal; }
+  .query-line { flex-wrap: wrap; gap: .1rem .5rem; } /* a mark goes under the statement, not in its place */
+  .query-line .query-text { flex: 0 1 auto; max-width: 100%; }
+  .query-page-head > .row { flex-wrap: wrap; }
+  .query-bar .row, .query-search, .query-bar .search-field { width: 100%; min-width: 0; }
+}
 .query-text, .query-sql { font-variant-ligatures: none; } /* >= as typed, not ≥ */
-.query-text { font-size: .76rem; font-weight: 450; line-height: 1.5; }
+.query-text { color: var(--text); font-family: var(--mono); font-size: .75rem; }
 .query-sql { margin: 0; max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .query-hint { margin: 1rem 0 0; }
 .route-table { min-width: 720px; }

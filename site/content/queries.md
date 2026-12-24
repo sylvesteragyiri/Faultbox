@@ -6,10 +6,11 @@ The **Queries** page shows which database queries take the most time, and which 
 
 - **Queries over time**, with the share that took over 100 ms.
 - **Duration:** the average and the p95.
-- **By connection:** how the time is split between your databases.
-- **By query:** total time, count, average and p95. Sort by most time, slowest, busiest or repeated.
-- **By request and job:** how many queries each route, job and command runs, and how long they take together.
+- **Every query:** its connection, number of calls, total time, average and p95. Select a column heading to sort by it, and again to reverse the order.
+- **Requests and jobs:** how many queries each route, job and command runs, and how long they take together.
 - **A page per query**, with recent examples: what ran it and the file and line in your app. An example links to an issue when the same request raised one.
+
+To see one database only, choose it from the connection menu at the top. The menu also shows how much time each connection took. The filter doesn't apply to **Requests and jobs**, which are counted across all connections.
 
 > **The tables cover whole days.** Queries are totalled per day, so with a range of 1 or 24 hours the tables include everything since the start of the first day. The charts use the exact range.
 
@@ -23,7 +24,7 @@ foreach (Order::all() as $order) {
 }
 ```
 
-A `select` that runs 10 times or more in one request, job or command gets an **N+1?** mark with the most times it ran in one. To find them all, sort by **Repeated**. Loading the relation up front replaces them with one query:
+A `select` that runs 10 times or more in one request, job or command gets an **N+1?** mark with the most times it ran in one. To find them all, select **N+1 only**. Loading the relation up front replaces them with one query:
 
 ```php
 Order::with('customer')->get();

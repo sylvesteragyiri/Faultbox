@@ -68,8 +68,9 @@ func (s *Store) queryOverviewQuery(sc TelemetryScope, w RequestWindow, shape int
 
 // QueryOverview totals a window, its trend, oldest first, and its
 // connections, the one with the most time first. A shape above 0 limits it to
-// that shape, whose window must be a range of days.
-func (s *Store) QueryOverview(ctx context.Context, sc TelemetryScope, w RequestWindow, shape int64) (QueryCounts, []QueryPoint, []QueryConnection, error) {
+// that shape, whose window must be a range of days. A connection limits the
+// total and the trend; the list still has every connection, to choose from.
+func (s *Store) QueryOverview(ctx context.Context, sc TelemetryScope, w RequestWindow, shape int64, connection string) (QueryCounts, []QueryPoint, []QueryConnection, error) {
 	var sum QueryCounts
 	from, step := w.From(s.now()), w.Step()
 	query, args := s.queryOverviewQuery(sc, w, shape)
@@ -100,8 +101,10 @@ func (s *Store) QueryOverview(ctx context.Context, sc TelemetryScope, w RequestW
 		if i < 0 {
 			continue
 		}
-		trend[i].add(c)
-		sum.add(c)
+		if connection == "" || connection == name {
+			trend[i].add(c)
+			sum.add(c)
+		}
 		j := slices.IndexFunc(connections, func(q QueryConnection) bool { return q.Name == name })
 		if j < 0 {
 			j = len(connections)
@@ -121,12 +124,72 @@ func (s *Store) ExplainQueryOverview(ctx context.Context, sc TelemetryScope, w R
 	return s.explain(ctx, query, args...)
 }
 
-// The orders the queries table offers, besides SortBusiest and SortSlowest.
+// The columns the two tables can be ordered by.
 const (
-	SortTime     StatsSort = "time"     // the most time in all
-	SortRepeated StatsSort = "repeated" // possible N+1s
-	SortQueries  StatsSort = "queries"  // the most queries in an average run (sources)
+	SortQuery      StatsSort = "query"
+	SortConnection StatsSort = "connection"
+	SortCalls      StatsSort = "calls"
+	SortTotal      StatsSort = "total" // time in all
+	SortAverage    StatsSort = "avg"
+	SortP95        StatsSort = "p95"
+
+	SortSource     StatsSort = "source"
+	SortPerRun     StatsSort = "per_run" // queries in an average run
+	SortMost       StatsSort = "most"    // queries in one run
+	SortTimePerRun StatsSort = "run_time"
+	SortRuns       StatsSort = "runs"
 )
+
+// QueryList narrows and orders the queries table and the one of what ran them.
+type QueryList struct {
+	StatsQuery        // the default order is SortTotal, or SortPerRun for sources
+	Asc        bool   // the lowest first
+	Connection string // only this one; not for sources, which aren't stored by connection
+	Repeated   bool   // only what was repeated many times in one run, likewise
+}
+
+// order is an ORDER BY of one of the expressions, or of the fallback's.
+func (q QueryList) order(by map[StatsSort]string, fallback StatsSort) string {
+	expr, ok := by[q.Sort]
+	if !ok {
+		expr = by[fallback]
+	}
+	if q.Asc {
+		return expr + " ASC"
+	}
+	return expr + " DESC"
+}
+
+// queryP95 is QueryCounts.P95Us in SQL, to order by.
+var queryP95 = func() string {
+	seen, whens := "", ""
+	for i, bound := range QueryBucketBounds {
+		if i > 0 {
+			seen += " + "
+		}
+		seen += "SUM(d" + strconv.Itoa(i) + ")"
+		whens += " WHEN " + seen + " >= (SUM(queries) * 95 + 99) / 100 THEN MIN(" + strconv.FormatInt(bound, 10) + ", MAX(max_us))"
+	}
+	return "CASE" + whens + " ELSE MAX(max_us) END"
+}()
+
+var queryShapeOrders = map[StatsSort]string{
+	SortQuery:      `(SELECT LOWER(q.sql) FROM app_query_shapes q WHERE q.id = shape_id)`,
+	SortConnection: `MIN(connection)`,
+	SortCalls:      `SUM(queries)`,
+	SortTotal:      `SUM(total_us)`,
+	SortAverage:    `SUM(total_us) / MAX(SUM(queries), 1)`,
+	SortP95:        queryP95,
+}
+
+var querySourceOrders = map[StatsSort]string{
+	SortSource:     `LOWER(name)`,
+	SortPerRun:     `SUM(queries) * 1.0 / SUM(runs)`,
+	SortMost:       `MAX(max_queries)`,
+	SortTimePerRun: `SUM(total_us) / SUM(runs)`,
+	SortTotal:      `SUM(total_us)`,
+	SortRuns:       `SUM(runs)`,
+}
 
 // QueryShape is one statement without its values.
 type QueryShape struct {
@@ -147,7 +210,7 @@ type QueryShapeStat struct {
 
 // QueryShapes lists the shapes of a window's days, by default the ones that
 // took the most time first, and how many matched in all.
-func (s *Store) QueryShapes(ctx context.Context, sc TelemetryScope, w RequestWindow, q StatsQuery) ([]QueryShapeStat, int, error) {
+func (s *Store) QueryShapes(ctx context.Context, sc TelemetryScope, w RequestWindow, q QueryList) ([]QueryShapeStat, int, error) {
 	query, args := s.queryShapesQuery(sc, w, q)
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -168,30 +231,33 @@ func (s *Store) QueryShapes(ctx context.Context, sc TelemetryScope, w RequestWin
 	return out, total, rows.Err()
 }
 
-func (s *Store) queryShapesQuery(sc TelemetryScope, w RequestWindow, q StatsQuery) (string, []any) {
+func (s *Store) queryShapesQuery(sc TelemetryScope, w RequestWindow, q QueryList) (string, []any) {
 	first := w.RoutesFrom(s.now()).UnixMilli() / dayMs
 	where, scope := sc.where("day", first)
 	match, args := q.search(slices.Clone(scope), "sql", "COALESCE(origin, '')")
 	if match != "" {
 		match = ` AND shape_id IN (SELECT id FROM app_query_shapes WHERE TRUE` + match + `)`
 	}
-	having := ""
-	order := `SUM(total_us) DESC`
-	switch q.Sort {
-	case SortBusiest:
-		order = `SUM(queries) DESC`
-	case SortSlowest:
-		order = `SUM(total_us) / MAX(SUM(queries), 1) DESC`
-	case SortRepeated:
-		having, order = ` HAVING SUM(repeated) > 0`, `SUM(repeated) DESC, MAX(max_repeats) DESC`
+	ranked := where + match
+	if q.Connection != "" {
+		ranked += ` AND connection = ?`
+		args = append(args, q.Connection)
+	}
+	ranked += ` GROUP BY +shape_id`
+	if q.Repeated {
+		ranked += ` HAVING SUM(repeated) > 0`
 	}
 	// As in requestRoutesQuery: ranked by the few columns that takes, and only
 	// the shapes shown have all their counters summed.
 	args = append(append(args, q.Limit), scope...)
 	c, _ := sc.whereOn("c.", "day", first)
+	if q.Connection != "" {
+		c += ` AND c.connection = ?`
+		args = append(args, q.Connection)
+	}
 	return `WITH ranked AS (
-	          SELECT COUNT(*) OVER () AS total, shape_id AS s, ROW_NUMBER() OVER (ORDER BY ` + order + `, shape_id) AS pos
-	            FROM app_query_daily_counts` + where + match + ` GROUP BY +shape_id` + having + `)
+	          SELECT COUNT(*) OVER () AS total, shape_id AS s, ROW_NUMBER() OVER (ORDER BY ` + q.order(queryShapeOrders, SortTotal) + `, shape_id) AS pos
+	            FROM app_query_daily_counts` + ranked + `)
 	        SELECT total, q.id, q.project_id, q.sql, COALESCE(q.origin, ''), GROUP_CONCAT(DISTINCT connection), SUM(repeated), MAX(max_repeats), ` + queryCountsSelect + `
 	          FROM (SELECT * FROM ranked WHERE pos <= ?) CROSS JOIN app_query_daily_counts c INDEXED BY idx_app_query_daily_counts_shape
 	          CROSS JOIN app_query_shapes q ON q.id = c.shape_id` +
@@ -199,7 +265,7 @@ func (s *Store) queryShapesQuery(sc TelemetryScope, w RequestWindow, q StatsQuer
 }
 
 // ExplainQueryShapes returns SQLite's query plan, for tests.
-func (s *Store) ExplainQueryShapes(ctx context.Context, sc TelemetryScope, w RequestWindow, q StatsQuery) ([]string, error) {
+func (s *Store) ExplainQueryShapes(ctx context.Context, sc TelemetryScope, w RequestWindow, q QueryList) ([]string, error) {
 	query, args := s.queryShapesQuery(sc, w, q)
 	return s.explain(ctx, query, args...)
 }
@@ -232,7 +298,7 @@ type QuerySourceStat struct {
 
 // QuerySources lists what ran queries on a window's days, by default the
 // ones that need the most queries first, and how many matched in all.
-func (s *Store) QuerySources(ctx context.Context, sc TelemetryScope, w RequestWindow, q StatsQuery) ([]QuerySourceStat, int, error) {
+func (s *Store) QuerySources(ctx context.Context, sc TelemetryScope, w RequestWindow, q QueryList) ([]QuerySourceStat, int, error) {
 	query, args := s.querySourcesQuery(sc, w, q)
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -253,24 +319,17 @@ func (s *Store) QuerySources(ctx context.Context, sc TelemetryScope, w RequestWi
 	return out, total, rows.Err()
 }
 
-func (s *Store) querySourcesQuery(sc TelemetryScope, w RequestWindow, q StatsQuery) (string, []any) {
+func (s *Store) querySourcesQuery(sc TelemetryScope, w RequestWindow, q QueryList) (string, []any) {
 	where, args := sc.where("day", w.RoutesFrom(s.now()).UnixMilli()/dayMs)
 	match, args := q.search(args, "name")
-	order := `SUM(queries) * 1.0 / SUM(runs) DESC`
-	switch q.Sort {
-	case SortTime:
-		order = `SUM(total_us) DESC`
-	case SortBusiest:
-		order = `SUM(runs) DESC`
-	}
 	// The unary pluses keep SQLite reading the window by day (see requestRoutesQuery).
 	return `SELECT COUNT(*) OVER (), kind, name, SUM(runs), SUM(queries), SUM(total_us), MAX(max_queries)
 	          FROM app_query_source_daily_counts` + where + match + `
-	         GROUP BY +kind, +name ORDER BY ` + order + `, name LIMIT ?`, append(args, q.Limit)
+	         GROUP BY +kind, +name ORDER BY ` + q.order(querySourceOrders, SortPerRun) + `, name LIMIT ?`, append(args, q.Limit)
 }
 
 // ExplainQuerySources returns SQLite's query plan, for tests.
-func (s *Store) ExplainQuerySources(ctx context.Context, sc TelemetryScope, w RequestWindow, q StatsQuery) ([]string, error) {
+func (s *Store) ExplainQuerySources(ctx context.Context, sc TelemetryScope, w RequestWindow, q QueryList) ([]string, error) {
 	query, args := s.querySourcesQuery(sc, w, q)
 	return s.explain(ctx, query, args...)
 }

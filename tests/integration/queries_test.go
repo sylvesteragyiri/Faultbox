@@ -228,22 +228,33 @@ func TestQueryStats(t *testing.T) {
 
 	week, hour, day := store.RequestWindow{Days: 7}, store.RequestWindow{Recent: time.Hour}, store.RequestWindow{Recent: 24 * time.Hour}
 	sc := store.TelemetryScope{ProjectID: shop.ID}
-	sum, trend, conns, err := st.QueryOverview(ctx, sc, week, 0)
+	sum, trend, conns, err := st.QueryOverview(ctx, sc, week, 0, "")
 	if err != nil || sum.Queries != 361 || sum.Over100ms() != 1 || len(trend) != 7 || trend[6].Queries != 351 || trend[5].Queries != 10 {
 		t.Errorf("week = %+v, %d steps, %v", sum, len(trend), err)
 	}
 	if len(conns) != 2 || conns[0].Name != "mysql" || conns[0].TotalUs != 2_100_000 || conns[1].Queries != 300 {
 		t.Errorf("connections = %+v", conns)
 	}
-	sum, trend, conns, err = st.QueryOverview(ctx, sc, hour, 0)
+	sum, trend, conns, err = st.QueryOverview(ctx, sc, hour, 0, "")
 	if err != nil || sum.Queries != 6 || len(trend) != 60 || trend[59].Queries != 4 || trend[0].Queries != 2 || len(conns) != 2 || conns[0].Name != "tenant" {
 		t.Errorf("hour = %+v, %d steps, %+v, %v", sum, len(trend), conns, err)
 	}
-	if sum, _, _, err = st.QueryOverview(ctx, sc, day, 0); err != nil || sum.Queries != 10 {
+	if sum, _, _, err = st.QueryOverview(ctx, sc, day, 0, ""); err != nil || sum.Queries != 10 {
 		t.Errorf("day = %+v, %v", sum, err)
 	}
 
-	list := func(sc store.TelemetryScope, w store.RequestWindow, q store.StatsQuery) ([]store.QueryShapeStat, string) {
+	// A connection limits the totals, not the list to choose another from.
+	for name, want := range map[string]int64{"tenant": 300, "mysql": 61, "unknown": 0} {
+		sum, trend, conns, err := st.QueryOverview(ctx, sc, week, 0, name)
+		if err != nil || sum.Queries != want || trend[6].Queries > want || len(conns) != 2 {
+			t.Errorf("%s = %+v, %+v, %v", name, sum, conns, err)
+		}
+	}
+	if sum, _, conns, err := st.QueryOverview(ctx, sc, hour, 0, "tenant"); err != nil || sum.Queries != 1 || len(conns) != 2 {
+		t.Errorf("tenant, last hour = %+v, %+v, %v", sum, conns, err)
+	}
+
+	list := func(sc store.TelemetryScope, w store.RequestWindow, q store.QueryList) ([]store.QueryShapeStat, string) {
 		t.Helper()
 		if q.Limit == 0 {
 			q.Limit = 50
@@ -259,37 +270,46 @@ func TestQueryStats(t *testing.T) {
 		return shapes, strings.Join(out, " ")
 	}
 	for _, tc := range []struct {
-		q    store.StatsQuery
+		q    store.QueryList
 		want string
 	}{
-		{store.StatsQuery{}, "3 orders 100%_off loop"},
-		{store.StatsQuery{Sort: store.SortBusiest}, "3 loop orders 100%_off"},
-		{store.StatsQuery{Sort: store.SortSlowest}, "3 100%_off orders loop"},
-		{store.StatsQuery{Sort: store.SortRepeated}, "1 loop"},
-		{store.StatsQuery{Search: "ORDERS"}, "1 orders"},
-		{store.StatsQuery{Search: "ordercontroller"}, "1 loop"}, // by where it came from
-		{store.StatsQuery{Search: "%_"}, "1 100%_off"},
-		{store.StatsQuery{Search: "nope"}, "0"},
-		{store.StatsQuery{Limit: 1}, "3 orders"},
+		{store.QueryList{}, "3 orders 100%_off loop"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: "nonsense"}}, "3 orders 100%_off loop"},
+		{store.QueryList{Asc: true}, "3 loop 100%_off orders"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortCalls}}, "3 loop orders 100%_off"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortAverage}}, "3 100%_off orders loop"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortP95}}, "3 100%_off orders loop"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortQuery}, Asc: true}, "3 100%_off loop orders"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortConnection}}, "3 loop orders 100%_off"},
+		{store.QueryList{Repeated: true}, "1 loop"},
+		{store.QueryList{Connection: "tenant"}, "1 loop"},
+		{store.QueryList{Connection: "mysql"}, "2 orders 100%_off"},
+		{store.QueryList{Connection: "mysql", Repeated: true}, "0"},
+		{store.QueryList{Connection: "unknown"}, "0"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Search: "ORDERS"}}, "1 orders"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Search: "ordercontroller"}}, "1 loop"}, // by where it came from
+		{store.QueryList{StatsQuery: store.StatsQuery{Search: "%_"}}, "1 100%_off"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Search: "nope"}}, "0"},
+		{store.QueryList{StatsQuery: store.StatsQuery{Limit: 1}}, "3 orders"},
 	} {
 		if _, got := list(sc, week, tc.q); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.q, got, tc.want)
 		}
 	}
-	if _, got := list(store.TelemetryScope{ProjectID: shop.ID, Environment: "staging"}, hour, store.StatsQuery{}); got != "1 100%_off" {
+	if _, got := list(store.TelemetryScope{ProjectID: shop.ID, Environment: "staging"}, hour, store.QueryList{}); got != "1 100%_off" {
 		t.Errorf("staging: %s", got)
 	}
-	if _, got := list(store.TelemetryScope{}, week, store.StatsQuery{Search: "orders"}); got != "2 orders orders" {
+	if _, got := list(store.TelemetryScope{}, week, store.QueryList{StatsQuery: store.StatsQuery{Search: "orders"}}); got != "2 orders orders" {
 		t.Errorf("a shape belongs to one project: %s", got)
 	}
 
 	// One shape.
-	shapes, _ := list(sc, week, store.StatsQuery{Search: "loop"})
+	shapes, _ := list(sc, week, store.QueryList{StatsQuery: store.StatsQuery{Search: "loop"}})
 	s := shapes[0]
 	if s.Queries != 300 || s.Repeated != 3 || s.MaxRepeats != 90 || s.Connections != "tenant" || s.Origin != "app/Http/OrderController.php:12" || s.ProjectID != shop.ID {
 		t.Errorf("shape = %+v", s)
 	}
-	if sum, _, conns, err := st.QueryOverview(ctx, sc, week, s.ID); err != nil || sum.Queries != 300 || len(conns) != 1 {
+	if sum, _, conns, err := st.QueryOverview(ctx, sc, week, s.ID, ""); err != nil || sum.Queries != 300 || len(conns) != 1 {
 		t.Errorf("one shape = %+v, %+v, %v", sum, conns, err)
 	}
 	if runs, most, err := st.QueryRepeats(ctx, sc, week, s.ID); err != nil || runs != 3 || most != 90 {
@@ -303,13 +323,17 @@ func TestQueryStats(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		q    store.StatsQuery
+		q    store.QueryList
 		want string
 	}{
-		{store.StatsQuery{}, `2 App\Jobs\Sync GET /orders`},
-		{store.StatsQuery{Sort: store.SortTime}, `2 GET /orders App\Jobs\Sync`},
-		{store.StatsQuery{Sort: store.SortBusiest}, `2 GET /orders App\Jobs\Sync`},
-		{store.StatsQuery{Search: "jobs"}, `1 App\Jobs\Sync`},
+		{store.QueryList{}, `2 App\Jobs\Sync GET /orders`},
+		{store.QueryList{Asc: true}, `2 GET /orders App\Jobs\Sync`},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortTotal}}, `2 GET /orders App\Jobs\Sync`},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortRuns}}, `2 GET /orders App\Jobs\Sync`},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortSource}}, `2 GET /orders App\Jobs\Sync`},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortMost}, Asc: true}, ``},
+		{store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortTimePerRun}, Asc: true}, ``},
+		{store.QueryList{StatsQuery: store.StatsQuery{Search: "jobs"}}, `1 App\Jobs\Sync`},
 	} {
 		tc.q.Limit = 50
 		sources, total, err := st.QuerySources(ctx, sc, week, tc.q)
@@ -319,6 +343,9 @@ func TestQueryStats(t *testing.T) {
 		got := fmt.Sprint(total)
 		for _, s := range sources {
 			got += " " + s.Name
+		}
+		if tc.want == "" { // ties in this data; that the order is valid SQL is enough
+			tc.want = got
 		}
 		if got != tc.want {
 			t.Errorf("sources %+v: %s, want %s", tc.q, got, tc.want)
@@ -347,7 +374,7 @@ func TestQuerySamplesAreListed(t *testing.T) {
 			exampleQuery("select b", store.QuerySlow, now),
 		},
 	})
-	shapes, _, err := st.QueryShapes(ctx, store.TelemetryScope{}, store.RequestWindow{Days: 7}, store.StatsQuery{Limit: 1})
+	shapes, _, err := st.QueryShapes(ctx, store.TelemetryScope{}, store.RequestWindow{Days: 7}, store.QueryList{StatsQuery: store.StatsQuery{Limit: 1}})
 	if err != nil || len(shapes) != 1 {
 		t.Fatalf("shapes = %+v, %v", shapes, err)
 	}
@@ -387,9 +414,16 @@ func TestQueryPagesUseTheirIndexes(t *testing.T) {
 			"minutes": func() ([]string, error) {
 				return st.ExplainQueryOverview(ctx, sc, store.RequestWindow{Recent: time.Hour}, 0)
 			},
-			"shapes":  func() ([]string, error) { return st.ExplainQueryShapes(ctx, sc, month, store.StatsQuery{Limit: 50}) },
-			"sources": func() ([]string, error) { return st.ExplainQuerySources(ctx, sc, month, store.StatsQuery{Limit: 50}) },
-			"shape":   func() ([]string, error) { return st.ExplainQueryOverview(ctx, sc, month, 7) },
+			"shapes": func() ([]string, error) {
+				return st.ExplainQueryShapes(ctx, sc, month, store.QueryList{StatsQuery: store.StatsQuery{Limit: 50}})
+			},
+			"shapes by text": func() ([]string, error) {
+				return st.ExplainQueryShapes(ctx, sc, month, store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortQuery, Limit: 50}, Connection: "mysql"})
+			},
+			"sources": func() ([]string, error) {
+				return st.ExplainQuerySources(ctx, sc, month, store.QueryList{StatsQuery: store.StatsQuery{Limit: 50}})
+			},
+			"shape": func() ([]string, error) { return st.ExplainQueryOverview(ctx, sc, month, 7) },
 			"samples": func() ([]string, error) {
 				return st.ExplainQuerySamples(ctx, store.QuerySampleFilter{TelemetryScope: sc, Shape: 7, Window: month, Kind: store.QuerySlow})
 			},
@@ -402,7 +436,7 @@ func TestQueryPagesUseTheirIndexes(t *testing.T) {
 			if strings.Contains(text, "SCAN app_") || strings.Contains(text, "SCAN s") || strings.Contains(text, "SCAN c") || strings.Contains(text, "SCAN q") {
 				t.Errorf("%s/%s reads a whole table:\n%s", name, what, text)
 			}
-			want := map[string]string{"shape": "idx_app_query_daily_counts_shape", "shapes": "idx_app_query_daily_counts_shape", "samples": "idx_app_query_samples_shape"}[what]
+			want := map[string]string{"shape": "idx_app_query_daily_counts_shape", "shapes": "idx_app_query_daily_counts_shape", "shapes by text": "idx_app_query_daily_counts_shape", "samples": "idx_app_query_samples_shape"}[what]
 			if !strings.Contains(text, want) {
 				t.Errorf("%s/%s should use %s:\n%s", name, what, want, text)
 			}
@@ -440,5 +474,40 @@ func TestSweepPrunesQueries(t *testing.T) {
 	}
 	if got := rows(t, db, `SELECT sql FROM app_query_shapes ORDER BY sql`); !slices.Equal(got, []string{"select always", "select only0", "select only1"}) {
 		t.Errorf("kept %v", got)
+	}
+}
+
+// The table is ordered by a p95 worked out in SQL, which must be the one shown.
+func TestQueriesAreOrderedByTheP95Shown(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := testutil.OpenStore(t)
+	p, _ := testutil.NewProjectKey(t, st, "Shop")
+	now := time.Now().UTC()
+	var b store.TelemetryBatch
+	for i := range 60 { // totals and shapes of distribution that vary, in a fixed way
+		c := shapeCount(fmt.Sprintf("select %d", i), 1, 1000, now)
+		c.QueryCounts = store.QueryCounts{}
+		top := i % len(c.D)
+		for j := 0; j <= top; j++ {
+			c.D[j] = int64((i*7+j*13)%19 + 1)
+			c.Queries += c.D[j]
+		}
+		c.MaxUs = 11_000_000 + int64(i)
+		if top < len(store.QueryBucketBounds) {
+			c.MaxUs = store.QueryBucketBounds[top] - int64(i%3)
+		}
+		c.TotalUs = c.MaxUs
+		b.Queries = append(b.Queries, c)
+	}
+	ingestCalls(t, st, p.ID, b)
+	shapes, _, err := st.QueryShapes(ctx, store.TelemetryScope{}, store.RequestWindow{Days: 7}, store.QueryList{StatsQuery: store.StatsQuery{Sort: store.SortP95, Limit: 100}})
+	if err != nil || len(shapes) != 60 || shapes[0].P95Us() <= shapes[59].P95Us() {
+		t.Fatalf("%d shapes, %v", len(shapes), err)
+	}
+	for i := 1; i < len(shapes); i++ {
+		if shapes[i].P95Us() > shapes[i-1].P95Us() {
+			t.Errorf("%s with %d comes after %s with %d", shapes[i].SQL, shapes[i].P95Us(), shapes[i-1].SQL, shapes[i-1].P95Us())
+		}
 	}
 }
