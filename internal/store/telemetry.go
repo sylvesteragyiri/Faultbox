@@ -465,11 +465,13 @@ func (s *Store) firstDay(days int) int64 { return s.now().UTC().UnixMilli()/dayM
 type DeliverySummary struct {
 	Sent   int64
 	Failed int64
-	Names  int64 // distinct notification classes / mailables
 }
 
 // FailurePercent is Failed as a percentage of all attempts, to one decimal.
 func (d DeliverySummary) FailurePercent() float64 { return percent1(d.Failed, d.Sent+d.Failed) }
+
+// Attempts counts what was sent and what failed.
+func (d DeliverySummary) Attempts() int64 { return d.Sent + d.Failed }
 
 func percent1(part, total int64) float64 {
 	if total == 0 {
@@ -482,13 +484,13 @@ func percent1(part, total int64) float64 {
 func (s *Store) DeliverySummary(ctx context.Context, k DeliveryKind, sc TelemetryScope, days int) (DeliverySummary, error) {
 	var out DeliverySummary
 	where, args := sc.where("day", s.firstDay(days))
-	query := `SELECT COALESCE(SUM(sent), 0), COALESCE(SUM(failed), 0), COUNT(DISTINCT ` + k.name + `) FROM ` + k.counts + where //nolint:gosec // G202: constant identifiers
-	err := s.reader.QueryRowContext(ctx, query, args...).Scan(&out.Sent, &out.Failed, &out.Names)
+	query := `SELECT COALESCE(SUM(sent), 0), COALESCE(SUM(failed), 0) FROM ` + k.counts + where //nolint:gosec // G202: constant identifiers
+	err := s.reader.QueryRowContext(ctx, query, args...).Scan(&out.Sent, &out.Failed)
 	return out, err
 }
 
 // DeliveryTrend returns sent (Errors) and failed (QueueFailures) per day,
-// oldest first, so newBarChart can stack them.
+// oldest first.
 func (s *Store) DeliveryTrend(ctx context.Context, k DeliveryKind, sc TelemetryScope, days int) ([]DayCount, error) {
 	first := s.firstDay(days)
 	where, args := sc.where("day", first)
@@ -530,39 +532,85 @@ type DeliveryStat struct {
 // FailurePercent is Failed as a percentage of all attempts, to one decimal.
 func (d DeliveryStat) FailurePercent() float64 { return percent1(d.Failed, d.Sent+d.Failed) }
 
+// DeliveryChannel is one channel or mailer over a window.
+type DeliveryChannel struct {
+	Name   string
+	Sent   int64
+	Failed int64
+}
+
+// DeliveryChannels lists the busiest channels or mailers over the last `days`
+// days, and counts them all.
+func (s *Store) DeliveryChannels(ctx context.Context, k DeliveryKind, sc TelemetryScope, days, limit int) ([]DeliveryChannel, int, error) {
+	where, args := sc.where("day", s.firstDay(days))
+	query := `SELECT COUNT(*) OVER (), ` + k.channel + `, SUM(sent), SUM(failed) FROM ` + k.counts + where + //nolint:gosec // G202: constant identifiers
+		` GROUP BY 2 ORDER BY SUM(sent + failed) DESC, 2 LIMIT ?`
+	rows, err := s.reader.QueryContext(ctx, query, append(args, limit)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	var (
+		out   []DeliveryChannel
+		total int
+	)
+	for rows.Next() {
+		var c DeliveryChannel
+		if err := rows.Scan(&total, &c.Name, &c.Sent, &c.Failed); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}
+
+// The columns of the notifications and mail tables that no other table has.
+const (
+	SortName    StatsSort = "name"
+	SortChannel StatsSort = "channel"
+)
+
+// orders maps the columns to what they sort by.
+func (k DeliveryKind) orders() map[StatsSort]string {
+	return map[StatsSort]string{
+		SortName:    `LOWER(` + k.name + `)`,
+		SortChannel: `LOWER(` + k.channel + `)`,
+		SortBusiest: `SUM(sent)`,
+		SortFailing: `SUM(failed)`,
+		SortRate:    `SUM(failed) * 1.0 / MAX(SUM(sent + failed), 1)`,
+		SortLastRun: `MAX(last_at)`,
+	}
+}
+
 // DeliveryStats lists names per channel over the last `days` days, by
-// default the ones failing most first.
-func (s *Store) DeliveryStats(ctx context.Context, k DeliveryKind, sc TelemetryScope, days int, q StatsQuery) ([]DeliveryStat, error) {
+// default the ones failing most first, and counts all that match.
+func (s *Store) DeliveryStats(ctx context.Context, k DeliveryKind, sc TelemetryScope, days int, q StatsQuery) ([]DeliveryStat, int, error) {
 	where, args := sc.where("day", s.firstDay(days))
 	match, args := q.search(args, k.name, k.channel)
 	args = append(args, q.Limit)
-	order := `SUM(failed) DESC, SUM(sent) DESC`
-	switch q.Sort {
-	case SortBusiest:
-		order = `SUM(sent + failed) DESC`
-	case SortRate:
-		order = `SUM(failed) * 1.0 / MAX(SUM(sent + failed), 1) DESC, SUM(sent + failed) DESC`
-	}
-	query := `SELECT ` + k.name + `, ` + k.channel + `, SUM(sent), SUM(failed), MAX(last_at) FROM ` + k.counts + where + match + //nolint:gosec // G202: constant identifiers
-		` GROUP BY 1, 2 ORDER BY ` + order + `, 1, 2 LIMIT ?`
+	query := `SELECT COUNT(*) OVER (), ` + k.name + `, ` + k.channel + `, SUM(sent), SUM(failed), MAX(last_at) FROM ` + k.counts + where + match + //nolint:gosec // G202: constant identifiers
+		` GROUP BY 2, 3 ORDER BY ` + q.order(k.orders(), SortFailing) + `, SUM(sent + failed) DESC, 2, 3 LIMIT ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []DeliveryStat
+	var (
+		out   []DeliveryStat
+		total int
+	)
 	for rows.Next() {
 		var (
 			d  DeliveryStat
 			at int64
 		)
-		if err := rows.Scan(&d.Name, &d.Channel, &d.Sent, &d.Failed, &at); err != nil {
-			return nil, err
+		if err := rows.Scan(&total, &d.Name, &d.Channel, &d.Sent, &d.Failed, &at); err != nil {
+			return nil, 0, err
 		}
 		d.LastAt = fromMs(at)
 		out = append(out, d)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // DeliveryFailure is one failed notification or mail.

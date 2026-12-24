@@ -137,14 +137,10 @@ func newSideChart(label string, days []store.DayCount, names []string) BarChart 
 	return newSizedBarChart(label, days, names, sideChartW, sideChartH)
 }
 
-// newPairCharts draws a trend's two counts as two charts side by side, each
+// newScaledPairCharts draws a trend's two counts as two charts side by side, each
 // on its own scale. Stacked, a handful of failures on top of thousands of
 // successes is too thin to see. Each count keeps the color it has in a
 // stacked chart.
-func newPairCharts(label string, days []store.DayCount, good, bad string) [2]BarChart {
-	return newScaledPairCharts(label, days, good, bad, dayScale)
-}
-
 func newScaledPairCharts(label string, days []store.DayCount, good, bad string, scale chartScale) [2]BarChart {
 	ok, failed := make([]store.DayCount, len(days)), make([]store.DayCount, len(days))
 	for i, d := range days {

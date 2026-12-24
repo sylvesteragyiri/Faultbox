@@ -1369,7 +1369,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
 
-/* ---- queries, and the tables and headings they share with requests, jobs, commands and scheduled tasks ---- */
+/* ---- queries, and the tables and headings they share with requests, jobs, commands, scheduled tasks, notifications and mail ---- */
 :root { --sql-word: #0b5cad; --sql-name: #9a4a12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sql-word: #6cb2f7; --sql-name: #e39a72; } }
 :root[data-theme="dark"] { --sql-word: #6cb2f7; --sql-name: #e39a72; }
@@ -1378,13 +1378,13 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .query-charts { --series-1: var(--status-success); } /* the average steps back behind the p95 */
 .metric-chart-head > div:first-child { margin-right: auto; }
 .metric-chart-stat { display: grid; justify-items: end; align-content: start; }
-.metric-chart-stat .metric-chart-label { display: inline-flex; align-items: center; gap: .3rem; }
-.metric-chart-stat i { width: 4px; height: 8px; border-radius: 3px; }
-.metric-chart-stat i.status-success { background: var(--status-success); }
-.metric-chart-stat i.status-client { background: var(--status-client); }
-.metric-chart-stat i.status-failure { background: var(--status-failure); }
-.metric-chart-stat i.series-1 { background: var(--series-1); }
-.metric-chart-stat i.series-2 { background: var(--series-2); }
+.metric-chart-head .metric-chart-label { display: inline-flex; align-items: center; gap: .3rem; }
+.metric-chart-head .metric-chart-label i { width: 4px; height: 8px; border-radius: 3px; }
+.metric-chart-head .metric-chart-label i.status-success { background: var(--status-success); }
+.metric-chart-head .metric-chart-label i.status-client { background: var(--status-client); }
+.metric-chart-head .metric-chart-label i.status-failure { background: var(--status-failure); }
+.metric-chart-head .metric-chart-label i.series-1 { background: var(--series-1); }
+.metric-chart-head .metric-chart-label i.series-2 { background: var(--series-2); }
 .job-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .job-charts .metric-chart-value { font-size: 1.05rem; }
 @media (max-width: 1240px) {
@@ -1401,7 +1401,9 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .due-list li { position: relative; display: flex; align-items: center; gap: .6rem; min-height: 27px; border-top: 1px solid var(--border); }
 .due-list li > .muted, .due-list .badge { margin-left: auto; flex: none; white-space: nowrap; }
 .due-list .row-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.due-list li:hover .row-text { color: var(--accent); }
+.due-list li:hover .row-text, .due-list .row-text[aria-current] { color: var(--accent); }
+.due-list .error-text { margin: 0; font-weight: 550; }
+.due-list + p { margin: .4rem 0 0; }
 .query-page-head { align-items: center; position: relative; z-index: 4; } /* its menu opens over the charts */
 .query-page-head h1 { margin: 0; }
 .connection-menu .menu-trigger > .truncate { max-width: 180px; }
@@ -1446,6 +1448,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .row-line > .icon { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .row-line > .muted { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .row-table .error-text { margin: 0; }
+.row-table .tag { flex: none; vertical-align: middle; }
 .row-line .badge { flex: none; position: relative; z-index: 1; } /* its tooltip, above the row's link */
 .row-line .row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 a.row-text::after { content: ""; position: absolute; inset: 0; border-radius: 6px; } /* the whole row opens its page */
@@ -1457,8 +1460,8 @@ a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offse
 .last-run { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .table-foot { margin: .5rem 0 0; }
 .row-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-top: .5rem; }
-#job-tables, #schedule-tables, #runs { scroll-margin-top: 1rem; }
-@media (max-width: 860px) { #job-tables, #schedule-tables, #runs { scroll-margin-top: 6.5rem; } } /* below the sticky menu */
+#job-tables, #schedule-tables, #table, #runs { scroll-margin-top: 1rem; }
+@media (max-width: 860px) { #job-tables, #schedule-tables, #table, #runs { scroll-margin-top: 6.5rem; } } /* below the sticky menu */
 @media (max-width: 1120px) {
   .row-table .wide-col, .row-table .open-col { display: none; }
   .row-table th { white-space: normal; }

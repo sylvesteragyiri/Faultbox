@@ -66,8 +66,24 @@ func TestAppNotificationsAreStoredAndShown(t *testing.T) {
 			t.Errorf("page is missing %q", want)
 		}
 	}
-	if !contains(page.Body, `<span class="stat-value">4</span>`) || !contains(page.Body, `<span class="stat-value">1</span>`) {
+	if !contains(page.Body, `Sent</span><strong class="metric-chart-value">4</strong>`) || !contains(page.Body, `Failed</span><strong class="metric-chart-value">1</strong>`) {
 		t.Error("the retried batch was counted twice: want 4 sent and 1 failed")
+	}
+	for _, want := range []string{
+		`Channels</span><strong class="metric-chart-value">3</strong>`,
+		`href="/app-notifications?q=database#table" title="Search the table for database"`,
+		"20% failed: 1 of 5", "</svg>3 notifications</h2>", `href="/issues?category=notification&amp;status=all"`,
+	} {
+		if !contains(page.Body, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
+	// Sorting and searching swap parts of the page; the channel links must follow.
+	if !contains(page.Body, `<ul class="due-list" id="channel-list"`) || strings.Count(page.Body, "#channel-list,") < 2 {
+		t.Error("the channel links should be swapped along with the table")
+	}
+	if one := a.Get("/app-notifications?q=vonage").Body; !contains(one, "</svg>1 notification</h2>") || !contains(one, `href="/app-notifications#table" title="Clear the search" aria-current="true">vonage`) {
+		t.Error("the searched channel should be marked, and clear the search")
 	}
 	// Failing classes come first in the table.
 	if strings.Index(page.Body, "OrderShipped") < strings.Index(page.Body, "InvoicePaid") {

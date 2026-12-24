@@ -1,5 +1,4 @@
-{{/* Shared by the Jobs, Commands, Notifications, Mail and Cache pages.
-     "Form" is a statsForm or jobRunForm. */}}
+{{/* Shared by the activity pages. */}}
 
 {{/* range_nav sets the time range of the whole page, so it sits in the header. */}}
 {{define "range_nav"}}
@@ -15,7 +14,7 @@
      Expects dict "Form" and "Search" (what the box looks for). */}}
 {{define "stats_tools"}}{{$f := .Form}}
 <form class="table-tools" method="get" action="{{$f.Path}}" role="search"
-      hx-get="{{$f.Path}}" hx-target="#stats-rows" hx-select="#stats-rows" hx-select-oob="#range-nav,#runs-nav" hx-swap="outerHTML" hx-push-url="true"
+      hx-get="{{$f.Path}}" hx-target="#stats-rows" hx-select="#stats-rows" hx-select-oob="#range-nav" hx-swap="outerHTML" hx-push-url="true"
       hx-trigger="submit, change, input changed delay:300ms from:find input[name=q]">
   {{range $name, $value := $f.Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
   <div class="search-field">

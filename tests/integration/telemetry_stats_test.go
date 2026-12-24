@@ -126,11 +126,10 @@ func TestStatsQuery(t *testing.T) {
 	add := func(command string, runs, failed int, ms int64) {
 		for i := range runs {
 			c := store.NewCommandRun{UUID: testutil.NewEventID(), Environment: "production", Command: command, DurationMs: ms, StartedAt: now}
-			m := store.NewAppMail{UUID: testutil.NewEventID(), Environment: "production", Mailable: command, Mailer: "smtp", OccurredAt: now}
 			if i < failed {
-				c.ExitCode, m.Failed, m.ErrorType, m.ErrorMessage = 1, true, "E", "m"
+				c.ExitCode = 1
 			}
-			batch.Commands, batch.Mails = append(batch.Commands, c), append(batch.Mails, m)
+			batch.Commands = append(batch.Commands, c)
 		}
 	}
 	add("app:busy_one", 9, 2, 10)
@@ -170,9 +169,81 @@ func TestStatsQuery(t *testing.T) {
 			t.Errorf("%+v matched %d", tt.q, total)
 		}
 	}
-	rate, err := st.DeliveryStats(ctx, store.MailDeliveries, store.TelemetryScope{}, 30, store.StatsQuery{Limit: 50, Sort: store.SortRate, Search: "smtp"})
-	if err != nil || len(rate) != 3 || rate[0].Name != "app:broken" || rate[2].Name != "app:slow" {
-		t.Errorf("by failure rate = %+v, %v", rate, err)
+}
+
+func TestDeliveryStatsAndChannels(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := testutil.OpenStore(t)
+	shop, _ := testutil.NewProjectKey(t, st, "Shop")
+	other, _ := testutil.NewProjectKey(t, st, "Other")
+	now := time.Now()
+	send := func(project int64, name, channel string, sent, failed int, ago time.Duration) {
+		var b store.TelemetryBatch
+		for i := range sent + failed {
+			n := store.NewAppNotification{UUID: testutil.NewEventID(), Environment: "production", Notification: name, Channel: channel, Notifiable: "User", OccurredAt: now.Add(-ago)}
+			if i < failed {
+				n.Failed, n.ErrorType, n.ErrorMessage = true, "E", "m"
+			}
+			b.Notifications = append(b.Notifications, n)
+		}
+		ingestBatch(t, st, project, b)
+	}
+	send(shop.ID, "Paid", "mail", 8, 2, 3*time.Minute)
+	send(shop.ID, "paid_twice", "slack", 0, 1, 2*time.Minute)
+	send(shop.ID, "Welcome", "mail", 3, 0, time.Minute)
+	send(other.ID, "Digest", "database", 20, 0, 0)
+	send(shop.ID, "Old", "sms", 1, 0, 10*24*time.Hour)
+
+	mine := store.TelemetryScope{ProjectID: shop.ID}
+	for _, tt := range []struct {
+		q    store.StatsQuery
+		want []string
+	}{
+		{store.StatsQuery{Limit: 50}, []string{"Paid", "paid_twice", "Welcome"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortSlowest}, []string{"Paid", "paid_twice", "Welcome"}}, // not a column here
+		{store.StatsQuery{Limit: 50, Sort: store.SortName}, []string{"Welcome", "paid_twice", "Paid"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortChannel, Asc: true}, []string{"Paid", "Welcome", "paid_twice"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortBusiest}, []string{"Paid", "Welcome", "paid_twice"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortRate}, []string{"paid_twice", "Paid", "Welcome"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortRate, Asc: true}, []string{"Welcome", "Paid", "paid_twice"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortLastRun}, []string{"Welcome", "paid_twice", "Paid"}},
+		{store.StatsQuery{Limit: 1}, []string{"Paid"}},
+		{store.StatsQuery{Limit: 50, Search: "SLACK"}, []string{"paid_twice"}},
+		{store.StatsQuery{Limit: 50, Search: "%"}, nil},
+	} {
+		stats, total, err := st.DeliveryStats(ctx, store.NotificationDeliveries, mine, 7, tt.q)
+		if err != nil {
+			t.Fatalf("%+v: %v", tt.q, err)
+		}
+		var got []string
+		for _, s := range stats {
+			got = append(got, s.Name)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%+v = %v, want %v", tt.q, got, tt.want)
+		}
+		if tt.q.Limit == 1 && total != 3 || tt.q.Limit > 1 && total != len(tt.want) {
+			t.Errorf("%+v matched %d", tt.q, total)
+		}
+	}
+
+	channels := func(sc store.TelemetryScope, days, limit int) ([]store.DeliveryChannel, int) {
+		t.Helper()
+		list, total, err := st.DeliveryChannels(ctx, store.NotificationDeliveries, sc, days, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list, total
+	}
+	if got, total := channels(mine, 7, 7); total != 2 || !slices.Equal(got, []store.DeliveryChannel{{Name: "mail", Sent: 11, Failed: 2}, {Name: "slack", Failed: 1}}) {
+		t.Errorf("channels = %+v of %d", got, total)
+	}
+	if got, total := channels(store.TelemetryScope{}, 30, 1); total != 4 || len(got) != 1 || got[0].Name != "database" {
+		t.Errorf("the busiest of all channels = %+v of %d", got, total)
+	}
+	if got, total := channels(store.TelemetryScope{Environment: "staging"}, 30, 7); total != 0 || got != nil {
+		t.Errorf("staging = %+v of %d", got, total)
 	}
 }
 

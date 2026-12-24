@@ -3,9 +3,6 @@ package dashboard
 import (
 	"fmt"
 	"net/http"
-	"net/url"
-	"slices"
-	"strconv"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
@@ -22,67 +19,6 @@ var commandColumns = []sortColumn{
 	{Sort: store.SortLastRun, Label: "Last run", Class: "hide-sm"},
 }
 
-// commandForm is the page's state, from the query string: the time range, the
-// table's search and order, and the list below it.
-type commandForm struct {
-	Days int // 7, 14 or 30
-	Q    string
-	Runs string // "" for failure reasons, runsFailed or runsAll
-	sortOrder
-}
-
-func parseCommandForm(r *http.Request, days int) commandForm {
-	q := r.URL.Query()
-	f := commandForm{Days: days, Q: searchText(q.Get("q")), sortOrder: parseSortOrder(q, commandColumns, store.SortFailing)}
-	if runs := q.Get("runs"); slices.Contains([]string{runsFailed, runsAll}, runs) {
-		f.Runs = runs
-	}
-	return f
-}
-
-// Path is the page's address without its state.
-func (f commandForm) Path() string { return "/commands" }
-
-// url encodes the form, leaving out defaults so URLs stay short.
-func (f commandForm) url() string {
-	v := url.Values{}
-	for k, val := range f.Hidden() {
-		v.Set(k, val)
-	}
-	if f.Q != "" {
-		v.Set("q", f.Q)
-	}
-	if enc := v.Encode(); enc != "" {
-		return f.Path() + "?" + enc
-	}
-	return f.Path()
-}
-
-// Hidden lists the state the search form must carry along.
-func (f commandForm) Hidden() map[string]string {
-	out := map[string]string{}
-	if f.Days != 30 {
-		out["range"] = strconv.Itoa(f.Days) + "d"
-	}
-	if f.Runs != "" {
-		out["runs"] = f.Runs
-	}
-	f.addTo(out, commandColumns, store.SortFailing)
-	return out
-}
-
-// RangeURL changes the time range.
-func (f commandForm) RangeURL(days int) string { f.Days = days; return f.url() }
-
-// RunsURL switches the list of runs and scrolls to it.
-func (f commandForm) RunsURL(runs string) string { f.Runs = runs; return f.url() + "#runs" }
-
-// Columns lists the table's columns.
-func (f commandForm) Columns() []sortColumn { return commandColumns }
-
-// SortURL orders the table by a column, or reverses it if it already is.
-func (f commandForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
-
 func (h *Handler) commands(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sc, names, days, err := h.telemetryScope(r)
@@ -95,7 +31,7 @@ func (h *Handler) commands(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
-	form := parseCommandForm(r, days)
+	form := parseTableForm(r, "/commands", days, commandColumns, runsFailed, runsAll)
 	data := map[string]any{
 		"Form":      form,
 		"Summary":   summary,
@@ -114,7 +50,7 @@ func (h *Handler) commands(w http.ResponseWriter, r *http.Request) {
 }
 
 // commandLists loads the charts, the table and the runs of a page that has any.
-func (h *Handler) commandLists(r *http.Request, sc store.TelemetryScope, form commandForm, data map[string]any) error {
+func (h *Handler) commandLists(r *http.Request, sc store.TelemetryScope, form tableForm, data map[string]any) error {
 	ctx := r.Context()
 	trend, err := h.store.CommandTrend(ctx, sc, form.Days)
 	if err != nil {
@@ -124,7 +60,7 @@ func (h *Handler) commandLists(r *http.Request, sc store.TelemetryScope, form co
 	data["RunsChart"] = newCommandRunsChart("Command runs"+title, trend)
 	data["DurationChart"] = newCommandDurationChart("Average command duration"+title, trend)
 	data["Stats"], data["Total"], err = h.store.CommandStats(ctx, sc, form.Days,
-		store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
+		form.query(statsLimit))
 	if err != nil {
 		return err
 	}

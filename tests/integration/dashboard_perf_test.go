@@ -137,6 +137,7 @@ func TestDashboardPerformance(t *testing.T) {
 		"/commands?sort=last_run&q=task-1&runs=all",
 		"/app-notifications",
 		"/app-notifications?project=" + strconv.FormatInt(projectIDs[0], 10),
+		"/app-notifications?sort=name&q=mail",
 		"/mail",
 		"/mail?runs=failed&sort=rate&q=mail1",
 		"/redis",

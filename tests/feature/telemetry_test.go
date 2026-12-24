@@ -86,7 +86,7 @@ func TestTelemetryMailAndCommands(t *testing.T) {
 			t.Errorf("mail page is missing %q", want)
 		}
 	}
-	if !contains(mail, `<span class="stat-value">3</span>`) || !contains(mail, `<span class="stat-value">1</span>`) {
+	if !contains(mail, `Sent</span><strong class="metric-chart-value">3</strong>`) || !contains(mail, `Failed</span><strong class="metric-chart-value">1</strong>`) {
 		t.Error("mail: want 3 sent and 1 failed, counted once despite the retry")
 	}
 	if contains(mail, "InvoicePaid") {

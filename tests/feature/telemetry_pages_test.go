@@ -47,14 +47,14 @@ func TestFailuresAreGroupedByReason(t *testing.T) {
 	a := seedDeliveries(t)
 
 	mail := a.Get("/mail").Body
-	if !contains(mail, "Why they failed") || strings.Count(mail, `<td class="reason-cell">`) != 2 {
+	if !contains(mail, "Why they failed") || strings.Count(mail, `<td class="row-cell reason-cell">`) != 2 {
 		t.Error("mail: four failures with two reasons should be two rows")
 	}
 	if !contains(mail, `<td class="num"><strong>3</strong></td>`) || !contains(mail, "2 recipients") {
 		t.Error("mail: want the repeated reason counted and the recipients named")
 	}
 	one := a.Get("/mail?runs=failed").Body
-	if !contains(one, "Recent failures") || strings.Count(one, `<td class="reason-cell">`) != 4 {
+	if !contains(one, "Recent failures") || strings.Count(one, `<td class="row-cell reason-cell">`) != 4 {
 		t.Error("mail: the one by one list should have all four failures")
 	}
 
@@ -74,7 +74,11 @@ func TestFailuresAreGroupedByReason(t *testing.T) {
 func TestTelemetryTablesSearchAndSort(t *testing.T) {
 	t.Parallel()
 	a := seedDeliveries(t)
-	table := func(path string) string { t.Helper(); return statsRows.FindString(a.Get(path).Body) }
+	table := func(path string) string {
+		t.Helper()
+		rows, _, _ := strings.Cut(tableResults(a.Get(path).Body), "</table>")
+		return rows
+	}
 
 	// Search matches the class or the mailer, ignoring case.
 	for _, q := range []string{"emailotp", "SMTP"} {
@@ -105,6 +109,10 @@ func TestTelemetryTablesSearchAndSort(t *testing.T) {
 	order("/mail", "EmailOTP", "InvoiceReceipt")
 	order("/mail?sort=rate", "InvoiceReceipt", "EmailOTP") // 1 of 1 against 3 of 7
 	order("/mail?sort=bogus", "EmailOTP", "InvoiceReceipt")
+	order("/mail?sort=rate&dir=asc", "EmailOTP", "InvoiceReceipt")
+	order("/mail?sort=name&dir=desc", "InvoiceReceipt", "EmailOTP")
+	order("/mail?sort=channel", "InvoiceReceipt", "EmailOTP") // ses, smtp
+	order("/mail?sort=busiest", "EmailOTP", "Welcome_Back")
 
 	// Links keep the state they don't change.
 	page := a.Get("/mail?range=7d&q=otp&sort=rate&runs=failed").Body
@@ -225,7 +233,7 @@ func TestTelemetryPagesKeepTheRangePickerWhenARangeIsEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.LoginAdmin()
-	for path, rows := range map[string]string{"/mail": `id="stats-rows"`, "/commands": `id="table-results"`} {
+	for path, rows := range map[string]string{"/mail": `id="table-results"`, "/commands": `id="table-results"`} {
 		if !contains(a.Get(path).Body, rows) {
 			t.Errorf("%s should show the older data", path)
 		}
