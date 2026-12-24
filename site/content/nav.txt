@@ -20,6 +20,7 @@ alerts
 users
 deployment
 cloudflare
+security
 data
 troubleshooting
 
@@ -28,3 +29,6 @@ configuration
 laravel-settings
 commands
 api
+
+# About
+about

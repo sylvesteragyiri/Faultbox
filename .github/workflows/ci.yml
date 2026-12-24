@@ -123,52 +123,60 @@ jobs:
         with:
           context: .
           load: true
-          tags: faultbox:ci
+          tags: ${{ env.IMAGE }}:ci
           build-args: VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Check image (non-root, migrations, health, persistence, memory)
+      # Runs the real compose.yaml, so its restrictions are tested too.
+      - name: Check image (compose.yaml, non-root, migrations, health, persistence, memory)
+        env:
+          FAULTBOX_VERSION: ci
+          FAULTBOX_SECRET: ci-secret-0000000000000000000000000000000000000000
+          FAULTBOX_ADMIN_EMAIL: ci@example.com
+          FAULTBOX_ADMIN_PASSWORD: ci-password-123
         run: |
           set -eu
-          user=$(docker image inspect faultbox:ci --format '{{.Config.User}}')
+          user=$(docker image inspect "$IMAGE:ci" --format '{{.Config.User}}')
           echo "Image user: $user"
           case "$user" in ""|root|0|0:0) echo "Image must not run as root"; exit 1;; esac
-          docker image ls faultbox:ci --format 'Image size: {{.Size}}'
+          docker image ls "$IMAGE:ci" --format 'Image size: {{.Size}}'
 
           start() {
-            docker run -d --name fb -p 8080:8080 --memory 128m --cpus 0.5 \
-              -v fb-data:/data \
-              -e FAULTBOX_SECRET="ci-secret-$(printf '%040d' 0)" \
-              -e FAULTBOX_ADMIN_EMAIL=ci@example.com \
-              -e FAULTBOX_ADMIN_PASSWORD=ci-password-123 \
-              faultbox:ci >/dev/null
+            docker compose up -d
             for i in $(seq 1 30); do
               curl -fsS http://127.0.0.1:8080/ready >/dev/null 2>&1 && return 0
               sleep 1
             done
-            docker logs fb; exit 1
+            docker compose logs; exit 1
           }
 
           # Fresh container: migrations run, probes answer.
           start
           curl -fsS http://127.0.0.1:8080/health; echo
           curl -fsS http://127.0.0.1:8080/ready; echo
-          docker exec fb /usr/local/bin/faultbox healthcheck
-          docker logs fb 2>&1 | grep -q '"created bootstrap admin user"'
+          docker exec faultbox /usr/local/bin/faultbox healthcheck
+          docker logs faultbox 2>&1 | grep -q '"created bootstrap admin user"'
+
+          # The restrictions the docs promise are really applied.
+          hardening=$(docker inspect faultbox --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}')
+          echo "Read-only, dropped capabilities, security options: $hardening"
+          test "$hardening" = "true [ALL] [no-new-privileges:true]"
+          port=$(docker port faultbox 8080/tcp)
+          echo "Published on: $port"
+          test "$port" = "127.0.0.1:8080"
 
           sleep 5
-          echo "Idle memory: $(docker stats --no-stream --format '{{.MemUsage}}' fb)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Idle memory: $(docker stats --no-stream --format '{{.MemUsage}}' faultbox)" | tee -a "$GITHUB_STEP_SUMMARY"
 
           # Restart on the same volume: data persists, admin is not recreated.
-          docker rm -f fb >/dev/null
+          docker compose down
           start
-          if docker logs fb 2>&1 | grep -q '"created bootstrap admin user"'; then
+          if docker logs faultbox 2>&1 | grep -q '"created bootstrap admin user"'; then
             echo "Admin was recreated: data did not persist"; exit 1
           fi
           echo "Data persisted across restart"
-          docker rm -f fb >/dev/null
-          docker volume rm fb-data >/dev/null
+          docker compose down -v
 
       - name: Log in to Docker Hub
         if: github.event_name != 'pull_request'

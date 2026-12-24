@@ -16,6 +16,14 @@ docker compose logs --tail 50      # where Faultbox runs
 | `set both FAULTBOX_ADMIN_EMAIL and FAULTBOX_ADMIN_PASSWORD, or neither` | One of them is missing |
 | Something about a migration | Restore your backup, or keep the log and ask for help |
 
+## The page doesn't open
+
+| Problem | What to do |
+|---|---|
+| It opens on the server, but not from another computer | That's the default. Choose [how to open it](security.md#keep-it-off-the-public-internet) |
+| It stopped working after you replaced `compose.yaml` | The new file closes the port to other machines: see [Get the current compose.yaml](data.md#get-the-current-composeyaml) |
+| The tunnel's address shows an error | Look at `docker compose logs cloudflared`, and check that the service URL is `http://faultbox:8080` |
+
 ## I can't log in
 
 - The email and password in `.env` only create the **first** user. Changing them later does nothing.

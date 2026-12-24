@@ -37,9 +37,10 @@ Everyone who isn't listed is refused.
 1. Go to **Networking → Tunnels** and choose **Create a tunnel**. Give it a name.
 2. Cloudflare shows a command with a long token. Copy only the token.
 
-Add the token to `.env`, next to your other settings, and set your address:
+Add these to `.env`, next to your other settings, with your own token and address:
 
 ```ini
+COMPOSE_PROFILES=cloudflare
 CLOUDFLARE_TUNNEL_TOKEN=paste-the-token-here
 FAULTBOX_PUBLIC_URL=https://errors.example.com
 FAULTBOX_TRUST_PROXY=true
@@ -50,33 +51,15 @@ FAULTBOX_CLIENT_IP_HEADER=CF-Connecting-IP
 
 ## 3. Run the tunnel next to Faultbox
 
-Make three changes to `compose.yaml`:
-
-```yaml
-services:
-  faultbox:
-    # 1. Remove the "ports" lines
-    environment:
-      # 2. Add this line to the others
-      FAULTBOX_CLIENT_IP_HEADER: ${FAULTBOX_CLIENT_IP_HEADER:-}
-
-  # 3. Add this service
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
-    networks:
-      - faultbox
-```
-
-Without `ports`, Faultbox can only be reached from its own Docker network, which the tunnel is on. Then:
+`compose.yaml` already contains the tunnel, and `COMPOSE_PROFILES=cloudflare` turns it on. If your file has no `cloudflared` service, [get the current one](data.md#get-the-current-composeyaml) first.
 
 ```bash
 docker compose up -d
 docker compose logs cloudflared
+docker port faultbox
 ```
+
+The last command should show `127.0.0.1:8080`, which only the server itself can reach. If it shows `0.0.0.0:8080`, remove `FAULTBOX_HOST_PORT` from `.env` and run `docker compose up -d` again.
 
 ## 4. Connect the address to Faultbox
 
@@ -99,7 +82,7 @@ Your apps skip Cloudflare completely, and nothing else needs to be opened.
 | In Docker on the same server | `http://faultbox:8080`, after [joining the Faultbox network](connect-laravel.md#join-the-faultbox-network) |
 | On another server in the same private network | `http://10.0.0.5:8080`, with Faultbox's private address |
 
-For the second one, keep `ports`, but open it only on the private address. In `.env`:
+For the second one, open Faultbox on the private address. In `.env`:
 
 ```ini
 FAULTBOX_HOST_PORT=10.0.0.5:8080
@@ -134,7 +117,7 @@ The tunnel only makes outgoing connections, to Cloudflare on port 7844. Once it 
 - **Other websites on the server:** keep their ports open, or move them to the tunnel too.
 - **SSH:** make sure you have another way in before you close it, such as your provider's console, or SSH from your own IP address only.
 
-> **A firewall on the server itself may not be enough.** Docker opens the ports under `ports` around tools such as `ufw`. That's why step 3 removes them. Your provider's firewall isn't affected by this.
+> **A firewall on the server itself may not be enough.** Docker opens published ports around tools such as `ufw`. That's why `compose.yaml` opens Faultbox to the server itself only. Your provider's firewall isn't affected by this.
 
 ## Good to know
 

@@ -7,24 +7,24 @@ Follow this page before you put Faultbox on a public server.
 ## Checklist
 
 - Faultbox is behind HTTPS, or a [Cloudflare Tunnel](cloudflare.md)
-- Port 8080 isn't open to the internet
+- Port 8080 isn't open to the internet: `docker port faultbox` doesn't show `0.0.0.0`
 - `FAULTBOX_PUBLIC_URL` is your real address
 - `FAULTBOX_TRUST_PROXY` is `true`
 - `FAULTBOX_SECRET` is stored somewhere safe
 - [Backups](data.md#back-up) run regularly
 - Admins use [two-factor login](users.md#two-factor-login)
+- You've gone through [Your part](security.md#your-part) on the Security page
 
 ## Put it behind HTTPS
 
 Faultbox serves plain HTTP, so run it behind a proxy that handles HTTPS. Set these in `.env`:
 
 ```ini
-FAULTBOX_HOST_PORT=127.0.0.1:8080
 FAULTBOX_PUBLIC_URL=https://errors.example.com
 FAULTBOX_TRUST_PROXY=true
 ```
 
-The first line makes Faultbox reachable only from the server itself, which is where your proxy runs.
+By default, Faultbox can be reached only from the server itself, which suits a proxy installed there. If your proxy runs in Docker, put it on the `faultbox` network and use `http://faultbox:8080` in place of `127.0.0.1:8080` below.
 
 > **Only trust a proxy that nobody can go around.** With `FAULTBOX_TRUST_PROXY=true`, Faultbox believes the visitor's address in the proxy's headers. If port 8080 is also open to the internet, anyone can fake it.
 
@@ -63,7 +63,18 @@ If you can't use a [tunnel](cloudflare.md) and have Cloudflare in front of your 
 FAULTBOX_CLIENT_IP_HEADER=CF-Connecting-IP
 ```
 
-Add the same variable to the `environment` list in `compose.yaml`. Allow only Cloudflare's addresses to reach your proxy.
+Allow only Cloudflare's addresses to reach your proxy.
+
+## Open it on a private network
+
+To reach Faultbox from other machines on a VPN or private network, use the server's **private** address in `.env`:
+
+```ini
+FAULTBOX_HOST_PORT=10.0.0.5:8080
+FAULTBOX_PUBLIC_URL=http://10.0.0.5:8080
+```
+
+This connection isn't encrypted, so use it only on a network you trust.
 
 ## Protect the login page
 
@@ -74,18 +85,17 @@ FAULTBOX_TURNSTILE_SITE_KEY=...
 FAULTBOX_TURNSTILE_SECRET_KEY=...
 ```
 
-Add both variables to `compose.yaml` too. If Cloudflare can't be reached, nobody can log in until it's back.
+If Cloudflare can't be reached, nobody can log in until it's back.
 
-## Pass a setting to the container
+## Change a setting
 
-A variable in `.env` only reaches Faultbox if `compose.yaml` lists it under `environment`. To use any other setting from [Server settings](configuration.md), add a line:
+`compose.yaml` already passes on everything in [Server settings](configuration.md). Set the variable in `.env`, then run:
 
-```yaml
-    environment:
-      FAULTBOX_LOG_LEVEL: ${FAULTBOX_LOG_LEVEL:-info}
+```bash
+docker compose up -d
 ```
 
-Then run `docker compose up -d`.
+An older `compose.yaml` may lack some of them. [Get the current one](data.md#get-the-current-composeyaml).
 
 ## Health checks
 
@@ -98,9 +108,11 @@ Neither needs a login. The Docker image already checks `/ready` every 30 seconds
 
 ## More memory
 
-Faultbox is set up for 128 MB. If you give the container more, raise Go's limit as well and leave about 64 MB for SQLite:
+Faultbox is set up for 128 MB. If you give the container more, raise Go's limit as well and leave about 64 MB for SQLite. Create `compose.override.yaml` next to `compose.yaml`, and Compose combines the two:
 
 ```yaml
+services:
+  faultbox:
     mem_limit: 256m
     environment:
       GOMEMLIMIT: 192MiB

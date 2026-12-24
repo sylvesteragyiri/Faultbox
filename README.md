@@ -1,6 +1,16 @@
 # Faultbox
 Lightweight, self-hosted error and queue monitoring for Laravel applications.
 
+**Documentation:** https://sylvesteragyiri.github.io/Faultbox/
+
+## Why it exists
+
+I build Laravel projects on contract. The free plan of Laravel Nightwatch ran out of events within a few days on them, and the paid plan would have come out of my profit.
+
+The bigger problem was one I had caused myself. I had enabled Nightwatch in an app without giving it a token, and in my setup that added about two seconds to every request. I hadn't read the documentation, so I took it for a system design problem. I over-engineered the app to fix it, adding AWS SQS and other services to do what Laravel does easily out of the box.
+
+So I built Faultbox to run on limited resources (128 MB of memory and half a CPU core), to be strict about security, and to never slow down the app it watches. [The full story](https://sylvesteragyiri.github.io/Faultbox/about.html)
+
 > **Status:** early development.
 > - **M1:** the dashboard, projects, API keys and health probes.
 > - **M2:** ingestion. Exceptions and failed jobs are received, grouped into issues and stored.
@@ -12,11 +22,11 @@ Lightweight, self-hosted error and queue monitoring for Laravel applications.
 >
 > See [docs/product/roadmap.md](../docs/product/roadmap.md).
 >
-> Security controls and known gaps: [docs/operations/security-practices.md](../docs/operations/security-practices.md).
+> Security: [what is protected, and what is up to you](https://sylvesteragyiri.github.io/Faultbox/security.html).
 
 ## Run with Docker Compose
 
-[compose.yaml](compose.yaml) pulls the image built by GitHub Actions and published to Docker Hub (`docker.io/sylvesteragyiri/faultbox:edge`) and runs it inside the 128 MB / 0.5 CPU budget, with the database on a named volume. The `edge` tag follows successful builds from `main`.
+[compose.yaml](compose.yaml) pulls the image built by GitHub Actions and published to Docker Hub (`docker.io/sylvesteragyiri/faultbox:edge`) and runs it inside the 128 MB / 0.5 CPU budget, with the database on a named volume. The container has a read-only filesystem, no Linux capabilities and no way to gain privileges, and only the machine it runs on can connect. The `edge` tag follows successful builds from `main`.
 
 1. Create a `.env` next to `compose.yaml`:
 
@@ -41,7 +51,9 @@ Lightweight, self-hosted error and queue monitoring for Laravel applications.
 3. Open http://localhost:8080 and log in. Go to **Projects → New project**. Copy the API key: it is shown only once.
 
 Other settings:
-- **A different port:** `FAULTBOX_HOST_PORT=9000`.
+- **A different port:** `FAULTBOX_HOST_PORT=127.0.0.1:9000`.
+- **Open it to a private network:** `FAULTBOX_HOST_PORT=10.0.0.5:8080`, with the server's private address. Don't publish it on a public address: use an HTTPS proxy or the [Cloudflare Tunnel](https://sylvesteragyiri.github.io/Faultbox/cloudflare.html) included in `compose.yaml`.
+- **Stay on one version:** `FAULTBOX_VERSION=sha-3d17f50`.
 - **Update to the latest `main` image:** run `docker compose pull` before `docker compose up -d`.
 
 The data lives in the `faultbox-data` volume. `docker compose down` keeps it; `docker compose down -v` deletes it. On each start, Faultbox checks the embedded Goose migration history and applies any migrations the running image adds. An up-to-date database is left alone, and startup stops with an error if a migration fails. Back up the volume before upgrading.
@@ -49,7 +61,14 @@ The data lives in the `faultbox-data` volume. `docker compose down` keeps it; `d
 Without Compose, the same thing as one command:
 
 ```bash
-docker run -d --name faultbox -p 8080:8080   -v faultbox-data:/data   -e FAULTBOX_SECRET="$(openssl rand -base64 48)"   -e FAULTBOX_ADMIN_EMAIL=you@example.com   -e FAULTBOX_ADMIN_PASSWORD='a-long-password'   --memory 128m --cpus 0.5   docker.io/sylvesteragyiri/faultbox:edge
+docker run -d --name faultbox -p 127.0.0.1:8080:8080 \
+  -v faultbox-data:/data \
+  -e FAULTBOX_SECRET="paste-the-generated-secret" \
+  -e FAULTBOX_ADMIN_EMAIL=you@example.com \
+  -e FAULTBOX_ADMIN_PASSWORD='a-long-password' \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --memory 128m --cpus 0.5 --pids-limit 100 \
+  docker.io/sylvesteragyiri/faultbox:edge
 ```
 
 ## Configuration
@@ -147,7 +166,7 @@ FAULTBOX_RELEASE=1.4.2                   # optional: git tag or commit SHA
 |---|---|---|
 | On your machine (`php artisan serve`, Herd, Valet) | Compose on the same machine | `http://localhost:8080` |
 | In Docker (Sail or its own Compose project) | Compose on the same machine | `http://faultbox:8080`, after joining the `faultbox` network (below) |
-| In Docker, without joining the network | Compose on the same machine | `http://host.docker.internal:8080` (on Linux, add `extra_hosts: ["host.docker.internal:host-gateway"]`) |
+| In Docker, without joining the network | Compose on the same machine | `http://host.docker.internal:8080` with Docker Desktop. On Linux, join the network instead: Faultbox accepts connections only from the machine itself |
 | A production server | Behind your reverse proxy | `https://errors.example.com` (also set `FAULTBOX_PUBLIC_URL` and `FAULTBOX_TRUST_PROXY=true` on Faultbox) |
 
 To join the network from the app's `docker-compose.yml` (for Sail, the `laravel.test` service):
@@ -255,6 +274,10 @@ go run ./scripts/seed -telemetry-scale 5     # five times the notifications, mai
 go run ./scripts/seed -requests-only         # requests only, for a database seeded before they existed
 go run ./scripts/seed -octane-only -live     # Octane workers only, then a report every minute until Ctrl+C
 ```
+
+## Developer
+
+Designed and developed by [Sylvester Agyiri](https://github.com/sylvesteragyiri). Questions and bugs: [GitHub issues](https://github.com/sylvesteragyiri/Faultbox/issues).
 
 ## License
 

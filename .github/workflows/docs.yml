@@ -10,6 +10,7 @@ on:
       - "web/static/favicon.svg"
       - "web/static/fonts/**"
       - "internal/config/config.go" # the settings page must list every setting
+      - "compose.yaml" # the installation page must show the same file
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - "web/static/favicon.svg"
       - "web/static/fonts/**"
       - "internal/config/config.go" # the settings page must list every setting
+      - "compose.yaml" # the installation page must show the same file
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 

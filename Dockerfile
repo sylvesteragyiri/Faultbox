@@ -26,9 +26,13 @@ COPY --from=build --chown=65532:65532 /out/data /data
 # It leaves room for SQLite, whose memory is outside the Go heap: about 50 MB
 # under the stress test. Raise it together with mem_limit if you give the
 # container more memory.
+#
+# SQLITE_TMPDIR keeps SQLite's temporary files on the data volume, so the
+# container also works with a read-only root filesystem.
 ENV FAULTBOX_PORT=8080 \
     FAULTBOX_DATABASE_PATH=/data/faultbox.db \
-    GOMEMLIMIT=64MiB
+    GOMEMLIMIT=64MiB \
+    SQLITE_TMPDIR=/data
 EXPOSE 8080
 VOLUME ["/data"]
 USER nonroot:nonroot

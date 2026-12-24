@@ -1,43 +1,77 @@
-# Faultbox Compose deployment; configure values in .env.
+# Faultbox with Docker Compose. Put your values in .env, next to this file.
+# Guide: https://sylvesteragyiri.github.io/Faultbox/installation.html
+
+# Limits shared by every service here.
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true # nothing in the image can be changed
+  cap_drop: [ALL] # no Linux root powers
+  security_opt: ["no-new-privileges:true"]
+  networks: [faultbox]
+  logging: # logs can't fill the disk
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
 
 services:
   faultbox:
-    image: docker.io/sylvesteragyiri/faultbox:edge
+    <<: *hardened
+    image: docker.io/sylvesteragyiri/faultbox:${FAULTBOX_VERSION:-edge}
     container_name: faultbox
-    restart: unless-stopped
+    # Only this machine can connect, unless you change FAULTBOX_HOST_PORT.
     ports:
-      - "${FAULTBOX_HOST_PORT:-8080}:8080"
+      - "${FAULTBOX_HOST_PORT:-127.0.0.1:8080}:8080"
+    volumes:
+      - faultbox-data:/data # the only place Faultbox can write
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 100
+    stop_grace_period: 20s # longer than FAULTBOX_SHUTDOWN_TIMEOUT
     environment:
-      # App and storage
-      FAULTBOX_SECRET: ${FAULTBOX_SECRET:?set FAULTBOX_SECRET (at least 32 bytes), e.g. openssl rand -base64 48}
+      # Storage
+      FAULTBOX_SECRET: ${FAULTBOX_SECRET:?set FAULTBOX_SECRET in .env (openssl rand -base64 48)}
       FAULTBOX_PORT: "8080"
       FAULTBOX_DATABASE_PATH: /data/faultbox.db
+      SQLITE_TMPDIR: /data # large sorts use the disk, not memory
 
-      # Dashboard admin (first user only)
+      # First user, created only while there are none
       FAULTBOX_ADMIN_EMAIL: ${FAULTBOX_ADMIN_EMAIL:-}
       FAULTBOX_ADMIN_PASSWORD: ${FAULTBOX_ADMIN_PASSWORD:-}
 
-      # Public URL and proxy
+      # Address and proxy
       FAULTBOX_PUBLIC_URL: ${FAULTBOX_PUBLIC_URL:-http://localhost:8080}
       FAULTBOX_TRUST_PROXY: ${FAULTBOX_TRUST_PROXY:-false}
       FAULTBOX_CLIENT_IP_HEADER: ${FAULTBOX_CLIENT_IP_HEADER:-}
 
-      # Login protection (set both keys)
+      # Cloudflare Turnstile on the login page (set both)
       FAULTBOX_TURNSTILE_SITE_KEY: ${FAULTBOX_TURNSTILE_SITE_KEY:-}
       FAULTBOX_TURNSTILE_SECRET_KEY: ${FAULTBOX_TURNSTILE_SECRET_KEY:-}
 
-      # Limits and logging
-      FAULTBOX_RETENTION_DAYS: ${FAULTBOX_RETENTION_DAYS:-30}
-      FAULTBOX_SHORT_RETENTION_HOURS: ${FAULTBOX_SHORT_RETENTION_HOURS:-48}
-      FAULTBOX_LOG_LEVEL: ${FAULTBOX_LOG_LEVEL:-info}
-    volumes:
-      - faultbox-data:/data
+      # Retention, limits and logging (empty means the default)
+      FAULTBOX_RETENTION_DAYS: ${FAULTBOX_RETENTION_DAYS:-}
+      FAULTBOX_SHORT_RETENTION_HOURS: ${FAULTBOX_SHORT_RETENTION_HOURS:-}
+      FAULTBOX_RATE_LIMIT: ${FAULTBOX_RATE_LIMIT:-}
+      FAULTBOX_RATE_BURST: ${FAULTBOX_RATE_BURST:-}
+      FAULTBOX_MAX_EVENT_KB: ${FAULTBOX_MAX_EVENT_KB:-}
+      FAULTBOX_QUEUE_SIZE: ${FAULTBOX_QUEUE_SIZE:-}
+      FAULTBOX_QUEUE_MAX_MB: ${FAULTBOX_QUEUE_MAX_MB:-}
+      FAULTBOX_SHUTDOWN_TIMEOUT: ${FAULTBOX_SHUTDOWN_TIMEOUT:-}
+      FAULTBOX_LOG_LEVEL: ${FAULTBOX_LOG_LEVEL:-}
 
-    # Resource limits match the default Go memory limit.
-    mem_limit: 128m
+  # Optional: starts only with COMPOSE_PROFILES=cloudflare in .env.
+  # Guide: https://sylvesteragyiri.github.io/Faultbox/cloudflare.html
+  cloudflared:
+    <<: *hardened
+    profiles: [cloudflare]
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-latest}
+    container_name: faultbox-tunnel
+    command: tunnel --no-autoupdate run
+    depends_on: [faultbox]
+    mem_limit: 256m
     cpus: 0.5
-    networks:
-      - faultbox
+    pids_limit: 100
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      TUNNEL_METRICS: 127.0.0.1:20241 # not reachable from other containers
 
 volumes:
   faultbox-data:

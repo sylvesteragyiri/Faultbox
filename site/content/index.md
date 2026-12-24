@@ -4,6 +4,8 @@ Faultbox is a self-hosted error and queue monitor for Laravel. It collects excep
 
 It's one small Go program with a SQLite database. There's no separate database server, Redis or Node.js to run, and it's designed to fit in **128 MB of memory and half a CPU core**.
 
+It was built by a contract developer who ran out of free monitoring events within days. [Why Faultbox exists](about.md) tells the story.
+
 ## What you get
 
 | Page | What it shows |
@@ -45,3 +47,4 @@ The Laravel package sends as little as it can: route patterns instead of URLs, k
 1. [Install the server](installation.md)
 2. [Connect your Laravel app](connect-laravel.md)
 3. [Set up an alert](alerts.md)
+4. [Secure it](security.md) before you use it for real

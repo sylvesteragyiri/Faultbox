@@ -2,7 +2,7 @@
 
 Faultbox is configured with environment variables. Only `FAULTBOX_SECRET` is required.
 
-With Docker Compose, a variable must also be listed under `environment` in `compose.yaml`: see [Pass a setting to the container](deployment.md#pass-a-setting-to-the-container). Restart Faultbox after a change. It checks every value on start, and stops with a clear message if one is wrong.
+With Docker Compose, set them in `.env` and run `docker compose up -d` after a change. Faultbox checks every value on start, and stops with a clear message if one is wrong.
 
 ## Basics
 
@@ -16,7 +16,17 @@ With Docker Compose, a variable must also be listed under `environment` in `comp
 | `FAULTBOX_DATABASE_PATH` | `/data/faultbox.db` in Docker | The database file |
 | `FAULTBOX_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
-`FAULTBOX_HOST_PORT` is used by `compose.yaml`, not by Faultbox itself. It sets the port on your machine.
+## Docker Compose
+
+These are used by `compose.yaml`, not by Faultbox itself:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `FAULTBOX_HOST_PORT` | `127.0.0.1:8080` | Address and port on your server. With only a port, every machine that can reach yours can connect |
+| `FAULTBOX_VERSION` | `edge` | Which version to run. See [Stay on one version](data.md#stay-on-one-version) |
+| `COMPOSE_PROFILES` | None | `cloudflare` also starts the [Cloudflare Tunnel](cloudflare.md) |
+| `CLOUDFLARE_TUNNEL_TOKEN` | None | The tunnel's token |
+| `CLOUDFLARED_VERSION` | `latest` | Which version of the tunnel program to run |
 
 ## Proxy and login
 

@@ -63,9 +63,27 @@ docker compose ps
 
 The database is updated when the new version starts. If that fails, Faultbox stops and says why in `docker compose logs`, instead of running with a half-updated database.
 
-The `edge` tag is the latest build. To stay on one version, use the `sha-...` tag of a build from Docker Hub.
+There is no downgrade. To go back, restore the backup from before the upgrade and [set the old version](#stay-on-one-version).
 
-There is no downgrade. To go back, restore the backup from before the upgrade and use the old image.
+### Stay on one version
+
+Normally you get `edge`, the latest build. To choose the version yourself, pick a `sha-...` tag from [Docker Hub](https://hub.docker.com/r/sylvesteragyiri/faultbox/tags) and set it in `.env`:
+
+```ini
+FAULTBOX_VERSION=sha-3d17f50
+```
+
+### Get the current compose.yaml
+
+`docker compose pull` updates Faultbox, but not your `compose.yaml`. To update that too, keep a copy of the old one and compare them:
+
+```bash
+cp compose.yaml compose.old.yaml
+curl -fsSLO https://raw.githubusercontent.com/sylvesteragyiri/Faultbox/main/compose.yaml
+diff compose.old.yaml compose.yaml
+```
+
+> **The port is now closed to other machines by default.** Older files opened port 8080 to everyone. If you open Faultbox directly from another computer, [set its private address](deployment.md#open-it-on-a-private-network) before you run `docker compose up -d`.
 
 ## Remove Faultbox
 

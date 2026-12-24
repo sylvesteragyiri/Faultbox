@@ -13,6 +13,9 @@ var (
 	hrefRe    = regexp.MustCompile(`(?:href|src)="([^"]+)"`)
 	idRe      = regexp.MustCompile(`id="([^"]+)"`)
 	settingRe = regexp.MustCompile(`FAULTBOX_[A-Z_]+`)
+
+	// Read by compose.yaml, not by the server.
+	composeOnly = []string{"FAULTBOX_HOST_PORT", "FAULTBOX_VERSION"}
 )
 
 func buildSite(t *testing.T) (dir string, pages map[string]string) {
@@ -101,9 +104,29 @@ func TestConfigurationListsEverySetting(t *testing.T) {
 		}
 	}
 	for _, s := range settingRe.FindAllString(docs, -1) {
-		if s != "FAULTBOX_HOST_PORT" && !strings.Contains(code, s) { // HOST_PORT is Compose's
+		if !slices.Contains(composeOnly, s) && !strings.Contains(code, s) {
 			t.Errorf("configuration.md lists %s, which the server doesn't read", s)
 		}
+	}
+}
+
+// Every server setting can be set in .env, without editing compose.yaml.
+func TestComposePassesEverySetting(t *testing.T) {
+	code := read(t, filepath.Join("..", "internal", "config", "config.go"))
+	compose := read(t, filepath.Join("..", "compose.yaml"))
+	for _, s := range settingRe.FindAllString(code, -1) {
+		if !strings.Contains(compose, s+":") {
+			t.Errorf("compose.yaml doesn't pass on %s", s)
+		}
+	}
+}
+
+// People copy the file from the page, so it must be the real one.
+func TestInstallationShowsTheRealComposeFile(t *testing.T) {
+	lf := func(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
+	page := lf(read(t, filepath.Join("content", "installation.md")))
+	if !strings.Contains(page, "```yaml\n"+lf(read(t, filepath.Join("..", "compose.yaml")))+"```\n") {
+		t.Error("installation.md doesn't show the current compose.yaml")
 	}
 }
 
