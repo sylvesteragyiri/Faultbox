@@ -2,6 +2,7 @@ package feature
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -215,7 +216,7 @@ func TestHostAlertSettings(t *testing.T) {
 	if body := a.Get(path).Body; !contains(body, `name="outgoing_failure_percent" value="25"`) || !contains(body, `<option value="2500" selected>2.5 s</option>`) {
 		t.Error("the form should show the saved limits")
 	}
-	if body := a.Get("/notifications").Body; !contains(body, "host failing 25%+") || !contains(body, "host p95 over 2.5 s") {
+	if body := a.Get("/notifications").Body; !contains(html.UnescapeString(body), "Host failing 25%+") || !contains(body, "host p95 over 2.5 s") {
 		t.Error("the channel list should name the host alerts")
 	}
 

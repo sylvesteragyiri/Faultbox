@@ -1,8 +1,12 @@
 package dashboard
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -230,23 +234,28 @@ func (h *Handler) notificationsPage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
-	names, projects, err := h.projectNames(r)
+	names, _, err := h.projectNames(r)
 	if err != nil {
 		h.serverError(w, err)
 		return
 	}
-	status := r.URL.Query().Get("status")
-	switch status {
-	case store.NotificationPending, store.NotificationSent, store.NotificationFailed:
-	default:
-		status = ""
-	}
-	history, err := h.store.ListNotifications(ctx, store.NotificationFilter{Status: status, Limit: historyLimit})
+	form := parseAlertForm(r, channels)
+	// One more than a page holds tells whether there is another.
+	history, err := h.store.ListNotifications(ctx, store.NotificationFilter{
+		ChannelID: form.Channel, Status: form.Status, Limit: historyLimit + 1, Offset: (form.Page - 1) * historyLimit,
+	})
 	if err != nil {
 		h.serverError(w, err)
 		return
 	}
-	stats, err := h.store.NotificationStats(ctx, time.Now().Add(-24*time.Hour))
+	next := len(history) > historyLimit
+	history = history[:min(len(history), historyLimit)]
+	activity, err := h.store.NotificationActivity(ctx, 0, alertDays)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	noisy, err := h.store.AlertedIssues(ctx, alertDays, 5)
 	if err != nil {
 		h.serverError(w, err)
 		return
@@ -256,30 +265,248 @@ func (h *Handler) notificationsPage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
-	enabled := 0
-	for _, c := range channels {
+	enabled, failing := 0, 0
+	rows := make([]channelRow, len(channels))
+	for i, c := range channels {
+		rows[i] = channelRow{Channel: c, Scope: "All projects", AlertsOn: channelAlerts(c), Last: last[c.ID], Counts: activity.Channels[c.ID]}
+		if c.ProjectID > 0 {
+			rows[i].Scope = names[c.ProjectID]
+		}
 		if c.Enabled {
 			enabled++
+			if rows[i].Last.LastError != "" {
+				failing++
+			}
 		}
 	}
 	pg := h.newPage(r, "Alerts", "notifications", map[string]any{
-		"Channels": channels,
-		"Names":    names,
-		"Projects": projects,
-		"History":  history,
-		"Status":   status,
-		"Stats":    stats,
+		"Form":     form,
+		"Channels": rows,
 		"Enabled":  enabled,
-		"Last":     last,
-		"Limit":    historyLimit,
+		"Failing":  failing,
+		"Days":     alertDays,
+		"Activity": activity,
+		"Chart":    newDeliveriesChart(activity.Days),
+		"Reasons":  alertReasons(activity.Triggers),
+		"Noisy":    noisy,
+		"History":  deliveryRows(history),
+		"First":    (form.Page-1)*historyLimit + 1,
+		"Through":  (form.Page-1)*historyLimit + len(history),
+		"HasNext":  next,
 		"Waiting":  deliveryDue(history, time.Now()),
 	})
 	pg.Flash = notificationFlash(r.URL.Query().Get("done"))
 	h.render(w, http.StatusOK, "notifications", "", pg)
 }
 
-// historyLimit is how many deliveries the Alerts page lists.
-const historyLimit = 50
+const (
+	// historyLimit is how many deliveries a page of the history lists.
+	historyLimit = 50
+	// channelHistoryLimit is how many a channel's own page lists.
+	channelHistoryLimit = 20
+	// alertDays is how many days of alerts the charts show.
+	alertDays = 30
+)
+
+// alertForm is the state of the delivery history: its filters and page.
+type alertForm struct {
+	Status      string // "" for any
+	Channel     int64  // 0 for every channel
+	ChannelName string
+	Page        int
+}
+
+func parseAlertForm(r *http.Request, channels []store.Channel) alertForm {
+	q := r.URL.Query()
+	f := alertForm{}
+	switch s := q.Get("status"); s {
+	case store.NotificationPending, store.NotificationSent, store.NotificationFailed:
+		f.Status = s
+	}
+	id, _ := strconv.ParseInt(q.Get("channel"), 10, 64)
+	for _, c := range channels {
+		if c.ID == id {
+			f.Channel, f.ChannelName = c.ID, c.Name
+		}
+	}
+	f.Page, _ = strconv.Atoi(q.Get("page"))
+	f.Page = min(max(1, f.Page), 10_000)
+	return f
+}
+
+// URL is the history as it is shown now.
+func (f alertForm) URL() string {
+	q := url.Values{}
+	if f.Status != "" {
+		q.Set("status", f.Status)
+	}
+	if f.Channel > 0 {
+		q.Set("channel", strconv.FormatInt(f.Channel, 10))
+	}
+	if f.Page > 1 {
+		q.Set("page", strconv.Itoa(f.Page))
+	}
+	if len(q) == 0 {
+		return "/notifications"
+	}
+	return "/notifications?" + q.Encode()
+}
+
+// StatusURL, AllChannelsURL and PageURL change one thing and keep the rest.
+func (f alertForm) StatusURL(status string) string { f.Status, f.Page = status, 1; return f.URL() }
+func (f alertForm) AllChannelsURL() string         { f.Channel, f.Page = 0, 1; return f.URL() }
+func (f alertForm) PageURL(page int) string        { f.Page = page; return f.URL() }
+
+// channelRow is one channel in the Alerts page's table.
+type channelRow struct {
+	Channel  store.Channel
+	Scope    string // the project's name
+	AlertsOn string
+	Last     store.LastDelivery // Status is empty before the first alert
+	Counts   store.NotificationCounts
+}
+
+// Target is where the channel delivers. Of a webhook only the host shows:
+// the path of a URL often holds a token.
+func (r channelRow) Target() string {
+	if r.Channel.Kind == store.ChannelEmail {
+		return strings.Join(r.Channel.Config.To, ", ")
+	}
+	if u, err := url.Parse(r.Channel.Config.URL); err == nil {
+		return u.Host
+	}
+	return ""
+}
+
+// channelAlerts lists what a channel alerts about, in words.
+func channelAlerts(c store.Channel) string {
+	var on []string
+	add := func(yes bool, text string) {
+		if yes {
+			on = append(on, text)
+		}
+	}
+	add(c.OnNewIssue, "new issues")
+	add(c.OnRegression, "regressions")
+	add(c.OnQueueFailure, "failed jobs")
+	add(c.ThresholdCount > 0, fmt.Sprintf("%d+ events in %d min", c.ThresholdCount, c.ThresholdWindow))
+	add(c.OutgoingFailurePercent > 0, fmt.Sprintf("host failing %d%%+", c.OutgoingFailurePercent))
+	add(c.OutgoingP95Ms > 0, "host p95 over "+durationText(c.OutgoingP95Ms))
+	add(c.WatchesOctane(), "Octane")
+	text := strings.Join(on, ", ")
+	if text == "" {
+		return "Redis memory only" // set on each Redis server, for every channel that's on
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
+// newDeliveriesChart draws alerts per day by what became of them.
+func newDeliveriesChart(days []store.NotificationDay) BarChart {
+	steps := make([]chartStep, len(days))
+	for i, d := range days {
+		steps[i] = chartStep{d.Day, []int64{d.Sent, d.Pending, d.Failed}}
+	}
+	c := newStackedChart(fmt.Sprintf("Alerts per day, last %d days", len(days)), steps, []Series{
+		{Name: "Delivered", Class: "status-success"}, {Name: "Waiting", Class: "status-client"}, {Name: "Failed", Class: "status-failure"},
+	}, jobChartW, requestChartH, dayScale)
+	c.HideLegend = true // the card's heading is one
+	return c
+}
+
+// alertReason is one trigger and how many alerts it raised.
+type alertReason struct {
+	Name   string
+	Alerts int64
+}
+
+// alertReasons lists the triggers that fired, most alerts first.
+func alertReasons(triggers map[string]int64) []alertReason {
+	var out []alertReason
+	for _, t := range []struct{ trigger, name string }{
+		{store.TriggerNewIssue, "New issues"}, {store.TriggerRegression, "Regressions"},
+		{store.TriggerQueueFailure, "Failed jobs"}, {store.TriggerThreshold, "Limits passed"}, {store.TriggerTest, "Tests"},
+	} {
+		if n := triggers[t.trigger]; n > 0 {
+			out = append(out, alertReason{t.name, n})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b alertReason) int { return cmp.Compare(b.Alerts, a.Alerts) })
+	return out
+}
+
+// deliveryRow is one delivery in a history table.
+type deliveryRow struct {
+	store.Notification
+	Kind   string // what it is about, for its tag
+	Title  string
+	Full   string // the title with its namespace, for the tooltip
+	Detail string // where it happened
+	URL    string // the page about it; empty when there is none
+}
+
+func deliveryRows(list []store.Notification) []deliveryRow {
+	rows := make([]deliveryRow, len(list))
+	for i, n := range list {
+		rows[i] = newDeliveryRow(n)
+	}
+	return rows
+}
+
+// newDeliveryRow words a delivery from the message that was sent. Without a
+// readable one it falls back to the subject.
+func newDeliveryRow(n store.Notification) deliveryRow {
+	row := deliveryRow{Notification: n, Kind: triggerLabel(n.Trigger), Title: strings.TrimPrefix(n.Subject, "[Faultbox] ")}
+	row.Full = row.Title
+	if n.IssueID > 0 {
+		row.URL = "/issues/" + strconv.FormatInt(n.IssueID, 10)
+	}
+	var m notify.Message
+	if json.Unmarshal([]byte(n.Payload), &m) != nil {
+		return row
+	}
+	switch {
+	case m.Outgoing != nil:
+		row.Kind, row.URL = "host", outgoingPath+"/"+url.PathEscape(m.Outgoing.Host)
+	case m.Octane != nil:
+		row.Kind, row.URL = "Octane", octanePath
+	case m.RedisMemory != nil:
+		row.Kind, row.URL = "Redis", "/redis"
+	case m.Issue != nil && m.Title != "":
+		var where []string
+		if t := m.Threshold; t != nil {
+			where = append(where, fmt.Sprintf("%d times in %d min", t.Count, t.WindowMinutes))
+		}
+		if m.Project != nil && m.Project.Name != "" {
+			where = append(where, m.Project.Name)
+		}
+		if m.Environment != "" {
+			where = append(where, m.Environment)
+		}
+		row.Title, row.Full, row.Detail = classShort(m.Title), m.Title, strings.Join(where, " · ")
+	}
+	return row
+}
+
+// classShort is a PHP class name without its namespace.
+func classShort(class string) string {
+	return class[strings.LastIndex(class, `\`)+1:]
+}
+
+func triggerLabel(trigger string) string {
+	switch trigger {
+	case store.TriggerNewIssue:
+		return "new issue"
+	case store.TriggerRegression:
+		return "regression"
+	case store.TriggerQueueFailure:
+		return "failed job"
+	case store.TriggerThreshold:
+		return "threshold"
+	case store.TriggerTest:
+		return "test"
+	}
+	return trigger
+}
 
 // deliveryDue reports whether a listed delivery is about to be attempted, so
 // the page should look again in a moment.
@@ -320,18 +547,25 @@ func (h *Handler) renderChannelForm(w http.ResponseWriter, r *http.Request, stat
 		return
 	}
 	title := "New " + form.Kind + " channel"
-	var history []store.Notification
+	data := map[string]any{"Form": form, "Projects": projects, "P95Limits": store.OutgoingP95Limits}
 	if form.ID > 0 {
 		title = form.Name
-		if history, err = h.store.ListNotifications(r.Context(), store.NotificationFilter{ChannelID: form.ID, Limit: 20}); err != nil {
+		history, err := h.store.ListNotifications(r.Context(), store.NotificationFilter{ChannelID: form.ID, Limit: channelHistoryLimit + 1})
+		if err != nil {
 			h.serverError(w, err)
 			return
 		}
+		activity, err := h.store.NotificationActivity(r.Context(), form.ID, alertDays)
+		if err != nil {
+			h.serverError(w, err)
+			return
+		}
+		data["More"] = len(history) > channelHistoryLimit
+		data["History"] = deliveryRows(history[:min(len(history), channelHistoryLimit)])
+		data["Waiting"] = deliveryDue(history, time.Now())
+		data["Days"], data["Activity"], data["Chart"] = alertDays, activity, newDeliveriesChart(activity.Days)
 	}
-	pg := h.newPage(r, title, "notifications", map[string]any{
-		"Form": form, "Projects": projects, "History": history, "P95Limits": store.OutgoingP95Limits,
-		"Waiting": deliveryDue(history, time.Now()),
-	})
+	pg := h.newPage(r, title, "notifications", data)
 	pg.Flash = notificationFlash(r.URL.Query().Get("done"))
 	h.render(w, status, "notification_channel", "", pg)
 }
@@ -572,5 +806,10 @@ func (h *Handler) notificationRetry(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
-	http.Redirect(w, r, "/notifications?done=retry", http.StatusSeeOther)
+	// Back to the page the button was on.
+	to := "/notifications"
+	if channel, err := strconv.ParseInt(r.PostFormValue("channel"), 10, 64); err == nil && channel > 0 {
+		to += "/channels/" + strconv.FormatInt(channel, 10)
+	}
+	http.Redirect(w, r, to+"?done=retry", http.StatusSeeOther)
 }

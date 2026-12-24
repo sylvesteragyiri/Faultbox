@@ -298,22 +298,8 @@ func (h *Handler) parseTemplates() error {
 			}
 			return "±0"
 		},
-		"auditLabel": auditLabel,
-		"triggerLabel": func(t string) string {
-			switch t {
-			case store.TriggerNewIssue:
-				return "new issue"
-			case store.TriggerRegression:
-				return "regression"
-			case store.TriggerQueueFailure:
-				return "failed job"
-			case store.TriggerThreshold:
-				return "threshold"
-			case store.TriggerTest:
-				return "test"
-			}
-			return t
-		},
+		"auditLabel":   auditLabel,
+		"triggerLabel": triggerLabel,
 		"truncate": func(s string, n int) string {
 			if r := []rune(s); len(r) > n {
 				return string(r[:n]) + "…"
@@ -322,12 +308,7 @@ func (h *Handler) parseTemplates() error {
 		},
 		// classShort and classNamespace split a PHP class name:
 		// App\Jobs\SyncInvoice → "SyncInvoice" and "App\Jobs".
-		"classShort": func(class string) string {
-			if i := strings.LastIndex(class, `\`); i >= 0 {
-				return class[i+1:]
-			}
-			return class
-		},
+		"classShort": classShort,
 		"classNamespace": func(class string) string {
 			if i := strings.LastIndex(class, `\`); i >= 0 {
 				return class[:i]

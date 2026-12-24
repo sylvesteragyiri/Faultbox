@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/mail"
 	"net/url"
 	"slices"
@@ -530,6 +531,7 @@ type NotificationFilter struct {
 	ChannelID int64
 	Status    string
 	Limit     int
+	Offset    int
 }
 
 // ListNotifications returns history rows, newest first.
@@ -552,8 +554,8 @@ func (s *Store) ListNotifications(ctx context.Context, f NotificationFilter) ([]
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
-	args = append(args, f.Limit)
-	rows, err := s.reader.QueryContext(ctx, query+` ORDER BY h.created_at DESC, h.id DESC LIMIT ?`, args...) //nolint:gosec // G202: constant fragments, bound values
+	args = append(args, f.Limit, max(0, f.Offset))
+	rows, err := s.reader.QueryContext(ctx, query+` ORDER BY h.created_at DESC, h.id DESC LIMIT ? OFFSET ?`, args...) //nolint:gosec // G202: constant fragments, bound values
 	if err != nil {
 		return nil, err
 	}
@@ -603,22 +605,108 @@ func (s *Store) LastDeliveries(ctx context.Context) (map[int64]LastDelivery, err
 	return out, rows.Err()
 }
 
-// NotificationCounts summarises deliveries created since a time.
+// NotificationCounts summarises deliveries.
 type NotificationCounts struct {
 	Sent, Failed, Pending int64
 }
 
-// NotificationStats counts deliveries created since a time, plus every
-// delivery still pending.
-func (s *Store) NotificationStats(ctx context.Context, since time.Time) (NotificationCounts, error) {
-	var c NotificationCounts
-	err := s.reader.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(status = 'sent' AND created_at >= ?1), 0),
-		        COALESCE(SUM(status = 'failed' AND created_at >= ?1), 0),
-		        COALESCE(SUM(status = 'pending'), 0)
-		   FROM notification_history WHERE created_at >= ?1 OR status = 'pending'`, since.UnixMilli()).
-		Scan(&c.Sent, &c.Failed, &c.Pending)
-	return c, err
+// Total is every delivery, whatever became of it.
+func (c NotificationCounts) Total() int64 { return c.Sent + c.Failed + c.Pending }
+
+func (c *NotificationCounts) add(status string, n int64) {
+	switch status {
+	case NotificationSent:
+		c.Sent += n
+	case NotificationFailed:
+		c.Failed += n
+	case NotificationPending:
+		c.Pending += n
+	}
+}
+
+// NotificationDay is one day of deliveries, by the day the alert was raised.
+type NotificationDay struct {
+	Day time.Time
+	NotificationCounts
+}
+
+// NotificationActivity is what the channels sent over some days.
+type NotificationActivity struct {
+	NotificationCounts
+	Days     []NotificationDay            // oldest first, empty days included
+	Triggers map[string]int64             // alerts by trigger
+	Channels map[int64]NotificationCounts // channels without any are left out
+}
+
+// NotificationActivity totals the alerts of the last `days` days (UTC), of
+// one channel or, with channelID 0, of all of them.
+func (s *Store) NotificationActivity(ctx context.Context, channelID int64, days int) (NotificationActivity, error) {
+	first := s.now().UTC().UnixMilli()/dayMs - int64(days) + 1
+	out := NotificationActivity{
+		Days: make([]NotificationDay, days), Triggers: map[string]int64{}, Channels: map[int64]NotificationCounts{},
+	}
+	for i := range out.Days {
+		out.Days[i].Day = fromMs((first + int64(i)) * dayMs)
+	}
+	query, args := `SELECT created_at / ?, channel_id, trigger, status, COUNT(*) FROM notification_history WHERE created_at >= ?`, []any{int64(dayMs), first * dayMs}
+	if channelID > 0 {
+		query, args = query+` AND channel_id = ?`, append(args, channelID)
+	}
+	rows, err := s.reader.QueryContext(ctx, query+` GROUP BY 1, 2, 3, 4`, args...)
+	if err != nil {
+		return out, fmt.Errorf("alert activity: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			day, channel, n int64
+			trigger, status string
+		)
+		if err := rows.Scan(&day, &channel, &trigger, &status, &n); err != nil {
+			return out, fmt.Errorf("alert activity: %w", err)
+		}
+		if i := day - first; i < int64(days) {
+			out.Days[i].add(status, n)
+		}
+		out.add(status, n)
+		out.Triggers[trigger] += n
+		c := out.Channels[channel]
+		c.add(status, n)
+		out.Channels[channel] = c
+	}
+	return out, rows.Err()
+}
+
+// AlertedIssue is an issue and how many alerts it raised.
+type AlertedIssue struct {
+	ID     int64
+	Title  string // the job's class, or the exception's
+	Alerts int64
+}
+
+// AlertedIssues returns the issues that raised most alerts in the last
+// `days` days (UTC), over every channel.
+func (s *Store) AlertedIssues(ctx context.Context, days, limit int) ([]AlertedIssue, error) {
+	since := (s.now().UTC().UnixMilli()/dayMs - int64(days) + 1) * dayMs
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT i.id, COALESCE(NULLIF(i.job_name, ''), i.exception_type), a.n
+		   FROM (SELECT issue_id, COUNT(*) AS n FROM notification_history
+		          WHERE created_at >= ? AND issue_id IS NOT NULL
+		          GROUP BY issue_id ORDER BY n DESC, issue_id DESC LIMIT ?) a
+		   JOIN issues i ON i.id = a.issue_id ORDER BY a.n DESC, i.id DESC`, since, limit)
+	if err != nil {
+		return nil, fmt.Errorf("alerted issues: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []AlertedIssue
+	for rows.Next() {
+		var i AlertedIssue
+		if err := rows.Scan(&i.ID, &i.Title, &i.Alerts); err != nil {
+			return nil, fmt.Errorf("alerted issues: %w", err)
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
 }
 
 // AlertKey identifies alerts for cooldown purposes.

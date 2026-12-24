@@ -522,3 +522,19 @@ func TestSMTPMailer(t *testing.T) {
 		t.Fatal("the SMTP server got no message")
 	}
 }
+
+func TestWebhookErrorsLeaveOutTheURL(t *testing.T) {
+	t.Parallel()
+	r := newNotifyRig(t)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close() // nothing listens there any more
+	id := r.webhook("Ops", gone.URL+"/T0PSECRET", "whsec_test", nil)
+	if _, err := r.n.SendTest(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	r.flush()
+	rows := r.history(store.NotificationFilter{})
+	if len(rows) != 1 || !strings.Contains(rows[0].LastError, "webhook request failed: ") || strings.Contains(rows[0].LastError, "T0PSECRET") {
+		t.Errorf("history %+v", rows)
+	}
+}

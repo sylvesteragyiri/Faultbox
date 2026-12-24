@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/notify"
+	"github.com/sylvesteragyiri/faultbox/internal/store"
 	"github.com/sylvesteragyiri/faultbox/tests/testutil"
 )
 
@@ -269,5 +270,87 @@ func TestChannelToggleAndDelete(t *testing.T) {
 	del := a.PostForm(path+"/delete", nil, a.CSRF(path))
 	if !contains(del.Body, "Channel deleted") || a.Get(path).StatusCode != http.StatusNotFound {
 		t.Error("the channel should be deleted")
+	}
+}
+
+func TestAlertsPageListsChannelsAndDeliveries(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	_, key := testutil.NewProjectKey(t, a.Store(), "Shop")
+	a.LoginAdmin()
+	if empty := a.Get("/notifications").Body; !contains(empty, "Get alerted when something breaks") || contains(empty, `id="history"`) {
+		t.Error("without channels the page should only offer to add one")
+	}
+
+	rc := newReceiver(t)
+	rc.setStatus(http.StatusNotFound)
+	path, _ := createWebhook(t, a, "Ops", rc.URL+"/T0PSECRET", nil)
+	createWebhook(t, a, "Spare", rc.URL, url.Values{"enabled": {"0"}})
+	a.PostEvent(eventsPath, key, testutil.Stamp(testutil.Fixture(t, "type_error")))
+	flushNotifications(t, a)
+
+	page := a.Get("/notifications").Body
+	if contains(page, "T0PSECRET") || !contains(page, strings.TrimPrefix(rc.URL, "http://")) {
+		t.Error("the list should show a webhook's host, not its path")
+	}
+	for _, want := range []string{
+		"2 channels", "1 failing", `role="switch" aria-checked="true" aria-label="Ops"`, `role="switch" aria-checked="false" aria-label="Spare"`,
+		"Alerts per day, last 30 days", "1 noisiest issue", `href="/issues/1" title="TypeError">TypeError</a>`, "Shop · staging", "Last alert failed",
+	} {
+		if !contains(page, want) {
+			t.Errorf("the page should contain %q", want)
+		}
+	}
+
+	// Filters combine, and an unknown one is ignored.
+	id := strings.TrimPrefix(path, "/notifications/channels/")
+	if body := a.Get("/notifications?status=sent&channel=" + id).Body; !contains(body, "Nothing has been delivered yet") || !contains(body, "Show every channel, not only Ops") {
+		t.Error("the history should filter by channel and status")
+	}
+	if body := a.Get("/notifications?channel=2").Body; contains(body, "Shop · staging") {
+		t.Error("another channel's deliveries should be left out")
+	}
+	if body := a.Get("/notifications?channel=99&status=nope&page=x").Body; !contains(body, "Shop · staging") || contains(body, "Show every channel") {
+		t.Error("unknown filters should be ignored")
+	}
+	if body := a.Get("/notifications?page=9").Body; !contains(body, "There are no more deliveries") {
+		t.Error("a page past the end should say so")
+	}
+
+	// Retrying from the channel's page returns to it.
+	m := regexp.MustCompile(`action="(/notifications/history/\d+/retry)"`).FindStringSubmatch(a.Get(path).Body)
+	if m == nil {
+		t.Fatal("no retry button on the channel's page")
+	}
+	rc.setStatus(http.StatusOK)
+	if back := a.PostForm(m[1], url.Values{"channel": {id}}, a.CSRF(path)); !contains(back.Body, "Delivery queued again") || !contains(back.Body, "Recent deliveries") {
+		t.Errorf("retry from the channel's page: %d", back.StatusCode)
+	}
+}
+
+func TestDeliveryHistoryPages(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	a.LoginAdmin()
+	path, _ := createWebhook(t, a, "Ops", "https://hooks.example.com", url.Values{"enabled": {"0"}})
+	ctx := context.Background()
+	for i := range 51 {
+		id, err := a.Store().InsertNotification(ctx, store.Notification{ChannelID: 1, Trigger: store.TriggerTest, Subject: "Alert number " + strconv.Itoa(i) + ".", Payload: "{}"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Store().MarkNotificationSent(ctx, id, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := a.Get("/notifications?status=sent").Body, a.Get("/notifications?page=2&status=sent").Body
+	if !contains(first, "1–50, newest first") || !contains(first, "page=2&amp;status=sent#history") || contains(first, "Alert number 0.") {
+		t.Error("the first page should hold 50 and link to the next")
+	}
+	if !contains(second, "51–51, newest first") || !contains(second, "Alert number 0.") || contains(second, ">Next<") {
+		t.Error("the second page should hold the oldest one")
+	}
+	if channel := a.Get(path).Body; !contains(channel, "/notifications?channel=1#history") || contains(channel, "Alert number 30.") {
+		t.Error("the channel's page should list the latest 20 and link to the rest")
 	}
 }

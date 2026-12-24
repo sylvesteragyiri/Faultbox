@@ -1,100 +1,97 @@
 {{define "content"}}
-{{with .Data}}
+{{with .Data}}{{$f := .Form}}{{$total := len .Channels}}
 <header class="page-head">
   <div>
     <h1>Alerts</h1>
     <p class="page-sub">Where Faultbox tells you about new issues, regressions, failed jobs, spikes and failing services.</p>
   </div>
+  {{if .Channels}}
   <div class="row">
-    {{if .Channels}}
     <a class="btn" href="/notifications/channels/new?kind=webhook">{{template "icon" "plus"}}<span>Webhook channel</span></a>
     <a class="btn btn-primary" href="/notifications/channels/new?kind=email">{{template "icon" "plus"}}<span>Email channel</span></a>
-    {{end}}
   </div>
+  {{end}}
 </header>
 
-{{if and .Channels (eq .Enabled 0)}}<div class="alert alert-warn" role="status"><strong>Every channel is off.</strong> Faultbox won't send alerts until you turn one on.</div>{{end}}
+{{if .Channels}}
+{{if eq .Enabled 0}}<div class="alert alert-warn" role="status"><strong>Every channel is off.</strong> Faultbox won't send alerts until you turn one on.</div>{{end}}
 
-<section class="stats" aria-label="Delivery summary">
-  <div class="stat card"><span class="stat-icon tone-info">{{template "icon" "notifications"}}</span><span class="stat-label">Active channels</span><span class="stat-value">{{.Enabled}}</span><span class="stat-note">{{len .Channels}} in total</span></div>
-  <a class="stat card stat-link" href="/notifications?status=sent"><span class="stat-icon tone-ok">{{template "icon" "activity"}}</span><span class="stat-label">Delivered</span><span class="stat-value">{{compact .Stats.Sent}}</span><span class="stat-note">Last 24 hours</span></a>
-  <a class="stat card stat-link" href="/notifications?status=pending"><span class="stat-icon tone-warn">{{template "icon" "refresh"}}</span><span class="stat-label">Waiting</span><span class="stat-value">{{compact .Stats.Pending}}</span><span class="stat-note">Queued or retrying</span></a>
-  <a class="stat card stat-link" href="/notifications?status=failed"><span class="stat-icon tone-danger">{{template "icon" "issues"}}</span><span class="stat-label">Failed</span><span class="stat-value">{{compact .Stats.Failed}}</span><span class="stat-note">Last 24 hours, after every retry</span></a>
+<section class="request-charts job-charts" aria-label="Alerts in the last {{.Days}} days">
+  <article class="metric-chart-card">
+    {{template "delivery_chart" (dict "Activity" .Activity "Chart" .Chart "Links" true)}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head"><div><span class="metric-chart-label">Alerts in the last {{.Days}} days</span><strong class="metric-chart-value">{{compact .Activity.Total}}</strong></div></div>
+    {{if .Reasons}}<ul class="due-list" aria-label="Alerts by reason">
+      {{range .Reasons}}<li><span>{{.Name}}</span><span class="muted">{{compact .Alerts}}</span></li>{{end}}
+    </ul>{{else}}<p class="muted small">Alerts are counted here by what set them off.</p>{{end}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head"><div><span class="metric-chart-label">Most alerts</span><strong class="metric-chart-value">{{if .Noisy}}{{len .Noisy}} noisiest issue{{if ne (len .Noisy) 1}}s{{end}}{{else}}None{{end}}</strong></div></div>
+    {{if .Noisy}}<ol class="due-list" aria-label="Issues with most alerts">
+      {{range .Noisy}}<li><a class="row-text" href="/issues/{{.ID}}" title="{{.Title}}">{{classShort .Title}}</a><span class="muted">{{compact .Alerts}}</span></li>{{end}}
+    </ol>{{else}}<p class="muted small">No issue raised an alert in the last {{.Days}} days.</p>{{end}}
+  </article>
 </section>
 
-{{if .Channels}}
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>Channels</h2></div>
-  <table>
-    <thead><tr><th>Channel</th><th class="hide-sm">Scope</th><th class="hide-sm">Alerts on</th><th>Status</th><th class="hide-sm">Last alert</th><th class="num hide-sm">Actions</th></tr></thead>
+<section aria-labelledby="channels-heading">
+  <div class="table-bar project-bar">
+    <h2 id="channels-heading">{{template "icon" "notifications"}}{{$total}} channel{{if ne $total 1}}s{{end}}</h2>
+    <span class="muted small">{{if .Failing}}<strong class="error-text">{{.Failing}} failing</strong> · {{end}}{{.Enabled}} on{{if ne .Enabled $total}} · {{sub $total .Enabled}} off{{end}}</span>
+  </div>
+  <table class="row-table channel-table">
+    <thead><tr><th>Channel</th><th class="wide-col">Scope</th><th class="wide-col">Alerts on</th><th class="hide-sm">Last alert</th><th class="num hide-sm" title="In the last {{.Days}} days">Delivered</th><th class="num hide-sm" title="In the last {{.Days}} days, after every retry">Failed</th><th class="wide-col test-col"><span class="sr-only">Test</span></th><th>On</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
     <tbody>
-    {{range .Channels}}{{$last := index $.Data.Last .ID}}
-      <tr>
-        <td class="issue-cell">
-          <a class="issue-title" href="/notifications/channels/{{.ID}}">{{.Name}}</a> <span class="tag">{{.TypeLabel}}</span>
-          <div class="muted small mono truncate">{{if eq .Kind "email"}}{{join .Config.To ", "}}{{else}}{{.Config.URL}}{{end}}</div>
-          {{if $last.LastError}}<div class="only-sm small error-text">Last alert {{if eq $last.Status "failed"}}failed{{else}}is being retried{{end}}</div>{{end}}
+    {{range .Channels}}{{$c := .Channel}}
+      <tr{{if not $c.Enabled}} class="is-off"{{end}}>
+        <td class="row-cell reason-cell">
+          <div class="row-line">{{if eq $c.Kind "webhook"}}{{template "icon" "globe"}}{{else}}{{template "icon" "mail"}}{{end}}<a class="row-button" href="/notifications/channels/{{$c.ID}}">{{$c.Name}}</a><span class="muted small" title="{{.Target}}">{{$c.TypeLabel}} · {{.Target}}</span></div>
+          {{with .Last}}{{if .LastError}}<div class="error-text small">{{if eq .Status "failed"}}Last alert failed{{else}}Being retried{{end}}: {{truncate .LastError 160}}</div>{{end}}{{end}}
         </td>
-        <td class="hide-sm small">
-          {{if .ProjectID}}{{index $.Data.Names .ProjectID}}{{else}}All projects{{end}}
-          <div class="muted">{{if .Environments}}{{join .Environments ", "}}{{else}}Any environment{{end}}</div>
-        </td>
-        <td class="hide-sm">
-          {{if .OnNewIssue}}<span class="tag">new issue</span>{{end}}
-          {{if .OnRegression}}<span class="tag">regression</span>{{end}}
-          {{if .OnQueueFailure}}<span class="tag">failed job</span>{{end}}
-          {{if .ThresholdCount}}<span class="tag">{{.ThresholdCount}}+ in {{.ThresholdWindow}}m</span>{{end}}
-          {{if .OutgoingFailurePercent}}<span class="tag">host failing {{.OutgoingFailurePercent}}%+</span>{{end}}
-          {{if .OutgoingP95Ms}}<span class="tag">host p95 over {{duration .OutgoingP95Ms}}</span>{{end}}
-          {{if .WatchesOctane}}<span class="tag">Octane</span>{{end}}
-          <div class="muted small">At most one alert per issue or host every {{.Cooldown}} min</div>
-        </td>
-        <td>{{if .Enabled}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</td>
-        <td class="hide-sm small channel-last">
-          {{if $last.Status}}
-            {{if eq $last.Status "sent"}}<span class="badge badge-ok">Delivered</span>{{else if eq $last.Status "failed"}}<span class="badge badge-off">Failed</span>{{else if $last.Attempts}}<span class="badge badge-warn">Retrying</span>{{else}}<span class="badge badge-warn">Queued</span>{{end}}
-            <time class="muted nowrap" datetime="{{isoTime $last.CreatedAt}}" title="{{datetime $last.CreatedAt}}">{{timeago $last.CreatedAt}}</time>
-            {{if $last.LastError}}<div class="error-text" title="{{$last.LastError}}">{{truncate $last.LastError 90}}</div>{{end}}
-          {{else}}<span class="muted">None yet</span>{{end}}
-        </td>
-        <td class="num hide-sm">
-          <span class="row actions-row">
-            <form method="post" action="/notifications/channels/{{.ID}}/test">{{template "csrf" $.CSRF}}<button class="btn btn-sm" type="submit" aria-label="Send a test to {{.Name}}">Send test</button></form>
-            <form method="post" action="/notifications/channels/{{.ID}}/enabled">{{template "csrf" $.CSRF}}
-              {{if .Enabled}}<input type="hidden" name="enabled" value="0"><button class="btn btn-sm btn-ghost" type="submit" aria-label="Turn off {{.Name}}">Turn off</button>
-              {{else}}<input type="hidden" name="enabled" value="1"><button class="btn btn-sm btn-ghost" type="submit" aria-label="Turn on {{.Name}}">Turn on</button>{{end}}
-            </form>
-          </span>
-        </td>
+        <td class="wide-col">{{.Scope}} <div class="muted small">{{if $c.Environments}}{{join $c.Environments ", "}}{{else}}Any environment{{end}}</div></td>
+        <td class="wide-col alerts-on">{{.AlertsOn}}</td>
+        <td class="hide-sm">{{if .Last.Status}}<span class="last-run">{{template "delivery_badge" .Last}}<time class="muted small" datetime="{{isoTime .Last.CreatedAt}}" title="{{datetime .Last.CreatedAt}}">{{timeago .Last.CreatedAt}}</time></span>{{else}}<span class="muted">None yet</span>{{end}}</td>
+        <td class="num hide-sm">{{if .Counts.Sent}}{{compact .Counts.Sent}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num hide-sm">{{if .Counts.Failed}}<span class="error-text">{{compact .Counts.Failed}}</span>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="wide-col test-col"><form method="post" action="/notifications/channels/{{$c.ID}}/test">{{template "csrf" $.CSRF}}<button class="btn btn-sm" type="submit" aria-label="Send a test to {{$c.Name}}">Send test</button></form></td>
+        <td><form method="post" action="/notifications/channels/{{$c.ID}}/enabled">{{template "csrf" $.CSRF}}<input type="hidden" name="enabled" value="{{if $c.Enabled}}0{{else}}1{{end}}"><button class="switch" type="submit" role="switch" aria-checked="{{$c.Enabled}}" aria-label="{{$c.Name}}" title="{{if $c.Enabled}}Turn off{{else}}Turn on{{end}}"></button></form></td>
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
       </tr>
     {{end}}
     </tbody>
   </table>
 </section>
+
+<section id="history" aria-labelledby="history-heading"{{if .Waiting}} hx-get="{{$f.URL}}" hx-trigger="load delay:2s" hx-select="#history" hx-swap="outerHTML"{{end}}>
+  <div class="table-bar project-bar">
+    <h2 id="history-heading">{{template "icon" "send"}}Delivery history{{if $f.Channel}}<a class="btn btn-sm filter-chip" href="{{$f.AllChannelsURL}}#history" aria-label="Show every channel, not only {{$f.ChannelName}}"><span class="truncate">{{$f.ChannelName}}</span>{{template "icon" "close"}}</a>{{end}}</h2>
+    <nav class="seg" aria-label="Filter deliveries">
+      <a href="{{$f.StatusURL ""}}#history" {{if eq $f.Status ""}}aria-current="true"{{end}}>All</a>
+      <a href="{{$f.StatusURL "failed"}}#history" {{if eq $f.Status "failed"}}aria-current="true"{{end}}>Failed</a>
+      <a href="{{$f.StatusURL "pending"}}#history" {{if eq $f.Status "pending"}}aria-current="true"{{end}}>Waiting</a>
+      <a href="{{$f.StatusURL "sent"}}#history" {{if eq $f.Status "sent"}}aria-current="true"{{end}}>Delivered</a>
+    </nav>
+  </div>
+  {{if and (gt $f.Page 1) (not .History)}}<p class="card muted table-empty">There are no more deliveries. <a href="{{$f.PageURL 1}}#history">Back to the first page</a></p>
+  {{else}}{{template "delivery_rows" (dict "Rows" .History "CSRF" $.CSRF "Channel" 0 "Status" $f.Status)}}{{end}}
+  {{if and .History (or .HasNext (gt $f.Page 1))}}
+  <nav class="row-pager" aria-label="Pages">
+    <span class="muted small">{{.First}}–{{.Through}}, newest first</span>
+    <span class="row">{{if gt $f.Page 1}}<a class="btn btn-sm" href="{{$f.PageURL (sub $f.Page 1)}}#history">Previous</a>{{end}}{{if .HasNext}}<a class="btn btn-sm" href="{{$f.PageURL (add $f.Page 1)}}#history">Next</a>{{end}}</span>
+  </nav>
+  {{end}}
+</section>
 {{else}}
-<section class="card empty">
-  <span class="badge">No channels yet</span>
+<div class="empty-state">
+  <span class="empty-mark">{{template "icon" "notifications"}}</span>
   <h2>Get alerted when something breaks</h2>
-  <p class="muted">Choose where alerts go. Each channel has its own projects, environments and triggers, and you can add more later.</p>
+  <p>Choose where alerts go. Each channel has its own project, environments and triggers, and you can add more later.</p>
   <div class="choices choices-start">
     <a class="choice" href="/notifications/channels/new?kind=email&amp;provider=resend">{{template "icon" "send"}}<span><strong>Email via Resend</strong><span class="hint">Needs an API key and a verified domain.</span></span></a>
     <a class="choice" href="/notifications/channels/new?kind=email&amp;provider=smtp">{{template "icon" "mail"}}<span><strong>Email via SMTP</strong><span class="hint">Uses your own mail server or provider.</span></span></a>
     <a class="choice" href="/notifications/channels/new?kind=webhook">{{template "icon" "globe"}}<span><strong>Webhook</strong><span class="hint">Posts signed JSON to your own endpoint.</span></span></a>
   </div>
-</section>
+</div>
 {{end}}
-
-<section class="card table-wrap" id="history"{{if .Waiting}} hx-get="/notifications?status={{.Status}}" hx-trigger="load delay:2s" hx-select="#history" hx-swap="outerHTML"{{end}}>
-  <div class="section-head table-title">
-    <h2>Delivery history</h2>
-    <nav class="row seg" aria-label="Filter deliveries">
-      <a href="/notifications#history" {{if eq .Status ""}}aria-current="true"{{end}}>All</a>
-      <a href="/notifications?status=failed#history" {{if eq .Status "failed"}}aria-current="true"{{end}}>Failed</a>
-      <a href="/notifications?status=pending#history" {{if eq .Status "pending"}}aria-current="true"{{end}}>Waiting</a>
-      <a href="/notifications?status=sent#history" {{if eq .Status "sent"}}aria-current="true"{{end}}>Delivered</a>
-    </nav>
-  </div>
-  {{template "delivery_rows" (dict "Rows" .History "CSRF" $.CSRF "ShowChannel" true "Status" .Status "Limit" .Limit)}}
-</section>
 {{end}}
 {{end}}

@@ -1,36 +1,39 @@
-{{/* Delivery history rows, shared by the notifications and channel pages.
-     Expects "Rows", "CSRF", "ShowChannel", "Status" (the filter) and "Limit". */}}
+{{/* A delivery's state as a badge. Expects "Status", "Attempts" and "SentAt". */}}
+{{define "delivery_badge"}}{{if eq .Status "sent"}}<span class="badge badge-ok">Delivered</span>{{else if eq .Status "failed"}}<span class="badge badge-off">Failed</span>{{else if .Attempts}}<span class="badge badge-warn">Retrying</span>{{else}}<span class="badge badge-warn">Queued</span>{{end}}{{end}}
+
+{{/* What became of the alerts, per day. Expects "Activity", "Chart" and "Links". */}}
+{{define "delivery_chart"}}{{$a := .Activity}}
+<div class="metric-chart-head">
+  <div>{{if .Links}}<a class="metric-chart-label" href="/notifications?status=sent#history"><i class="status-success"></i>Delivered{{template "icon" "arrow"}}</a>{{else}}<span class="metric-chart-label"><i class="status-success"></i>Delivered</span>{{end}}<strong class="metric-chart-value">{{compact $a.Sent}}</strong></div>
+  <div class="metric-chart-stat" title="Queued, or waiting for another try">{{if .Links}}<a class="metric-chart-label" href="/notifications?status=pending#history"><i class="status-client"></i>Waiting{{template "icon" "arrow"}}</a>{{else}}<span class="metric-chart-label"><i class="status-client"></i>Waiting</span>{{end}}<strong class="metric-chart-value">{{compact $a.Pending}}</strong></div>
+  <div class="metric-chart-stat" title="Given up after every retry">{{if .Links}}<a class="metric-chart-label" href="/notifications?status=failed#history"><i class="status-failure"></i>Failed{{template "icon" "arrow"}}</a>{{else}}<span class="metric-chart-label"><i class="status-failure"></i>Failed</span>{{end}}<strong class="metric-chart-value{{if $a.Failed}} error-text{{end}}">{{compact $a.Failed}}</strong></div>
+</div>
+{{template "bar_chart" .Chart}}
+{{end}}
+
+{{/* Delivery history rows, shared by the Alerts and channel pages.
+     Expects "Rows", "CSRF", "Channel" (the channel's page, 0 on the Alerts
+     page) and "Status" (the filter). */}}
 {{define "delivery_rows"}}
 {{if .Rows}}
-<table>
-  <thead><tr><th>When</th>{{if .ShowChannel}}<th class="hide-sm">Channel</th>{{end}}<th>Alert</th><th>Status</th><th class="num hide-sm">Attempts</th></tr></thead>
+<table class="row-table delivery-table">
+  <thead><tr><th>Alert</th>{{if not .Channel}}<th class="hide-sm">Channel</th>{{end}}<th>Status</th><th class="num wide-col" title="How often Faultbox tried to deliver it">Tries</th><th class="hide-sm">Raised</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
   <tbody>
   {{range .Rows}}
     <tr>
-      <td class="nowrap muted"><time datetime="{{isoTime .CreatedAt}}" title="{{datetime .CreatedAt}}">{{timeago .CreatedAt}}</time></td>
-      {{if $.ShowChannel}}<td class="hide-sm small"><a href="/notifications/channels/{{.ChannelID}}">{{.ChannelName}}</a></td>{{end}}
-      <td class="issue-cell">
-        <span class="tag">{{triggerLabel .Trigger}}</span>
-        {{if .IssueID}}<a class="issue-title small" href="/issues/{{.IssueID}}">{{truncate .Subject 110}}</a>{{else}}<span class="small">{{truncate .Subject 110}}</span>{{end}}
-        {{if .LastError}}<div class="small error-text">{{.LastError}}</div>{{end}}
+      <td class="row-cell reason-cell">
+        <div class="row-line"><span class="tag">{{.Kind}}</span>{{if .URL}}<a class="row-text row-name" href="{{.URL}}" title="{{.Full}}">{{.Title}}</a>{{else}}<span class="row-text row-name" title="{{.Full}}">{{.Title}}</span>{{end}}{{with .Detail}}<span class="muted small">{{.}}</span>{{end}}<span class="muted small only-sm">{{if not $.Channel}}{{.ChannelName}} · {{end}}{{timeago .CreatedAt}}</span></div>
+        {{if .LastError}}<div class="error-text small">{{.LastError}}{{if and (eq .Status "pending") .Attempts}} <span class="muted">Next try <time datetime="{{isoTime .NextAttemptAt}}">{{datetime .NextAttemptAt}}</time></span>{{end}}</div>{{end}}
       </td>
-      <td class="nowrap">
-        {{if eq .Status "sent"}}<span class="badge badge-ok" title="{{datetime .SentAt}}">Delivered</span>
-        {{else if eq .Status "pending"}}<span class="badge badge-warn">{{if .Attempts}}Retrying{{else}}Queued{{end}}</span>{{if .Attempts}}<div class="muted small">next <time datetime="{{isoTime .NextAttemptAt}}">{{datetime .NextAttemptAt}}</time></div>{{end}}
-        {{else}}<span class="badge badge-off">Failed</span>
-          <form method="post" action="/notifications/history/{{.ID}}/retry" class="inline-form">{{template "csrf" $.CSRF}}<button class="btn-link small" type="submit">Retry</button></form>
-        {{end}}
-      </td>
-      <td class="num hide-sm">{{.Attempts}}</td>
+      {{if not $.Channel}}<td class="hide-sm channel-name"><a href="/notifications/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a></td>{{end}}
+      <td><div class="last-run"{{if not .SentAt.IsZero}} title="{{datetime .SentAt}}"{{end}}>{{template "delivery_badge" .}}{{if eq .Status "failed"}}<form method="post" action="/notifications/history/{{.ID}}/retry">{{template "csrf" $.CSRF}}{{if $.Channel}}<input type="hidden" name="channel" value="{{$.Channel}}">{{end}}<button class="btn btn-sm" type="submit" aria-label="Retry {{.Title}}">Retry</button></form>{{end}}</div></td>
+      <td class="num wide-col">{{.Attempts}}</td>
+      <td class="hide-sm"><time class="muted" datetime="{{isoTime .CreatedAt}}" title="{{datetime .CreatedAt}}">{{timeago .CreatedAt}}</time></td>
+      <td class="open-col">{{if .URL}}<span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span>{{end}}</td>
     </tr>
   {{end}}
   </tbody>
-  {{if eq (len .Rows) .Limit}}<tfoot><tr><td colspan="5" class="muted small">The latest {{.Limit}} deliveries.</td></tr></tfoot>{{end}}
 </table>
-{{else if eq .Status "failed"}}<p class="muted table-empty">No failed deliveries.</p>
-{{else if eq .Status "pending"}}<p class="muted table-empty">Nothing is waiting to be delivered.</p>
-{{else if eq .Status "sent"}}<p class="muted table-empty">Nothing has been delivered yet.</p>
-{{else}}
-<p class="muted table-empty">No deliveries yet. Alerts appear here as soon as a channel fires.</p>
+{{else}}<p class="card muted table-empty">{{if eq .Status "failed"}}No failed deliveries.{{else if eq .Status "pending"}}Nothing is waiting to be delivered.{{else if eq .Status "sent"}}Nothing has been delivered yet.{{else}}No deliveries yet. Alerts appear here as soon as a channel fires.{{end}}</p>
 {{end}}
 {{end}}

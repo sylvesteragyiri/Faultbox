@@ -84,6 +84,7 @@ func TestDashboardPerformance(t *testing.T) {
 	}
 	seeded := time.Since(start)
 	seedTelemetry(t, st, projectIDs, now, events/10)
+	seedAlerts(t, st, projectIDs[0], now, min(5000, events/10))
 	seedCache(t, st, projectIDs[0], now)
 	seedOutgoing(t, st, projectIDs[0], now)
 	seedRequests(t, st, projectIDs[0], now)
@@ -143,6 +144,10 @@ func TestDashboardPerformance(t *testing.T) {
 		"/app-notifications?sort=name&q=mail",
 		"/mail",
 		"/mail?runs=failed&sort=rate&q=mail1",
+		"/notifications",
+		"/notifications?status=failed&page=5",
+		"/notifications?channel=1&page=20",
+		"/notifications/channels/1",
 		"/cache",
 		"/cache?range=7d&sort=misses",
 		"/cache?sort=hit_rate&store=redis&q=section1",
@@ -320,6 +325,34 @@ func seedQueries(t *testing.T, st *store.Store, projectID int64, now time.Time) 
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+
+// seedAlerts stores a channel's n deliveries over 30 days, a quarter failed.
+func seedAlerts(t *testing.T, st *store.Store, projectID int64, now time.Time, n int) {
+	t.Helper()
+	ctx := context.Background()
+	id, err := st.CreateChannel(ctx, store.Channel{Name: "Ops", Kind: store.ChannelWebhook, Enabled: true, Config: store.ChannelConfig{URL: "https://hooks.example.com/x"}, OnNewIssue: true, Cooldown: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.SetClock(time.Now)
+	for i := range n {
+		at := now.Add(-time.Duration(n-i) * 29 * 24 * time.Hour / time.Duration(n))
+		st.SetClock(func() time.Time { return at })
+		alert, err := st.InsertNotification(ctx, store.Notification{ChannelID: id, IssueID: int64(i%50 + 1), ProjectID: projectID, Trigger: store.TriggerNewIssue,
+			Subject: "[Faultbox] New issue", Payload: `{"title":"RuntimeException","issue":{"id":1,"message":"` + strings.Repeat("x", 500) + `"}}`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i%4 == 0 {
+			err = st.MarkNotificationFailed(ctx, alert, 6, "webhook answered 503 Service Unavailable")
+		} else {
+			err = st.MarkNotificationSent(ctx, alert, 1)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 // seedTelemetry stores n each of job runs, commands, notifications and mail
 // over 30 days, a quarter of them failed, and a day of checks for 10 Redis

@@ -765,7 +765,21 @@ fieldset .check input { flex: none; margin-top: .12rem; }
 .plain-list { margin: 0; padding-left: 1.1rem; display: grid; gap: .45rem; color: var(--text-2); }
 .danger-zone { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); }
 .narrow-wide { max-width: 760px; }
-.channel-last { max-width: 34ch; }
+.channel-form { display: grid; gap: 1rem; min-width: 0; }
+.channel-form > * { min-width: 0; }
+/* The cards are the frames, so the groups in them need none. */
+.channel-form fieldset { min-width: 0; padding: 0; border: 0; border-radius: 0; }
+.channel-form fieldset > legend { margin-bottom: .6rem; padding: 0; font-size: .86rem; font-weight: 600; }
+.channel-form fieldset + fieldset { margin-top: .5rem; }
+.channel-form .card { gap: .9rem; }
+.channel-form .card > h2:first-child { margin-bottom: .2rem; }
+/* An on/off control that posts a form. The knob's place says it without color. */
+.switch { position: relative; display: block; width: 32px; height: 18px; padding: 0; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-3); cursor: pointer; transition: background .15s var(--ease), border-color .15s var(--ease); }
+.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform .15s var(--ease), background .15s var(--ease); }
+.switch::after { content: ""; position: absolute; inset: -9px -8px; } /* a larger target */
+.switch[aria-checked="true"] { border-color: var(--accent); background: var(--accent); }
+.switch[aria-checked="true"]::before { transform: translateX(14px); background: var(--accent-text); }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .plain-list + p { margin-top: .85rem; }
 /* Option cards: links, or labels around a radio button. */
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: .65rem; }
@@ -1416,10 +1430,23 @@ a.row-text:focus-visible::after, .issue-name:focus-visible::after, .row-button:f
 .row-table tbody .reason-cell { padding-block: .5rem; white-space: normal; }
 .row-table .reason { font-size: .78rem; }
 .last-run { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+:is(.channel-table, .delivery-table) :is(form, .channel-name a) { position: relative; z-index: 1; } /* above the row's link */
+.channel-table .alerts-on { min-width: 190px; color: var(--text-2); white-space: normal; }
+:is(.channel-table, .delivery-table) .row-line { flex-wrap: wrap; gap: .1rem .6rem; }
+.delivery-table .row-line > :is(.row-text, .muted) { flex: 0 1 auto; max-width: 100%; }
+.channel-table .row-line > .muted { flex: 1 0 100%; overflow-wrap: anywhere; } /* where it goes, under its name */
+@media (min-width: 1121px) and (max-width: 1400px) {
+  .channel-table :is(.test-col, .open-col) { display: none; }
+  .channel-table .last-run { flex-direction: column; align-items: flex-start; gap: .1rem; }
+}
+.channel-table .is-off :is(.row-button, .alerts-on) { color: var(--muted); }
+.channel-name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.filter-chip { max-width: 220px; font-weight: 500; }
+.table-bar h2 .filter-chip .icon { width: 12px; height: 12px; flex: none; }
 .table-foot { margin: .5rem 0 0; }
 .row-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-top: .5rem; }
-#job-tables, #schedule-tables, #table, #runs { scroll-margin-top: 1rem; }
-@media (max-width: 860px) { #job-tables, #schedule-tables, #table, #runs { scroll-margin-top: 6.5rem; } } /* below the sticky menu */
+#job-tables, #schedule-tables, #table, #runs, #history { scroll-margin-top: 1rem; }
+@media (max-width: 860px) { #job-tables, #schedule-tables, #table, #runs, #history { scroll-margin-top: 6.5rem; } } /* below the sticky menu */
 @media (max-width: 1120px) {
   .row-table .wide-col, .row-table .open-col { display: none; }
   .row-table th { white-space: normal; }

@@ -3,7 +3,7 @@
 <header class="page-head">
   <div>
     <p class="crumbs"><a href="/notifications">Alerts</a> /</p>
-    <h1>{{if $f.ID}}{{$f.Name}}{{else}}New {{if eq $f.Kind "email"}}email{{else}}webhook{{end}} channel{{end}}</h1>
+    <h1>{{if $f.ID}}{{$f.Name}} {{if $f.Enabled}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}{{else}}New {{if eq $f.Kind "email"}}email{{else}}webhook{{end}} channel{{end}}</h1>
     <p class="page-sub">{{if eq $f.Kind "email"}}Sends plain-text email through Resend or your own SMTP server.{{else}}POSTs a signed JSON payload to your endpoint.{{end}}</p>
   </div>
   {{if $f.ID}}
@@ -13,17 +13,23 @@
   {{end}}
 </header>
 
-<div class="grid-2 grid-wide-left channel-editor">
-  <form class="card stack" method="post" action="{{if $f.ID}}/notifications/channels/{{$f.ID}}{{else}}/notifications/channels{{end}}">
+<div class="home-layout channel-editor">
+  <div class="home-main">
+  <form class="channel-form" method="post" action="{{if $f.ID}}/notifications/channels/{{$f.ID}}{{else}}/notifications/channels{{end}}">
     {{template "csrf" .CSRF}}
     <input type="hidden" name="kind" value="{{$f.Kind}}">
     {{template "form_error" $f.Error}}
 
+    <section class="card stack">
+    <h2>Channel</h2>
     <label>Name
       <input type="text" name="name" value="{{$f.Name}}" maxlength="100" required placeholder="{{if eq $f.Kind "email"}}On-call email{{else}}Ops webhook{{end}}">
     </label>
     <label class="check"><input type="checkbox" name="enabled" value="1" {{if $f.Enabled}}checked{{end}}> Channel is on</label>
+    </section>
 
+    <section class="card stack">
+    <h2>{{if eq $f.Kind "email"}}Email{{else}}Endpoint{{end}}</h2>
     {{if eq $f.Kind "email"}}
     <fieldset>
       <legend>Send with</legend>
@@ -81,17 +87,15 @@
       </label>
     </fieldset>
     {{else}}
-    <fieldset>
-      <legend>Endpoint</legend>
       <label>URL
         <input type="url" name="url" value="{{$f.URL}}" required placeholder="https://hooks.example.com/faultbox">
       </label>
       <span class="hint">Faultbox sends a JSON POST with a 10-second timeout and doesn't follow redirects. Any 2xx response counts as delivered.{{if not $f.ID}} A signing secret is generated when you save, and shown once.{{end}}</span>
-    </fieldset>
     {{end}}
+    </section>
 
-    <fieldset>
-      <legend>Scope</legend>
+    <section class="card stack">
+      <h2>Scope</h2>
       <div class="form-grid">
         <label>Project
           <select name="project">
@@ -104,10 +108,12 @@
         </label>
       </div>
       <span class="hint">Leave environments empty to hear about every environment.</span>
-    </fieldset>
+    </section>
 
+    <section class="card stack">
+    <h2>Alert when</h2>
     <fieldset>
-      <legend>Alert when</legend>
+      <legend>Issues</legend>
       <label class="check"><input type="checkbox" name="on_new_issue" value="1" {{if $f.OnNewIssue}}checked{{end}}> A new issue is detected</label>
       <label class="check"><input type="checkbox" name="on_regression" value="1" {{if $f.OnRegression}}checked{{end}}> A resolved issue happens again</label>
       <label class="check"><input type="checkbox" name="on_queue_failure" value="1" {{if $f.OnQueueFailure}}checked{{end}}> A queued job fails for good (terminal or manual, not retries)</label>
@@ -123,7 +129,7 @@
     </fieldset>
 
     <fieldset>
-      <legend>Alert when a service your app calls is in trouble</legend>
+      <legend>A service your app calls is in trouble</legend>
       <div class="form-grid">
         <label>Failure rate (%)
           <input type="number" name="outgoing_failure_percent" value="{{$f.OutgoingPercent}}" min="0" max="100">
@@ -145,7 +151,7 @@
     </fieldset>
 
     <fieldset>
-      <legend>Alert when Laravel Octane is in trouble</legend>
+      <legend>Laravel Octane is in trouble</legend>
       <label class="check"><input type="checkbox" name="octane_stuck" value="1" {{if $f.OctaneStuck}}checked{{end}}> A request or stream runs past its limit (30 seconds by default)</label>
       <label class="check"><input type="checkbox" name="octane_saturated" value="1" {{if $f.OctaneSaturated}}checked{{end}}> Every worker of a host is busy, two minutes in a row</label>
       <label class="check"><input type="checkbox" name="octane_leak" value="1" {{if $f.OctaneLeak}}checked{{end}}> A worker's memory keeps climbing</label>
@@ -156,13 +162,15 @@
       <span class="hint">Checked every minute, per project and environment, using the reports on the <a href="/octane">Octane</a> page. Apps without Octane never trigger these.</span>
     </fieldset>
 
-    <fieldset>
-      <legend>Noise control</legend>
+    </section>
+
+    <section class="card stack">
+      <h2>Noise control</h2>
       <label>Cooldown (minutes)
         <input type="number" name="cooldown" value="{{$f.Cooldown}}" min="1" max="10080" required>
         <span class="hint">After an alert, the same issue and trigger stay quiet on this channel for this long, so a burst of 1,000 events sends one alert. A host, route or Octane problem is reported once until it recovers, then at most once per cooldown.</span>
       </label>
-    </fieldset>
+    </section>
 
     <div class="row">
       <button class="btn btn-primary" type="submit">{{if $f.ID}}Save channel{{else}}Create channel{{end}}</button>
@@ -171,20 +179,43 @@
     </div>
   </form>
 
-  <div class="stack">
+  {{if $f.ID}}
+  {{if eq $f.Kind "webhook"}}
+  <section class="card">
+    <h2>Signing secret</h2>
+    <div class="action-row">
+      <p class="muted">Shown once when it was made. A new one replaces it immediately.</p>
+      <form method="post" action="/notifications/channels/{{$f.ID}}/secret" data-confirm="Generate a new signing secret? The current one stops working immediately.">
+        {{template "csrf" .CSRF}}<button class="btn" type="submit">Rotate secret</button>
+      </form>
+    </div>
+  </section>
+  {{end}}
+  <section class="card">
+    <h2>Delete channel</h2>
+    <div class="action-row">
+      <p class="muted">Removes the channel and its delivery history. To pause it, turn it off instead.</p>
+      <form method="post" action="/notifications/channels/{{$f.ID}}/delete" data-confirm="Delete this channel and its delivery history?">
+        {{template "csrf" .CSRF}}<button class="btn btn-danger" type="submit">Delete channel</button>
+      </form>
+    </div>
+  </section>
+  {{end}}
+  </div>
+
+  <div class="home-side">
     {{if $f.ID}}
-    <section class="card" id="last-delivery"{{if .Data.Waiting}} hx-get="/notifications/channels/{{$f.ID}}" hx-trigger="load delay:2s" hx-select="#last-delivery" hx-select-oob="#history" hx-swap="outerHTML"{{end}}>
+    <section class="card" id="last-delivery"{{if .Data.Waiting}} hx-get="/notifications/channels/{{$f.ID}}" hx-trigger="load delay:2s" hx-select="#last-delivery" hx-select-oob="#history,#channel-activity" hx-swap="outerHTML"{{end}}>
       <h2>Last delivery</h2>
-      <div class="stack-sm small" role="status">
+      <div class="small" role="status">
       {{with .Data.History}}{{with index . 0}}
-        <div class="row">
-          {{if eq .Status "sent"}}<span class="badge badge-ok">Delivered</span>{{else if eq .Status "failed"}}<span class="badge badge-off">Failed</span>{{else if .Attempts}}<span class="badge badge-warn">Retrying</span>{{else}}<span class="badge badge-warn">Sending</span>{{end}}
-          <span class="tag">{{triggerLabel .Trigger}}</span>
-          <time class="muted" datetime="{{isoTime .CreatedAt}}" title="{{datetime .CreatedAt}}">{{timeago .CreatedAt}}</time>
-        </div>
+        <div class="last-run">{{template "delivery_badge" .}}<span class="muted">{{.Kind}} · <time datetime="{{isoTime .CreatedAt}}" title="{{datetime .CreatedAt}}">{{timeago .CreatedAt}}</time></span></div>
         {{if .LastError}}<div class="error-text">{{.LastError}}</div>{{end}}
       {{end}}{{else}}<span class="muted">Nothing sent yet. Send a test to check that this channel delivers.</span>{{end}}
       </div>
+    </section>
+    <section class="metric-chart-card" id="channel-activity" aria-label="Alerts in the last {{.Data.Days}} days">
+      {{template "delivery_chart" (dict "Activity" .Data.Activity "Chart" .Data.Chart "Links" false)}}
     </section>
     {{end}}
     {{if eq $f.Kind "email"}}
@@ -211,11 +242,6 @@
       <h2>Verifying requests</h2>
       <p class="small">Each request carries <code>X-Faultbox-Timestamp</code> and <code>X-Faultbox-Signature: sha256=…</code>, an HMAC-SHA256 of <code>timestamp + "." + body</code> keyed with the channel secret. Compare it in constant time and reject old timestamps.</p>
       <p class="small">Other headers: <code>X-Faultbox-Event</code> (the trigger) and <code>X-Faultbox-Delivery</code> (a unique ID for de-duplicating retries).</p>
-      {{if $f.ID}}
-      <form method="post" action="/notifications/channels/{{$f.ID}}/secret" data-confirm="Generate a new signing secret? The current one stops working immediately.">
-        {{template "csrf" .CSRF}}<button class="btn" type="submit">Rotate secret</button>
-      </form>
-      {{end}}
     </section>
     {{end}}
     <section class="card">
@@ -226,22 +252,16 @@
         <li>Every attempt is recorded in the delivery history.</li>
       </ul>
     </section>
-    {{if $f.ID}}
-    <section class="card danger-zone">
-      <h2>Delete channel</h2>
-      <p class="small muted">Removes the channel and its delivery history.</p>
-      <form method="post" action="/notifications/channels/{{$f.ID}}/delete" data-confirm="Delete this channel and its delivery history?">
-        {{template "csrf" .CSRF}}<button class="btn btn-danger" type="submit">Delete channel</button>
-      </form>
-    </section>
-    {{end}}
   </div>
 </div>
 
 {{if $f.ID}}
-<section class="card table-wrap" id="history">
-  <div class="section-head table-title"><h2>Recent deliveries</h2></div>
-  {{template "delivery_rows" (dict "Rows" .Data.History "CSRF" .CSRF "ShowChannel" false "Status" "" "Limit" 20)}}
+<section id="history" aria-labelledby="history-heading">
+  <div class="table-bar project-bar">
+    <h2 id="history-heading">{{template "icon" "send"}}Recent deliveries</h2>
+    {{if .Data.More}}<a class="small" href="/notifications?channel={{$f.ID}}#history">All deliveries</a>{{end}}
+  </div>
+  {{template "delivery_rows" (dict "Rows" .Data.History "CSRF" .CSRF "Channel" $f.ID "Status" "")}}
 </section>
 {{end}}
 {{end}}

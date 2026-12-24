@@ -8,6 +8,8 @@ Open **Alerts** and choose an email or webhook channel. Each channel has its own
 
 Choose **Save and send test** to check that it works.
 
+To pause a channel, use its **On** switch on the Alerts page. It keeps its settings and history.
+
 > **Set `FAULTBOX_PUBLIC_URL`** on the server, or the links in your alerts won't point to the right address.
 
 ## Email
@@ -54,7 +56,7 @@ After an alert, the same issue and trigger stay quiet on that channel for the **
 
 ## When delivery fails
 
-Faultbox tries again after 30 seconds, 2 minutes, 10 minutes, 30 minutes and 2 hours, then marks the alert as failed. The Alerts page keeps a history and shows the reason.
+Faultbox tries again after 30 seconds, 2 minutes, 10 minutes, 30 minutes and 2 hours, then marks the alert as failed. The Alerts page keeps a history, shows the reason and lets you retry. Its charts cover the last 30 days: what was delivered, why alerts fired, and which issues raised the most.
 
 ## Webhooks
 

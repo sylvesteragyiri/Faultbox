@@ -19,6 +19,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -80,6 +81,12 @@ func (n *Notifier) sendWebhook(ctx context.Context, c store.Channel, secret []by
 		return permanent(err)
 	}
 	if err != nil {
+		// The history shows this error. Without the wrapper that quotes the
+		// URL: its path often holds a token.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return fmt.Errorf("webhook request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
