@@ -59,7 +59,7 @@ func TestFailuresAreGroupedByReason(t *testing.T) {
 	}
 
 	cmds := a.Get("/commands").Body
-	if strings.Count(cmds, `<td class="reason-cell">`) != 2 || !contains(cmds, `<td class="num"><strong>2</strong></td>`) {
+	if strings.Count(cmds, `<td class="row-cell reason-cell">`) != 2 || !contains(cmds, `<td class="num"><strong>2</strong></td>`) {
 		t.Error("commands: want two reasons, one of them twice")
 	}
 	if !contains(cmds, "No error message was reported.") || !contains(cmds, "exit 2") {
@@ -105,8 +105,6 @@ func TestTelemetryTablesSearchAndSort(t *testing.T) {
 	order("/mail", "EmailOTP", "InvoiceReceipt")
 	order("/mail?sort=rate", "InvoiceReceipt", "EmailOTP") // 1 of 1 against 3 of 7
 	order("/mail?sort=bogus", "EmailOTP", "InvoiceReceipt")
-	order("/commands", "app:sync-orders", "app:report")
-	order("/commands?sort=slowest", "app:report", "app:sync-orders")
 
 	// Links keep the state they don't change.
 	page := a.Get("/mail?range=7d&q=otp&sort=rate&runs=failed").Body
@@ -118,6 +116,55 @@ func TestTelemetryTablesSearchAndSort(t *testing.T) {
 		if !contains(page, want) {
 			t.Errorf("mail page is missing %q", want)
 		}
+	}
+}
+
+func TestCommandsPage(t *testing.T) {
+	t.Parallel()
+	a := seedDeliveries(t)
+	body := a.Get("/commands").Body
+	for _, want := range []string{
+		`<strong class="metric-chart-value">4</strong>`, "3 (75%)", "Up to 9 s", "Average: 2.3 s · Slowest: 9 s", // figures and tooltips
+		"</svg>3 commands</h2>", `aria-sort="descending" title="Exit code other than 0"><a id="sort-failing"`,
+		`<span class="badge badge-off">exit 2</span>`, `<span class="muted">exit 0</span>`, "Deadlock found", "Shop · production",
+	} {
+		if !contains(body, want) {
+			t.Errorf("the page is missing %q", want)
+		}
+	}
+	if contains(body, "p95") {
+		t.Error("commands have no p95, so the page shouldn't show one")
+	}
+
+	order := func(path, first, second string) {
+		t.Helper()
+		body := a.Get(path).Body
+		i, j := strings.Index(body, `title="`+first+`"`), strings.Index(body, `title="`+second+`"`)
+		if i < 0 || j < 0 || i > j {
+			t.Errorf("%s: want %s before %s (%d, %d)", path, first, second, i, j)
+		}
+	}
+	order("/commands", "app:sync-orders", "app:report")
+	order("/commands?sort=nonsense&dir=up", "app:sync-orders", "app:report")
+	order("/commands?sort=slowest", "app:report", "app:sync-orders")
+	order("/commands?sort=slowest&dir=asc", "app:sync-orders", "app:report")
+	order("/commands?sort=command", "app:prune", "app:report")
+
+	// Links and the search keep the state they don't change.
+	body = a.Get("/commands?range=7d&q=APP&sort=total&runs=all").Body
+	for _, want := range []string{
+		`href="/commands?q=APP&amp;range=14d&amp;runs=all&amp;sort=total"`,
+		`href="/commands?dir=asc&amp;q=APP&amp;range=7d&amp;runs=all&amp;sort=total"`,
+		`href="/commands?q=APP&amp;range=7d&amp;sort=total#runs"`,
+		`<input type="hidden" name="runs" value="all">`, `<input type="hidden" name="sort" value="total">`, "Recent runs",
+	} {
+		if !contains(body, want) {
+			t.Errorf("the page is missing %q", want)
+		}
+	}
+	body = a.Get("/commands?q=" + url.QueryEscape(`%<b>`)).Body
+	if !contains(body, "Nothing matches “%&lt;b&gt;”") || !contains(body, "</svg>0 commands</h2>") || !contains(body, "Why commands failed") {
+		t.Error("a search without results should say so, escaped, and narrow only its own table")
 	}
 }
 
@@ -173,12 +220,12 @@ func TestTelemetryPagesKeepTheRangePickerWhenARangeIsEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.LoginAdmin()
-	for _, path := range []string{"/mail", "/commands"} {
-		if !contains(a.Get(path).Body, `id="stats-rows"`) {
+	for path, rows := range map[string]string{"/mail": `id="stats-rows"`, "/commands": `id="table-results"`} {
+		if !contains(a.Get(path).Body, rows) {
 			t.Errorf("%s should show the older data", path)
 		}
 		short := a.Get(path + "?range=7d").Body
-		if !contains(short, `id="range-nav"`) || contains(short, "Nothing yet") || contains(short, `id="stats-rows"`) {
+		if !contains(short, `id="range-nav"`) || contains(short, "Nothing yet") || contains(short, rows) {
 			t.Errorf("%s?range=7d: an empty range must not look like a page that never had data", path)
 		}
 	}

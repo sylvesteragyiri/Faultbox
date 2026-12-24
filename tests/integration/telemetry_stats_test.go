@@ -146,12 +146,16 @@ func TestStatsQuery(t *testing.T) {
 		{store.StatsQuery{Limit: 50, Sort: "nonsense"}, []string{"app:busy_one", "app:broken", "app:slow"}},
 		{store.StatsQuery{Limit: 50, Sort: store.SortSlowest}, []string{"app:slow", "app:broken", "app:busy_one"}},
 		{store.StatsQuery{Limit: 1, Sort: store.SortBusiest}, []string{"app:busy_one"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortBusiest, Asc: true}, []string{"app:broken", "app:slow", "app:busy_one"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortCommand, Asc: true}, []string{"app:broken", "app:busy_one", "app:slow"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortTotal}, []string{"app:slow", "app:busy_one", "app:broken"}},
+		{store.StatsQuery{Limit: 50, Sort: store.SortMax, Asc: true}, []string{"app:busy_one", "app:broken", "app:slow"}},
 		{store.StatsQuery{Limit: 50, Search: "BRO"}, []string{"app:broken"}},
 		{store.StatsQuery{Limit: 50, Search: "_"}, []string{"app:busy_one"}}, // not a wildcard
 		{store.StatsQuery{Limit: 50, Search: `\`}, nil},
 		{store.StatsQuery{Limit: 50, Search: `' OR 1=1 --`}, nil},
 	} {
-		stats, err := st.CommandStats(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30, tt.q)
+		stats, total, err := st.CommandStats(ctx, store.TelemetryScope{ProjectID: shop.ID}, 30, tt.q)
 		if err != nil {
 			t.Fatalf("%+v: %v", tt.q, err)
 		}
@@ -162,10 +166,64 @@ func TestStatsQuery(t *testing.T) {
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%+v = %v, want %v", tt.q, got, tt.want)
 		}
+		if tt.q.Limit == 1 && total != 3 || tt.q.Limit > 1 && total != len(tt.want) {
+			t.Errorf("%+v matched %d", tt.q, total)
+		}
 	}
 	rate, err := st.DeliveryStats(ctx, store.MailDeliveries, store.TelemetryScope{}, 30, store.StatsQuery{Limit: 50, Sort: store.SortRate, Search: "smtp"})
 	if err != nil || len(rate) != 3 || rate[0].Name != "app:broken" || rate[2].Name != "app:slow" {
 		t.Errorf("by failure rate = %+v, %v", rate, err)
+	}
+}
+
+func TestCommandStatsDescribeTheirScope(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := testutil.OpenStore(t)
+	now := time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
+	st.SetClock(func() time.Time { return now })
+	shop, _ := testutil.NewProjectKey(t, st, "Shop")
+	billing, _ := testutil.NewProjectKey(t, st, "Billing")
+	run := func(project int64, env, command string, exit int, ms int64, ago time.Duration) {
+		ingestBatch(t, st, project, store.TelemetryBatch{Commands: []store.NewCommandRun{
+			{UUID: testutil.NewEventID(), Environment: env, Command: command, ExitCode: exit, DurationMs: ms, StartedAt: now.Add(-ago)}}})
+	}
+	run(shop.ID, "production", "sync", 0, 100, 25*time.Hour)
+	run(shop.ID, "production", "sync", 255, 300, 3*time.Hour)
+	run(shop.ID, "staging", "sync", -1, 50, 2*time.Hour)
+	run(billing.ID, "production", "sync", 0, 7000, time.Hour)
+	run(shop.ID, "production", "old", 0, 100, 8*24*time.Hour) // outside 7 days
+
+	for _, tc := range []struct {
+		sc         store.TelemetryScope
+		runs, exit int64
+		ago        time.Duration
+	}{
+		{store.TelemetryScope{}, 4, 0, time.Hour},
+		{store.TelemetryScope{ProjectID: shop.ID}, 3, -1, 2 * time.Hour},
+		{store.TelemetryScope{ProjectID: shop.ID, Environment: "production"}, 2, 255, 3 * time.Hour},
+	} {
+		stats, total, err := st.CommandStats(ctx, tc.sc, 7, store.StatsQuery{Limit: 50, Sort: store.SortLastRun})
+		if err != nil || total != 1 || len(stats) != 1 {
+			t.Fatalf("%+v: %+v, %d, %v", tc.sc, stats, total, err)
+		}
+		if c := stats[0]; c.Runs != tc.runs || int64(c.LastExit) != tc.exit || !c.LastAt.Equal(now.Add(-tc.ago)) {
+			t.Errorf("%+v: the last run should be of this scope: %+v", tc.sc, c)
+		}
+	}
+	sc := store.TelemetryScope{ProjectID: shop.ID, Environment: "production"}
+	trend, err := st.CommandTrend(ctx, sc, 7)
+	if err != nil || len(trend) != 7 {
+		t.Fatalf("trend = %+v, %v", trend, err)
+	}
+	if d := trend[6]; d.Runs != 1 || d.Failed != 1 || d.AvgMs() != 300 || d.MaxMs != 300 || !d.Day.Equal(now.Truncate(24*time.Hour)) {
+		t.Errorf("today = %+v", d)
+	}
+	if d := trend[0]; d.Runs != 0 || d.AvgMs() != 0 || d.Day.IsZero() {
+		t.Errorf("a day without runs = %+v", d)
+	}
+	if sum, err := st.CommandSummary(ctx, sc, 7); err != nil || sum.Runs != 2 || sum.Failed != 1 || sum.AvgMs() != 200 || sum.MaxMs != 300 {
+		t.Errorf("summary = %+v, %v", sum, err)
 	}
 }
 

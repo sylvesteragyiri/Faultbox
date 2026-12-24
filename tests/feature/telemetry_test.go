@@ -108,11 +108,11 @@ func TestTelemetryMailAndCommands(t *testing.T) {
 		t.Error("the failing command should come first")
 	}
 	failed := a.Get("/commands?runs=failed").Body
-	if !contains(failed, "Recent failed runs") || contains(failed, `<span class="mono">app:sync-orders</span>`) || !contains(failed, `<span class="mono">migrate</span>`) {
+	if !contains(failed, "Recent failed runs") || contains(failed, `<span class="row-text">app:sync-orders</span>`) || !contains(failed, `<span class="row-text">migrate</span>`) {
 		t.Error("the failed-runs list should show migrate only")
 	}
 	all := a.Get("/commands?runs=all").Body
-	if strings.Count(all, `<span class="mono">app:sync-orders</span>`) != 2 {
+	if strings.Count(all, `<span class="row-text">app:sync-orders</span>`) != 2 {
 		t.Error("the all-runs list should show both sync-orders runs")
 	}
 }

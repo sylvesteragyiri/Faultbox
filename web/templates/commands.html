@@ -5,87 +5,96 @@
     <h1>Commands</h1>
     <p class="page-sub">Artisan commands your app ran{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, including scheduled ones. Long-running workers are left out.</p>
   </div>
-  {{if or .Summary.Runs (ne .Range 30)}}{{template "range_nav" $f}}{{end}}
+  {{if or .Summary.Runs (ne $f.Days 30)}}{{template "range_nav" $f}}{{end}}
 </header>
 
 {{if .Summary.Runs}}
-<div class="telemetry-top">
-  <section class="stats stats-four" aria-label="Summary">
-    <div class="stat card"><span class="stat-icon">{{template "icon" "terminal"}}</span><span class="stat-label">Runs</span><span class="stat-value">{{compact .Summary.Runs}}</span><span class="stat-note">{{.Summary.Commands}} different command{{if ne .Summary.Commands 1}}s{{end}}</span></div>
-    <div class="stat card"><span class="stat-icon{{if .Summary.Failed}} tone-danger{{end}}">{{template "icon" "issues"}}</span><span class="stat-label">Failed</span><span class="stat-value">{{compact .Summary.Failed}}</span><span class="stat-note">Exit code other than 0</span></div>
-    <div class="stat card"><span class="stat-icon">{{template "icon" "activity"}}</span><span class="stat-label">Failure rate</span><span class="stat-value">{{.Summary.FailurePercent}}%</span><span class="stat-note">Of every run</span></div>
-    <div class="stat card"><span class="stat-icon">{{template "icon" "clock"}}</span><span class="stat-label">Average run</span><span class="stat-value">{{duration .Summary.AvgMs}}</span><span class="stat-note">Across every run</span></div>
-  </section>
-  {{template "chart_pair" (dict "First" (index .Charts 0) "FirstTitle" "Succeeded per day" "Second" (index .Charts 1) "SecondTitle" "Failed per day" "SecondNote" "Own scale")}}
+<section class="request-charts query-charts" aria-label="Command metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Runs</span><strong class="metric-chart-value">{{compact .Summary.Runs}}</strong></div>
+      <div class="metric-chart-stat" title="{{.Summary.Failed}} of {{.Summary.Runs}} runs"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact .Summary.Failed}} ({{.Summary.FailurePercent}}%)</strong></div>
+    </div>
+    {{template "bar_chart" .RunsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">Up to {{duration .Summary.MaxMs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgMs}}</strong></div>
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
+</section>
+
+<div class="table-bar">
+  <h2 id="table-count">{{template "icon" "terminal"}}{{.Total}} {{if eq .Total 1}}command{{else}}commands{{end}}</h2>
+  <div class="row" id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search commands")}}</div>
 </div>
 
-<section class="card table-wrap">
-  <div class="section-head table-title"><h2>By command</h2>{{template "stats_tools" (dict "Form" $f "Search" "Search commands")}}</div>
+<div id="table-results">
   {{if .Stats}}
-  <table id="stats-rows">
-    <thead><tr><th>Command</th><th class="num">Runs</th><th class="num">Failed</th><th class="num hide-sm">Average</th><th class="num hide-sm">Slowest</th><th class="wide-col">Last run</th></tr></thead>
+  <table class="row-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" false)}}
     <tbody>
     {{range .Stats}}
       <tr>
-        <td class="issue-cell"><span class="issue-title mono">{{.Command}}</span></td>
+        <td class="row-cell"><div class="row-line"><span class="row-text row-name" title="{{.Command}}">{{.Command}}</span></div></td>
         <td class="num">{{compact .Runs}}</td>
-        <td class="num nowrap">{{if .Failed}}<strong class="error-text">{{compact .Failed}}</strong> <span class="muted small">{{.FailurePercent}}%</span>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num nowrap hide-sm">{{duration .AvgMs}}</td>
-        <td class="num nowrap hide-sm">{{duration .MaxMs}}</td>
-        <td class="nowrap wide-col muted"><time datetime="{{isoTime .LastAt}}" title="{{datetime .LastAt}}">{{timeago .LastAt}}</time>
-          {{if eq .LastExit 0}}· exit 0{{else}}<span class="badge badge-off">exit {{.LastExit}}</span>{{end}}</td>
+        <td class="num">{{if .Failed}}<span class="muted wide-col">{{.FailurePercent}}%</span> <strong class="error-text">{{compact .Failed}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num wide-col">{{duration .TotalMs}}</td>
+        <td class="num hide-sm">{{duration .AvgMs}}</td>
+        <td class="num">{{duration .MaxMs}}</td>
+        <td class="hide-sm"><span class="last-run"><time class="muted" datetime="{{isoTime .LastAt}}" title="{{datetime .LastAt}}">{{timeago .LastAt}}</time>{{template "exit_code" .LastExit}}</span></td>
       </tr>
     {{end}}
     </tbody>
-    {{if eq (len .Stats) .Limit}}<tfoot><tr><td colspan="6" class="muted small">The first {{.Limit}} commands. Search to find others.</td></tr></tfoot>{{end}}
   </table>
-  {{else}}{{template "stats_none" $f.Q}}{{end}}
-</section>
+  {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
+  {{if gt .Total (len .Stats)}}<p class="muted small table-foot">The first {{len .Stats}} of {{.Total}} commands; search to find others.</p>{{end}}
+</div>
 
-<section class="card table-wrap" id="runs">
-  <div class="section-head table-title">
-    <h2>{{if eq $f.Runs "failed"}}Recent failed runs{{else if eq $f.Runs "all"}}Recent runs{{else}}Why commands failed{{end}}</h2>
-    <nav class="seg" id="runs-nav" aria-label="Which runs">
-      <a href="{{$f.RunsURL ""}}" {{if eq $f.Runs ""}}aria-current="true"{{end}}>Reasons</a>
-      <a href="{{$f.RunsURL "failed"}}" {{if eq $f.Runs "failed"}}aria-current="true"{{end}}>Failed runs</a>
-      <a href="{{$f.RunsURL "all"}}" {{if eq $f.Runs "all"}}aria-current="true"{{end}}>All runs</a>
-    </nav>
-  </div>
+<div class="table-bar" id="runs">
+  <h2>{{template "icon" (or (and $f.Runs "clock") "issues")}}{{if eq $f.Runs "failed"}}Recent failed runs{{else if eq $f.Runs "all"}}Recent runs{{else}}Why commands failed{{end}}</h2>
+  <nav class="seg" id="runs-nav" aria-label="Which runs">
+    <a href="{{$f.RunsURL ""}}" {{if eq $f.Runs ""}}aria-current="true"{{end}}>Reasons</a>
+    <a href="{{$f.RunsURL "failed"}}" {{if eq $f.Runs "failed"}}aria-current="true"{{end}}>Failed runs</a>
+    <a href="{{$f.RunsURL "all"}}" {{if eq $f.Runs "all"}}aria-current="true"{{end}}>All runs</a>
+  </nav>
+</div>
+
+<div>
   {{if .Reasons}}
-  <table>
-    <thead><tr><th>Command and error</th><th class="num">Times</th><th>Latest</th></tr></thead>
-    {{if eq (len .Reasons) .ListLimit}}<tfoot><tr><td colspan="3" class="muted small">The {{.ListLimit}} most common reasons.</td></tr></tfoot>{{end}}
+  <table class="row-table">
+    <thead><tr><th>Command and error</th><th class="num">Times</th><th class="hide-sm">Latest</th></tr></thead>
     <tbody>
     {{range .Reasons}}
       <tr>
-        <td class="reason-cell"><span class="issue-title mono">{{.Command}}</span> <span class="badge badge-off">exit {{.ExitCode}}</span>
-          {{if .ErrorMessage}}<p class="reason" title="{{.ErrorMessage}}"><span class="mono">{{classShort .ErrorType}}</span>: {{truncate .ErrorMessage 300}}</p>{{else}}<p class="reason muted">No error message was reported.</p>{{end}}
-          <p class="muted small">{{index $.Data.Names .ProjectID}} · {{.Environment}}{{if .Release}} · {{.Release}}{{end}}</p></td>
+        <td class="row-cell reason-cell">{{template "command_run" (dict "Run" .CommandRun "Exit" true "Project" (index $.Data.Names .ProjectID))}}</td>
         <td class="num"><strong>{{compact .Count}}</strong></td>
-        <td class="nowrap muted"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
+        <td class="muted hide-sm"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
       </tr>
     {{end}}
     </tbody>
   </table>
+  {{if eq (len .Reasons) .ListLimit}}<p class="muted small table-foot">The {{.ListLimit}} most common reasons.</p>{{end}}
   {{else if .Runs}}
-  <table>
-    <thead><tr><th>Command</th><th>Result</th><th class="num">Duration</th><th class="wide-col">Started</th></tr></thead>
-    {{if eq (len .Runs) .ListLimit}}<tfoot><tr><td colspan="4" class="muted small">The latest {{.ListLimit}} runs.</td></tr></tfoot>{{end}}
+  <table class="row-table">
+    <thead><tr><th>Command</th><th>Result</th><th class="num">Duration</th><th class="hide-sm">Started</th></tr></thead>
     <tbody>
     {{range .Runs}}
       <tr>
-        <td class="reason-cell"><span class="mono">{{.Command}}</span>{{if .ErrorMessage}}<p class="reason" title="{{.ErrorMessage}}"><span class="mono">{{classShort .ErrorType}}</span>: {{truncate .ErrorMessage 300}}</p>{{end}}
-          <p class="muted small">{{index $.Data.Names .ProjectID}} · {{.Environment}}{{if .Release}} · {{.Release}}{{end}}</p></td>
-        <td class="nowrap">{{if .Failed}}<span class="badge badge-off">exit {{.ExitCode}}</span>{{else}}<span class="muted">exit 0</span>{{end}}</td>
-        <td class="num nowrap">{{duration .DurationMs}}</td>
-        <td class="nowrap muted wide-col"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
+        <td class="row-cell reason-cell">{{template "command_run" (dict "Run" . "Exit" false "Project" (index $.Data.Names .ProjectID))}}</td>
+        <td>{{template "exit_code" .ExitCode}}</td>
+        <td class="num">{{duration .DurationMs}}</td>
+        <td class="muted hide-sm"><time datetime="{{isoTime .StartedAt}}" title="{{datetime .StartedAt}}">{{timeago .StartedAt}}</time></td>
       </tr>
     {{end}}
     </tbody>
   </table>
-  {{else}}<p class="muted table-empty">{{if eq $f.Runs "all"}}No runs are stored.{{else}}No failed runs. Commands that exit with a code other than 0 appear here with their error.{{end}}</p>{{end}}
-</section>
-{{else if ne .Range 30}}{{template "range_empty" $f}}
+  {{if eq (len .Runs) .ListLimit}}<p class="muted small table-foot">The latest {{.ListLimit}} runs.</p>{{end}}
+  {{else}}<p class="card muted table-empty">{{if eq $f.Runs "all"}}No runs are stored.{{else}}No failed runs. Commands that exit with a code other than 0 appear here with their error.{{end}}</p>{{end}}
+</div>
+{{else if ne $f.Days 30}}{{template "range_empty" $f}}
 {{else}}
 <section class="card empty">
   <span class="badge">Nothing yet</span>
@@ -95,3 +104,12 @@
 {{end}}
 {{end}}
 {{end}}
+
+{{/* exit_code shows a run's result. Arg: the code. */}}
+{{define "exit_code"}}{{if eq . 0}}<span class="muted">exit 0</span>{{else}}<span class="badge badge-off">exit {{.}}</span>{{end}}{{end}}
+
+{{/* command_run names a run, where it ran and its error. Args: Run, Project (its name), Exit (whether to show the code). */}}
+{{define "command_run"}}{{$exit := .Exit}}{{$project := .Project}}{{with .Run}}
+<div class="row-line"><span class="row-text">{{.Command}}</span>{{if $exit}}{{template "exit_code" .ExitCode}}{{end}}<span class="muted small">{{$project}} · {{.Environment}}{{with .Release}} · {{.}}{{end}}<span class="only-sm"> · {{timeago .StartedAt}}</span></span></div>
+{{if .ErrorMessage}}<p class="reason" title="{{.ErrorMessage}}"><span class="mono">{{classShort .ErrorType}}</span>: {{truncate .ErrorMessage 300}}</p>{{else if .Failed}}<p class="reason muted">No error message was reported.</p>{{end}}
+{{end}}{{end}}

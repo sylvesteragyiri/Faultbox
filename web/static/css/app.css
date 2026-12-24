@@ -1369,7 +1369,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
 
-/* ---- queries, and the tables and headings they share with requests ---- */
+/* ---- queries, and the tables and headings they share with requests and commands ---- */
 :root { --sql-word: #0b5cad; --sql-name: #9a4a12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sql-word: #6cb2f7; --sql-name: #e39a72; } }
 :root[data-theme="dark"] { --sql-word: #6cb2f7; --sql-name: #e39a72; }
@@ -1381,6 +1381,7 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-stat .metric-chart-label { display: inline-flex; align-items: center; gap: .3rem; }
 .metric-chart-stat i { width: 4px; height: 8px; border-radius: 3px; }
 .metric-chart-stat i.status-client { background: var(--status-client); }
+.metric-chart-stat i.status-failure { background: var(--status-failure); }
 .metric-chart-stat i.series-1 { background: var(--series-1); }
 .metric-chart-stat i.series-2 { background: var(--series-2); }
 .query-page-head { align-items: center; position: relative; z-index: 4; } /* its menu opens over the charts */
@@ -1432,8 +1433,12 @@ a.row-text::after { content: ""; position: absolute; inset: 0; border-radius: 6p
 a.row-text:hover { text-decoration: none; }
 a.row-text:focus-visible { outline: 0; }
 a.row-text:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -1px; }
+.row-table .reason-cell { padding-block: .5rem; white-space: normal; }
+.row-table .reason { font-size: .78rem; }
+.last-run { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .table-foot { margin: .5rem 0 0; }
 @media (max-width: 1120px) { .row-table .wide-col, .row-table .open-col { display: none; }
+  .row-name { white-space: normal; overflow-wrap: anywhere; } /* names that start alike stay apart */
   .row-table tr:has(> .open-col) > :nth-last-child(2) { border-right-width: 1px; border-radius: 0 6px 6px 0; padding-right: .9rem; }
 }
 @media (max-width: 760px) {

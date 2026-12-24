@@ -140,58 +140,6 @@ func (h *Handler) deliveries(w http.ResponseWriter, r *http.Request, p deliveryP
 	}))
 }
 
-func (h *Handler) commands(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	sc, names, days, err := h.telemetryScope(r)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	summary, err := h.store.CommandSummary(ctx, sc, days)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	trend, err := h.store.CommandTrend(ctx, sc, days)
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	form := parseStatsForm(r, "/commands", days, runSorts, runsFailed, runsAll)
-	stats, err := h.store.CommandStats(ctx, sc, days, form.query(statsLimit))
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	var (
-		reasons []store.CommandFailureGroup
-		runs    []store.CommandRun
-	)
-	if form.Runs == "" {
-		reasons, err = h.store.CommandFailureGroups(ctx, sc, days, listLimit)
-	} else {
-		runs, err = h.store.RecentCommandRuns(ctx, sc, form.Runs == runsFailed, listLimit)
-	}
-	if err != nil {
-		h.serverError(w, err)
-		return
-	}
-	h.render(w, http.StatusOK, "commands", "", h.newPage(r, "Commands", "commands", map[string]any{
-		"Form":      form,
-		"Range":     days,
-		"Summary":   summary,
-		"Charts":    newPairCharts(fmt.Sprintf("Command runs per day, last %d days", days), trend, "Succeeded", "Failed"),
-		"Stats":     stats,
-		"Limit":     statsLimit,
-		"ListLimit": listLimit,
-		"Reasons":   reasons,
-		"Runs":      runs,
-		"Names":     names,
-		"ScopeName": names[sc.ProjectID],
-		"Env":       sc.Environment,
-	}))
-}
-
 func (h *Handler) cache(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sc, names, days, err := h.telemetryScope(r)

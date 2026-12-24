@@ -705,6 +705,7 @@ type CommandSummary struct {
 	Failed   int64
 	Commands int64 // distinct commands
 	TotalMs  int64
+	MaxMs    int64
 }
 
 // FailurePercent is Failed as a percentage of Runs, to one decimal.
@@ -722,18 +723,51 @@ func (c CommandSummary) AvgMs() int64 {
 func (s *Store) CommandSummary(ctx context.Context, sc TelemetryScope, days int) (CommandSummary, error) {
 	var out CommandSummary
 	where, args := sc.where("day", s.firstDay(days))
-	query := `SELECT COALESCE(SUM(runs), 0), COALESCE(SUM(failed), 0), COUNT(DISTINCT command), COALESCE(SUM(total_ms), 0) FROM app_command_daily_counts` + where //nolint:gosec // G202: where is built from constants
-	err := s.reader.QueryRowContext(ctx, query, args...).Scan(&out.Runs, &out.Failed, &out.Commands, &out.TotalMs)
+	query := `SELECT COALESCE(SUM(runs), 0), COALESCE(SUM(failed), 0), COUNT(DISTINCT command), COALESCE(SUM(total_ms), 0), COALESCE(MAX(max_ms), 0) FROM app_command_daily_counts` + where //nolint:gosec // G202: where is built from constants
+	err := s.reader.QueryRowContext(ctx, query, args...).Scan(&out.Runs, &out.Failed, &out.Commands, &out.TotalMs, &out.MaxMs)
 	return out, err
 }
 
-// CommandTrend returns successful runs (Errors) and failed runs
-// (QueueFailures) per day, oldest first, so newBarChart can stack them.
-func (s *Store) CommandTrend(ctx context.Context, sc TelemetryScope, days int) ([]DayCount, error) {
+// CommandDay is one day's command runs.
+type CommandDay struct {
+	Day     time.Time
+	Runs    int64
+	Failed  int64
+	TotalMs int64
+	MaxMs   int64
+}
+
+// AvgMs is the mean run time in milliseconds.
+func (c CommandDay) AvgMs() int64 { return c.TotalMs / max(c.Runs, 1) }
+
+// CommandTrend returns the last `days` days, oldest first.
+func (s *Store) CommandTrend(ctx context.Context, sc TelemetryScope, days int) ([]CommandDay, error) {
 	first := s.firstDay(days)
 	where, args := sc.where("day", first)
-	query := `SELECT day, SUM(runs - failed), SUM(failed) FROM app_command_daily_counts` + where + ` GROUP BY day` //nolint:gosec // G202: where is built from constants
-	return s.dayCounts(ctx, query, args, first, days)
+	query := `SELECT day, SUM(runs), SUM(failed), SUM(total_ms), MAX(max_ms) FROM app_command_daily_counts` + where + ` GROUP BY day` //nolint:gosec // G202: where is built from constants
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]CommandDay, days)
+	for i := range out {
+		out[i].Day = time.UnixMilli((first + int64(i)) * dayMs).UTC()
+	}
+	for rows.Next() {
+		var (
+			day int64
+			c   CommandDay
+		)
+		if err := rows.Scan(&day, &c.Runs, &c.Failed, &c.TotalMs, &c.MaxMs); err != nil {
+			return nil, err
+		}
+		if i := day - first; i >= 0 && i < int64(days) {
+			c.Day = out[i].Day
+			out[i] = c
+		}
+	}
+	return out, rows.Err()
 }
 
 // CommandStat is one command over a window.
@@ -758,43 +792,56 @@ func (c CommandStat) AvgMs() int64 {
 // FailurePercent is Failed as a percentage of Runs, to one decimal.
 func (c CommandStat) FailurePercent() float64 { return percent1(c.Failed, c.Runs) }
 
+// The columns of the commands table that no other table has.
+const (
+	SortCommand StatsSort = "command"
+	SortMax     StatsSort = "max" // the longest single run
+	SortLastRun StatsSort = "last_run"
+)
+
+var commandOrders = map[StatsSort]string{
+	SortCommand: `LOWER(command)`,
+	SortBusiest: `SUM(runs)`,
+	SortFailing: `SUM(failed)`,
+	SortTotal:   `SUM(total_ms)`,
+	SortSlowest: `SUM(total_ms) / MAX(SUM(runs), 1)`,
+	SortMax:     `MAX(max_ms)`,
+	SortLastRun: `MAX(last_at)`,
+}
+
 // CommandStats lists commands over the last `days` days, by default the
-// ones failing most first.
-func (s *Store) CommandStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]CommandStat, error) {
+// ones failing most first, and how many matched in all.
+func (s *Store) CommandStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]CommandStat, int, error) {
 	where, args := sc.where("day", s.firstDay(days))
 	match, args := q.search(args, "command")
 	args = append(args, q.Limit)
-	order := `SUM(failed) DESC, SUM(runs) DESC`
-	switch q.Sort {
-	case SortBusiest:
-		order = `SUM(runs) DESC`
-	case SortSlowest:
-		order = `SUM(total_ms) / MAX(SUM(runs), 1) DESC`
-	}
-	// The last exit code is the one from the latest day with runs.
-	const statsSelect = `SELECT command, SUM(runs), SUM(failed), SUM(total_ms), MAX(max_ms), MAX(last_at),
-	       (SELECT d2.last_exit FROM app_command_daily_counts d2 WHERE d2.command = d.command AND d2.project_id = d.project_id
-	         ORDER BY d2.last_at DESC LIMIT 1)
-	  FROM app_command_daily_counts d`
-	query := statsSelect + where + match + ` GROUP BY command ORDER BY ` + order + `, command LIMIT ?` //nolint:gosec // G202: where is built from constants
+	// The last exit code is the latest day's. It is packed below that day's
+	// time, so one MAX finds both. Exit codes go from -1 to 255.
+	const statsSelect = `SELECT COUNT(*) OVER (), command, SUM(runs), SUM(failed), SUM(total_ms), MAX(max_ms), MAX(last_at * 512 + last_exit + 1)
+	  FROM app_command_daily_counts`
+	query := statsSelect + where + match + //nolint:gosec // G202: built from constants
+		` GROUP BY command ORDER BY ` + q.order(commandOrders, SortFailing) + `, SUM(runs) DESC, command LIMIT ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []CommandStat
+	var (
+		out   []CommandStat
+		total int
+	)
 	for rows.Next() {
 		var (
-			c  CommandStat
-			at int64
+			c    CommandStat
+			last int64
 		)
-		if err := rows.Scan(&c.Command, &c.Runs, &c.Failed, &c.TotalMs, &c.MaxMs, &at, &c.LastExit); err != nil {
-			return nil, err
+		if err := rows.Scan(&total, &c.Command, &c.Runs, &c.Failed, &c.TotalMs, &c.MaxMs, &last); err != nil {
+			return nil, 0, err
 		}
-		c.LastAt = fromMs(at)
+		c.LastAt, c.LastExit = fromMs(last/512), int(last%512)-1
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // CommandRun is one stored run.

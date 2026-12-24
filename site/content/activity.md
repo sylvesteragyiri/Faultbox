@@ -6,6 +6,8 @@ These three pages show what your app did in the background, and what went wrong.
 
 Every artisan command run, with its exit code and duration, and the exception if it threw one. Commands started by the scheduler are listed too. For whether they ran on time, see [Scheduled tasks](schedule.md).
 
+The charts show runs and failures per day, and how long runs took on average. The table lists every command. Select a column heading to sort by it, such as **Total time** to find what keeps your server busy, and again to reverse the order. Below it are the reasons commands failed, and the latest runs.
+
 Long-running and noisy commands are left out, such as `queue:work`, `schedule:run`, `horizon`, `octane:*` and `tinker`. Add your own under `commands.ignore` in the [config file](laravel-settings.md#publish-the-config-file).
 
 Only the command's name is sent, never its arguments.
