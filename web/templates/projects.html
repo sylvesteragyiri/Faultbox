@@ -1,31 +1,39 @@
 {{define "content"}}
+{{$rows := .Data.Projects}}
 <header class="page-head">
-  <div><h1>Projects</h1><p class="page-sub">Each Laravel application reports with its own API key.</p></div>
-  {{if .IsAdmin}}<a class="btn btn-primary" href="/projects/new">New project</a>{{end}}
+  <div><h1>Projects</h1><p class="page-sub">Each Laravel application is a project and reports with its own API key.</p></div>
+  {{if and .IsAdmin $rows}}<a class="btn btn-primary" href="/projects/new">New project</a>{{end}}
 </header>
-{{if .Data}}
-<div class="card table-wrap">
-  <table>
-    <thead><tr><th>Name</th><th>Environments</th><th>API key</th><th>Status</th><th>Last event</th><th>Created</th></tr></thead>
+{{if $rows}}
+<section aria-labelledby="projects-heading">
+  <div class="table-bar project-bar">
+    <h2 id="projects-heading">{{template "icon" "folder"}}{{len $rows}} project{{if ne (len $rows) 1}}s{{end}}</h2>
+    <span class="muted small">Events and trend cover the last {{.Data.Days}} days</span>
+  </div>
+  <table class="row-table project-table">
+    <thead><tr><th>Project</th><th class="wide-col">Environments</th><th class="wide-col">API key</th><th class="hide-sm">Trend</th><th class="num" title="Errors and failed jobs in the last {{.Data.Days}} days">Events</th><th class="num" title="Unresolved issues">Open</th><th class="hide-sm" title="When an app last sent anything with this project's key">Last received</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
     <tbody>
-    {{range .Data}}
+    {{range $rows}}{{$p := .Project}}
       <tr>
-        <td>{{if $.IsAdmin}}<a href="/projects/{{.ID}}"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}<div class="muted small mono">{{.Slug}}</div></td>
-        <td>{{range .Environments}}<span class="tag">{{.}}</span> {{else}}<span class="muted">Any</span>{{end}}</td>
-        <td class="mono small">{{.APIKeyHint}}</td>
-        <td>{{template "status_badge" .Status}}</td>
-        <td class="muted">{{timeago .LastEventAt}}</td>
-        <td class="muted"><time datetime="{{isoTime .CreatedAt}}">{{datetime .CreatedAt}}</time></td>
+        <td class="row-cell"><div class="row-line">{{if $.IsAdmin}}<a class="row-button" href="/projects/{{$p.ID}}">{{$p.Name}}</a>{{else}}{{template "scope_link" (dict "CSRF" $.CSRF "Project" $p.ID "Env" $.Scope.Env "Next" "/issues" "Class" "row-button" "Label" $p.Name)}}{{end}}{{if not $p.Active}}{{template "status_badge" $p.Status}}{{end}}<span class="muted small mono hide-sm">{{$p.Slug}}</span><span class="muted small only-sm">{{if $p.LastEventAt.IsZero}}Nothing received yet{{else}}{{timeago $p.LastEventAt}}{{end}}</span></div></td>
+        <td class="wide-col">{{range $p.Environments}}<span class="tag">{{.}}</span> {{else}}<span class="muted">Any</span>{{end}}</td>
+        <td class="mono wide-col">{{$p.APIKeyHint}}</td>
+        <td class="hide-sm">{{template "sparkline" .Spark}}</td>
+        <td class="num">{{template "project_events" (dict "Row" . "Days" $.Data.Days)}}</td>
+        <td class="num">{{with .Activity.Unresolved}}{{compact .}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="hide-sm">{{if $p.LastEventAt.IsZero}}<span class="badge badge-warn">Nothing yet</span>{{else}}<time class="muted" datetime="{{isoTime $p.LastEventAt}}" title="{{datetime $p.LastEventAt}}">{{timeago $p.LastEventAt}}</time>{{end}}</td>
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
       </tr>
     {{end}}
     </tbody>
   </table>
-</div>
+</section>
 {{else}}
-<div class="card empty">
+<div class="empty-state">
+  <span class="empty-mark">{{template "icon" "folder"}}</span>
   <h2>No projects yet</h2>
-  <p class="muted">Each Laravel application reports to its own project with its own API key.</p>
-  {{if .IsAdmin}}<a class="btn btn-primary" href="/projects/new">Create your first project</a>{{else}}<p class="muted">Ask an admin to create one.</p>{{end}}
+  <p>Each Laravel application reports to its own project with its own API key.{{if not .IsAdmin}} Ask an admin to create one.{{end}}</p>
+  {{if .IsAdmin}}<a class="btn btn-primary" href="/projects/new">Create your first project</a>{{end}}
 </div>
 {{end}}
 {{end}}

@@ -1,7 +1,9 @@
 package dashboard
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,13 +20,46 @@ type projectForm struct {
 	Error        string
 }
 
+// projectDays is how many days of events the project pages show.
+const projectDays = 30
+
+// projectRow is one project in the tables of the Projects page and the dashboard.
+type projectRow struct {
+	Project  store.Project
+	Activity store.ProjectActivity
+	Spark    string
+}
+
+// projectRows lists every project with its last `days` days of events.
+func (h *Handler) projectRows(ctx context.Context, days int) ([]projectRow, error) {
+	projects, err := h.store.Projects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("projects: %w", err)
+	}
+	activity, err := h.store.ProjectsActivity(ctx, days)
+	if err != nil {
+		return nil, fmt.Errorf("project activity: %w", err)
+	}
+	rows := make([]projectRow, len(projects))
+	for i, p := range projects {
+		rows[i].Project = p
+		if a := activity[p.ID]; a != nil {
+			rows[i].Activity = *a
+		}
+		if rows[i].Activity.Events > 0 {
+			rows[i].Spark = sparkline(rows[i].Activity.Days)
+		}
+	}
+	return rows, nil
+}
+
 func (h *Handler) projectList(w http.ResponseWriter, r *http.Request) {
-	projects, err := h.store.Projects(r.Context())
+	rows, err := h.projectRows(r.Context(), projectDays)
 	if err != nil {
 		h.serverError(w, err)
 		return
 	}
-	h.render(w, http.StatusOK, "projects", "", h.newPage(r, "Projects", "projects", projects))
+	h.render(w, http.StatusOK, "projects", "", h.newPage(r, "Projects", "projects", map[string]any{"Projects": rows, "Days": projectDays}))
 }
 
 func (h *Handler) projectNew(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +170,22 @@ func (h *Handler) projectShow(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) renderProject(w http.ResponseWriter, r *http.Request, status int, p store.Project, form projectForm, saved bool) {
-	pg := h.newPage(r, p.Name, "projects", map[string]any{"Project": p, "Form": form})
+	trend, err := h.store.Trend(r.Context(), projectDays, p.ID)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	open, err := h.store.CountOpenIssues(r.Context(), p.ID, "")
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	events := sumDays(trend)
+	chart := newSideChart(fmt.Sprintf("Events per day, last %d days", projectDays), trend, []string{"Errors", "Failed jobs"})
+	chart.HideLegend = true // the card's heading is one
+	pg := h.newPage(r, p.Name, "projects", map[string]any{
+		"Project": p, "Form": form, "Days": projectDays, "Events": events, "Chart": chart, "OpenIssues": open,
+	})
 	if saved {
 		pg.Flash = "Project saved."
 	}

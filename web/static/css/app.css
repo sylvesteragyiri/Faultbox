@@ -959,7 +959,7 @@ label { font-size: .82rem; gap: .3rem; }
   .grid-wide-left { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
+  .shell { grid-template: auto 1fr / minmax(0, 1fr); } /* a short page must not stretch the menu */
   .sidebar {
     position: sticky; top: 0; z-index: 30; height: auto;
     flex-direction: row; flex-wrap: wrap; align-items: center; gap: .25rem .5rem;
@@ -1167,6 +1167,11 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .project-settings a { position: relative; z-index: 1; width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); } /* above the row's button */
 .project-settings a:hover { color: var(--text); }
 .project-settings .icon { width: 15px; height: 15px; }
+.action-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
+.action-row p { flex: 1 1 260px; margin: 0; }
+.table-bar.project-bar { margin: .2rem 0; }
+.project-table thead th { white-space: nowrap; }
+.text-link { color: var(--accent); font-weight: 600; }
 a.metric-chart-label:hover { color: var(--accent); }
 .metric-chart-label .icon { width: 11px; height: 11px; }
 @media (max-width: 1120px) {
@@ -1444,13 +1449,13 @@ a.row-text:focus-visible::after, .issue-name:focus-visible::after, .row-button:f
 .legend .swatch.warning { background: var(--status-client); }
 .legend .swatch.failure { background: var(--status-failure); }
 
-/* Beside the event, the facts are a list of names and values. */
+/* Beside something wider, the facts are a list of names and values. */
 @media (min-width: 1121px) {
-  .issue-layout > .facts { display: grid; gap: 0; padding-block: .35rem; }
-  .issue-layout > .facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; }
-  .issue-layout > .facts > div + div { border-top: 1px solid var(--border); }
-  .issue-layout > .facts dt { flex: none; }
-  .issue-layout > .facts dd { margin: 0; font-size: .82rem; text-align: end; }
+  :is(.issue-layout > .facts, .side-facts) { display: grid; gap: 0; padding-block: .35rem; }
+  :is(.issue-layout > .facts, .side-facts) > div { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; }
+  :is(.issue-layout > .facts, .side-facts) > div + div { border-top: 1px solid var(--border); }
+  :is(.issue-layout > .facts, .side-facts) dt { flex: none; }
+  :is(.issue-layout > .facts, .side-facts) dd { margin: 0; font-size: .82rem; text-align: end; }
 }
 /* The issue table drops its least useful columns first. */
 @media (max-width: 1120px) {

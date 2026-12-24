@@ -75,7 +75,7 @@
           <tr>
             <td class="row-cell"><div class="row-line">{{template "scope_link" (dict "CSRF" $.CSRF "Project" .Project.ID "Env" $.Scope.Env "Next" "/issues" "Class" "row-button" "Label" .Project.Name)}}{{if not .Project.Active}}<span class="badge badge-off">Disabled</span>{{end}}<span class="muted small">{{range $i, $env := .Project.Environments}}{{if $i}}, {{end}}{{$env}}{{else}}any environment{{end}}</span></div></td>
             <td class="hide-sm">{{template "sparkline" .Spark}}</td>
-            <td class="num">{{if $a.Previous}}{{$c := $a.Change}}{{if $c}}<span class="delta {{if gt $c 0}}delta-up{{else}}delta-down{{end}}" title="{{$a.Previous}} in the {{$f.Days}} days before">{{signed $c}}</span> {{end}}{{end}}{{if $a.Events}}{{compact $a.Events}}{{else}}<span class="muted">0</span>{{end}}</td>
+            <td class="num">{{template "project_events" (dict "Row" . "Days" $f.Days)}}</td>
             <td class="num">{{if $a.Unresolved}}{{compact $a.Unresolved}}{{else}}<span class="muted">0</span>{{end}}</td>
             {{if $.IsAdmin}}<td class="project-settings"><a href="/projects/{{.Project.ID}}" aria-label="Settings for {{.Project.Name}}" title="Settings">{{template "icon" "settings"}}</a></td>{{end}}
             <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>

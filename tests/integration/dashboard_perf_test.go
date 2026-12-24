@@ -105,6 +105,8 @@ func TestDashboardPerformance(t *testing.T) {
 
 	pages := []string{
 		"/",
+		"/projects",
+		"/projects/1",
 		"/issues",
 		"/issues?sort=count",
 		"/issues?sort=first_seen&status=all",

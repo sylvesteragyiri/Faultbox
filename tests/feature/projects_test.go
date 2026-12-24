@@ -190,6 +190,47 @@ func TestEditProject(t *testing.T) {
 	}
 }
 
+// The list and a project's own page say whether its app reports, and how it does.
+func TestProjectPagesShowHowProjectsAreDoing(t *testing.T) {
+	t.Parallel()
+	a := appWithIssues(t)
+	a.CreateProject("Quiet app", "")
+
+	list := a.Get("/projects").Body
+	shop, quiet := "", ""
+	for _, row := range strings.Split(list, "<tr>") {
+		if contains(row, ">Shop</a>") {
+			shop = row
+		} else if contains(row, ">Quiet app</a>") {
+			quiet = row
+		}
+	}
+	if !contains(list, "2 projects") || !contains(shop, "<polyline") || contains(shop, "Nothing yet") {
+		t.Errorf("Shop's row lacks its events: %s", shop)
+	}
+	if !contains(quiet, "Nothing yet") || contains(quiet, "<polyline") {
+		t.Errorf("a project without events should say so: %s", quiet)
+	}
+
+	page := a.Get(projectPath(t, shop)).Body
+	for _, want := range []string{`class="chart-svg"`, "Open issues", "Failed jobs", `name="next" value="/issues?category=all"`, "Open dashboard"} {
+		if !contains(page, want) {
+			t.Errorf("project page is missing %q", want)
+		}
+	}
+	if contains(page, "Nothing received yet") {
+		t.Error("Shop has sent events")
+	}
+	path := projectPath(t, quiet)
+	if page := a.Get(path).Body; !contains(page, "Nothing received yet") || !contains(page, "php artisan faultbox:test") || !contains(page, "No events in this period.") {
+		t.Error("a project that never reported should say how to connect it")
+	}
+	// A rejected form keeps the rest of the page.
+	if bad := a.PostForm(path, url.Values{"name": {" "}}, a.CSRF(path)); bad.StatusCode != http.StatusUnprocessableEntity || !contains(bad.Body, "Project summary") {
+		t.Errorf("invalid settings: status %d", bad.StatusCode)
+	}
+}
+
 func TestProjectFormValidation(t *testing.T) {
 	t.Parallel()
 	a := testutil.NewApp(t)

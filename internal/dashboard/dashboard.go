@@ -478,15 +478,10 @@ func (h *Handler) dashboardCharts(ctx context.Context, sc store.TelemetryScope, 
 		return fmt.Errorf("event trend: %w", err)
 	}
 	trend := history[len(history)-days:]
-	var events store.DayCount
-	for _, d := range trend {
-		events.Errors += d.Errors
-		events.QueueFailures += d.QueueFailures
-	}
 	title := fmt.Sprintf(" per day, last %d days", days)
 	chart := newSizedBarChart("Events"+title, trend, []string{"Errors", "Failed jobs"}, jobChartW, requestChartH)
 	chart.HideLegend = true // the card's heading is one
-	data["Events"], data["EventsChart"], data["Heatmap"] = events, chart, newHeatmap(history, heatmapWeeks)
+	data["Events"], data["EventsChart"], data["Heatmap"] = sumDays(trend), chart, newHeatmap(history, heatmapWeeks)
 
 	requests, requestTrend, err := h.store.RequestOverview(ctx, sc, store.RequestWindow{Days: days}, store.RequestRoute{})
 	if err != nil {
@@ -500,6 +495,16 @@ func (h *Handler) dashboardCharts(ctx context.Context, sc store.TelemetryScope, 
 	}
 	data["Jobs"], data["JobsChart"] = jobs, newJobRunsChart("Job runs"+title, jobTrend)
 	return nil
+}
+
+// sumDays totals a trend.
+func sumDays(trend []store.DayCount) store.DayCount {
+	var sum store.DayCount
+	for _, d := range trend {
+		sum.Errors += d.Errors
+		sum.QueueFailures += d.QueueFailures
+	}
+	return sum
 }
 
 // dashboardIssues loads the latest open issues: failed jobs apart, everything
@@ -535,30 +540,12 @@ func (h *Handler) dashboardIssues(ctx context.Context, sc store.TelemetryScope, 
 
 // dashboardProjects loads the projects table: every project, or the chosen one.
 func (h *Handler) dashboardProjects(ctx context.Context, sc store.TelemetryScope, days int, data map[string]any) error {
-	projects, err := h.store.Projects(ctx)
-	if err != nil {
-		return fmt.Errorf("projects: %w", err)
-	}
-	activity, err := h.store.ProjectsActivity(ctx, days)
-	if err != nil {
-		return fmt.Errorf("project activity: %w", err)
-	}
-	rows := make([]projectRow, 0, len(projects))
-	for _, p := range projects {
-		if sc.ProjectID != 0 && p.ID != sc.ProjectID {
-			continue
-		}
-		row := projectRow{Project: p}
-		if a := activity[p.ID]; a != nil {
-			row.Activity = *a
-		}
-		if row.Activity.Events > 0 {
-			row.Spark = sparkline(row.Activity.Days)
-		}
-		rows = append(rows, row)
+	rows, err := h.projectRows(ctx, days)
+	if sc.ProjectID != 0 {
+		rows = slices.DeleteFunc(rows, func(row projectRow) bool { return row.Project.ID != sc.ProjectID })
 	}
 	data["Projects"] = rows
-	return nil
+	return err
 }
 
 // durationText formats milliseconds for people: 340 ms, 1.2 s, 2 min 5 s,
@@ -596,13 +583,6 @@ func uptimeText(seconds int64) string {
 
 // heatmapWeeks is how many weeks the dashboard's activity heatmap shows.
 const heatmapWeeks = 12
-
-// projectRow is one project on the dashboard.
-type projectRow struct {
-	Project  store.Project
-	Activity store.ProjectActivity
-	Spark    string
-}
 
 // ---- small helpers ----
 

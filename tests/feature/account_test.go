@@ -276,6 +276,10 @@ func TestMembersCannotManage(t *testing.T) {
 			t.Errorf("GET %s: status %d, want 403", path, resp.StatusCode)
 		}
 	}
+	// Without settings to open, a member's row opens the project's issues.
+	if body := a.Get("/projects").Body; !contains(body, `class="link-button row-button"`) || !contains(body, `name="next" value="/issues"`) {
+		t.Error("a member's project rows should open the project's issues")
+	}
 	csrf := a.CSRF("/account")
 	self := "/users/" + strconv.FormatInt(u.ID, 10)
 	for _, path := range []string{
