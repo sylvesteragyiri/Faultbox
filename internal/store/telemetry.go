@@ -85,7 +85,14 @@ type TelemetryBatch struct {
 	Requests       []NewRequestCount
 	RequestMinutes []NewRequestMinute
 	RequestSamples []NewRequestSample
-	Octane         *NewOctaneReport // nil without Octane
+	// Queries are per shape and hour, QueryMinutes the same queries per
+	// connection and minute, QuerySources what ran them, and QuerySamples
+	// single ones, already counted.
+	Queries      []NewQueryCount
+	QueryMinutes []NewQueryMinute
+	QuerySources []NewQuerySource
+	QuerySamples []NewQuerySample
+	Octane       *NewOctaneReport // nil without Octane
 }
 
 // IngestTelemetry stores a batch in one transaction. A batch ID that was
@@ -163,6 +170,9 @@ func (s *Store) IngestTelemetry(ctx context.Context, projectID int64, b Telemetr
 			return err
 		}
 		if err := ingestRequests(ctx, tx, projectID, b); err != nil {
+			return err
+		}
+		if err := ingestQueries(ctx, tx, projectID, b); err != nil {
 			return err
 		}
 		return ingestOctane(ctx, tx, projectID, now, b.Octane)
@@ -855,6 +865,7 @@ func (s *Store) KnownEnvironments(ctx context.Context, projectID int64) ([]strin
 	            UNION SELECT environment FROM queue_job_daily_counts WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT environment FROM app_outgoing_daily_counts WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT environment FROM app_request_daily_totals WHERE ?1 = 0 OR project_id = ?1
+	            UNION SELECT environment FROM app_query_daily_totals WHERE ?1 = 0 OR project_id = ?1
 	            UNION SELECT name FROM project_environments WHERE ?1 = 0 OR project_id = ?1
 	          ) ORDER BY 1 LIMIT 50`
 	return s.strings(ctx, query, projectID)

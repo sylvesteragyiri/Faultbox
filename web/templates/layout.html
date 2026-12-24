@@ -26,6 +26,7 @@
         <p class="nav-label" id="nav-activity">Activity</p>
         <ul aria-labelledby="nav-activity">
           <li><a href="/requests" {{if eq .Nav "requests"}}aria-current="page"{{end}}>{{template "icon" "activity"}}<span>Requests</span></a></li>
+          <li><a href="/queries" {{if eq .Nav "queries"}}aria-current="page"{{end}}>{{template "icon" "search"}}<span>Queries</span></a></li>
           <li><a href="/jobs" {{if or (eq .Nav "jobs") (eq .Nav "queue")}}aria-current="page"{{end}}>{{template "icon" "queue"}}<span>Jobs</span></a></li>
           <li><a href="/schedule" {{if eq .Nav "schedule"}}aria-current="page"{{end}}>{{template "icon" "clock"}}<span>Scheduled tasks</span></a></li>
           <li><a href="/commands" {{if eq .Nav "commands"}}aria-current="page"{{end}}>{{template "icon" "terminal"}}<span>Commands</span></a></li>

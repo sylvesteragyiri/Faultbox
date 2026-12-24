@@ -9,6 +9,7 @@ issues
 queues
 schedule
 requests
+queries
 outgoing
 octane
 activity

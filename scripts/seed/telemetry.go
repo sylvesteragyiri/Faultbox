@@ -13,8 +13,8 @@ import (
 )
 
 // Telemetry demo data: the Laravel notifications, mail, artisan commands,
-// cache use, queue job runs, outgoing calls and requests of the demo projects. One batch per project and hour, built the
-// way the SDK builds them and stored through the real validation and ingest
+// cache use, queue job runs, outgoing calls, requests and database queries of
+// the demo projects. One batch per project and hour, built the way the SDK builds them and stored through the real validation and ingest
 // code (ValidateTelemetry, IngestTelemetry), each against its own backdated
 // clock.
 
@@ -202,11 +202,12 @@ var telemetryFor = []projectTelemetry{
 const (
 	onlyJobs     = "jobs"
 	onlyRequests = "requests"
+	onlyQueries  = "queries"
 )
 
 // seedTelemetry stores one batch per project and hour over the last `days`
-// days. scale multiplies every rate. only keeps one kind: onlyJobs or
-// onlyRequests, or "" for all.
+// days. scale multiplies every rate. only keeps one kind: onlyJobs,
+// onlyRequests or onlyQueries, or "" for all.
 func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days int, scale float64, only string) (batches, items int, err error) {
 	now := time.Now().UTC()
 	period := time.Duration(days) * 24 * time.Hour
@@ -216,12 +217,16 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 		spec.outgoing, spec.requests = outgoingFor[pi], requestsFor[pi]
 		for hour := first; !hour.After(now); hour = hour.Add(time.Hour) {
 			b := spec.batch(rng, p, hour, now, period, scale)
+			addQueries(b, pi, rng, hour, now, diurnal(hour)*scale)
 			switch only {
 			case onlyJobs:
 				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release, Jobs: b.Jobs}
 			case onlyRequests:
 				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release,
 					Requests: b.Requests, RequestMinutes: b.RequestMinutes, RequestSamples: b.RequestSamples}
+			case onlyQueries:
+				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release,
+					Queries: b.Queries, QueryMinutes: b.QueryMinutes, QuerySources: b.QuerySources, QuerySamples: b.QuerySamples}
 			}
 			// The API takes at most 500 job runs a batch, as the SDK sends them.
 			list := []*ingest.TelemetryBatch{b}
@@ -243,7 +248,7 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 					return batches, items, err
 				}
 				batches++
-				items += len(valid.Notifications) + len(valid.Mails) + len(valid.Commands) + len(valid.Cache) + len(valid.Jobs) + len(valid.Outgoing) + len(valid.Requests)
+				items += len(valid.Notifications) + len(valid.Mails) + len(valid.Commands) + len(valid.Cache) + len(valid.Jobs) + len(valid.Outgoing) + len(valid.Requests) + len(valid.Queries)
 			}
 		}
 		fmt.Fprintf(os.Stderr, "  telemetry for %s stored\n", p.name)

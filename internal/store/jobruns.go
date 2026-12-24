@@ -327,6 +327,12 @@ func (t JobRunTotals) P95Ms() int64 { return bucketPercentile(t.D, t.Runs, 95, t
 func (t JobRunTotals) P95WaitMs() int64 { return bucketPercentile(t.W, t.Waited, 95, t.MaxWaitMs) }
 
 func bucketPercentile(buckets [jobBuckets]int64, total int64, pct int64, maxSeen int64) int64 {
+	return percentileOf(JobBucketBounds[:], buckets[:], total, pct, maxSeen)
+}
+
+// percentileOf reads a percentile from counts per bucket. bounds are the
+// buckets' upper bounds; the last bucket has none.
+func percentileOf(bounds, buckets []int64, total, pct, maxSeen int64) int64 {
 	if total <= 0 {
 		return 0
 	}
@@ -335,8 +341,8 @@ func bucketPercentile(buckets [jobBuckets]int64, total int64, pct int64, maxSeen
 	for i, n := range buckets {
 		seen += n
 		if seen >= rank {
-			if i < len(JobBucketBounds) {
-				return min(JobBucketBounds[i], maxSeen)
+			if i < len(bounds) {
+				return min(bounds[i], maxSeen)
 			}
 			return maxSeen
 		}

@@ -22,6 +22,9 @@ After a change, run `php artisan config:clear` and restart your queue workers an
 | `FAULTBOX_REQUESTS_ENABLED` | `true` | [Requests](requests.md) per route |
 | `FAULTBOX_REQUESTS_SLOW_MS` | `1000` | Slower requests are kept as examples |
 | `FAULTBOX_REQUESTS_SAMPLE_RATE` | `0.01` | Share of other requests kept as examples |
+| `FAULTBOX_QUERIES_ENABLED` | `true` | [Database queries](queries.md) |
+| `FAULTBOX_QUERIES_SLOW_MS` | `100` | Slower queries are kept as examples |
+| `FAULTBOX_QUERIES_REPEATED_AFTER` | `10` | Runs in one request or job that count as repeated |
 | `FAULTBOX_OUTGOING_ENABLED` | `true` | [Outgoing calls](outgoing.md) per host |
 | `FAULTBOX_OUTGOING_SLOW_MS` | `1000` | Slower calls are kept as examples |
 | `FAULTBOX_CACHE_ENABLED` | `true` | [Cache](cache.md) totals |
@@ -77,6 +80,7 @@ In `config/faultbox.php` you can also change:
 | Option | What it does |
 |---|---|
 | `requests.ignore` | Routes that aren't counted |
+| `queries.ignore` | Queries that aren't counted |
 | `outgoing.ignore`, `outgoing.group` | Hosts to leave out, or to count as one |
 | `cache.ignore` | Cache keys that aren't counted |
 | `commands.ignore` | Commands that aren't reported |

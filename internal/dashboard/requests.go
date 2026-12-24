@@ -308,32 +308,50 @@ func newRequestStatusChart(label string, trend []store.RequestPoint, scale chart
 // newRequestDurationChart draws a trend's average and p95 duration as two
 // lines, with a gap where there were no requests.
 func newRequestDurationChart(label string, trend []store.RequestPoint, scale chartScale) BarChart {
+	points := make([]durationPoint, len(trend))
+	for i, p := range trend {
+		points[i] = durationPoint{At: p.At, Avg: p.AvgMs(), P95: p.P95Ms(), Any: p.Requests() > 0}
+	}
+	return newDurationChart(label, points, scale, durationText, "ms", "No requests")
+}
+
+// durationPoint is one step of a duration chart.
+type durationPoint struct {
+	At       time.Time
+	Avg, P95 int64
+	Any      bool // false leaves a gap
+}
+
+// newDurationChart draws an average and p95 duration as two lines. text
+// formats a duration, unit names it in the table view, and none is the tooltip
+// of a step without any.
+func newDurationChart(label string, trend []durationPoint, scale chartScale, text func(int64) string, unit, none string) BarChart {
 	var top int64
 	steps := make([]chartStep, len(trend))
 	for i, p := range trend {
 		steps[i] = chartStep{At: p.At}
-		top = max(top, p.AvgMs(), p.P95Ms())
+		top = max(top, p.Avg, p.P95)
 	}
 	c := newStackedChart(label, steps, nil, requestChartW, requestChartH, scale)
-	c.Series = []Series{{Name: "Average (ms)", Class: "series-1"}, {Name: "p95 (ms)", Class: "series-2"}}
+	c.Series = []Series{{Name: "Average (" + unit + ")", Class: "series-1"}, {Name: "p95 (" + unit + ")", Class: "series-2"}}
 	c.HideLegend, c.Empty = true, top == 0
 	top, step := niceScale(top)
 	c.Ticks = nil
 	y := func(ms int64) float64 { return round1(c.PlotBottom - float64(ms)/float64(top)*c.PlotH) }
 	for v := int64(0); v <= top; v += step {
-		c.Ticks = append(c.Ticks, Tick{Y: y(v), Label: durationText(v)})
+		c.Ticks = append(c.Ticks, Tick{Y: y(v), Label: text(v)})
 	}
 	lines := []ChartLine{{Class: "series-1"}, {Class: "series-2"}}
-	open := false // whether the previous step had requests
+	open := false // whether the previous step had any
 	for i, p := range trend {
-		values := []int64{p.AvgMs(), p.P95Ms()}
+		values := []int64{p.Avg, p.P95}
 		c.Rows[i].Values = values
-		if p.Requests() == 0 {
-			c.Bars[i].Tip = p.At.Format(scale.tip) + " · No requests"
+		if !p.Any {
+			c.Bars[i].Tip = p.At.Format(scale.tip) + " · " + none
 			open = false
 			continue
 		}
-		c.Bars[i].Tip = fmt.Sprintf("%s · Average: %s · p95: %s", p.At.Format(scale.tip), durationText(values[0]), durationText(values[1]))
+		c.Bars[i].Tip = fmt.Sprintf("%s · Average: %s · p95: %s", p.At.Format(scale.tip), text(values[0]), text(values[1]))
 		x := round1(c.Bars[i].HitX + c.Bars[i].HitW/2)
 		for j := range lines {
 			lines[j].add(x, y(values[j]), open)

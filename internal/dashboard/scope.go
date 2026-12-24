@@ -150,6 +150,8 @@ func scopeReturnPath(next string) string {
 		return "/issues"
 	case strings.HasPrefix(u.Path, "/queue-failures/") && u.Path != "/queue-failures/jobs":
 		return "/queue-failures"
+	case strings.HasPrefix(u.Path, "/queries/"):
+		return "/queries"
 	}
 	q := u.Query()
 	q.Del("project")

@@ -33,6 +33,7 @@ An app can handle thousands of requests and cache reads a minute. Storing each o
 | Notifications and mail | Daily totals, and every failure |
 | Artisan commands, scheduled tasks and job attempts | Every run |
 | Requests | Totals per route, and a few examples |
+| Database queries | Totals per query, and a few slow or repeated examples |
 | Outgoing calls | Totals per host, and a few slow or failed examples |
 | Cache | Totals per key pattern |
 
@@ -47,6 +48,7 @@ That's why durations marked **p95** are approximate: they come from counts in ti
 | A short list of request headers | `Authorization` and `Cookie` headers |
 | Job class, queue and timings | The serialized job |
 | Mail and notification class names | Recipients, subjects or content |
+| Database queries with every value replaced by `?` | Values and bindings |
 | Cache key patterns such as `users:*:profile` | Cache values |
 | Command names | Command arguments |
 

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +86,7 @@ func TestDashboardPerformance(t *testing.T) {
 	seedTelemetry(t, st, projectIDs, now, events/10)
 	seedOutgoing(t, st, projectIDs[0], now)
 	seedRequests(t, st, projectIDs[0], now)
+	seedQueries(t, st, projectIDs[0], now)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +149,13 @@ func TestDashboardPerformance(t *testing.T) {
 		"/requests?sort=busiest",
 		"/requests?sort=slowest&q=section1",
 		"/requests/route?method=GET&route=" + url.QueryEscape("/admin/section1/{record}/edit"),
+		"/queries",
+		"/queries?range=1h",
+		"/queries?range=24h",
+		"/queries?sort=slowest",
+		"/queries?sort=repeated&q=section1",
+		"/queries?view=sources",
+		"/queries/1",
 	}
 	var failed []string
 	for _, path := range pages {
@@ -235,6 +244,45 @@ func seedRequests(t *testing.T, st *store.Store, projectID int64, now time.Time)
 			b.RequestMinutes = append(b.RequestMinutes, store.NewRequestMinute{Environment: env, At: at, RequestCounts: requestTotal(50, 80)})
 		}
 		post(b)
+	}
+}
+
+// seedQueries stores queries at the shape and source caps on every one of 30
+// days in two environments, three connections in every minute of the last 48
+// hours, and a full set of examples a day.
+func seedQueries(t *testing.T, st *store.Store, projectID int64, now time.Time) {
+	t.Helper()
+	post := func(b store.TelemetryBatch) {
+		b.BatchID = testutil.NewEventID()
+		if _, _, err := st.IngestTelemetry(context.Background(), projectID, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	columns := strings.Repeat("`orders`.`a_longer_column_name`, ", 12)
+	for _, env := range []string{"production", "staging"} {
+		for d := range 30 {
+			for from := 0; from < store.QueryShapeCap; from += 250 {
+				var b store.TelemetryBatch
+				for i := from; i < from+250; i++ {
+					at := now.AddDate(0, 0, -d)
+					c := shapeCount(fmt.Sprintf("select %s`id` from `section%d` where `id` = ? limit ?", columns, i), int64(20+i%700), int64(200+i*90), at)
+					c.Environment, c.Repeated, c.MaxRepeats = env, 1+int64(i%5), 30
+					b.Queries = append(b.Queries, c)
+					src := sourceCount("request", fmt.Sprintf("GET /admin/section%d/{record}/edit", i), 20, int64(40+i), at)
+					src.Environment = env
+					b.QuerySources = append(b.QuerySources, src)
+					b.QuerySamples = append(b.QuerySamples, exampleQuery(c.SQL, store.QueryKinds[i%2], at))
+				}
+				post(b)
+			}
+		}
+		for _, connection := range []string{"mysql", "mysql::read", "tenant"} {
+			var b store.TelemetryBatch
+			for at := now.Add(-48 * time.Hour); at.Before(now); at = at.Add(time.Minute) {
+				b.QueryMinutes = append(b.QueryMinutes, store.NewQueryMinute{Environment: env, Connection: connection, At: at, QueryCounts: queryTotal(500, 800)})
+			}
+			post(b)
+		}
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 //   - Short-lived data is high-volume detail only useful for a day or two:
 //     successful job runs, successful and skipped scheduled runs, 5-minute outgoing-call totals, slow outgoing calls,
 //     per-minute request totals, slow and sampled requests,
+//     per-minute query totals, slow and repeated queries,
 //     Octane workers with their memory samples, and telemetry batch IDs.
 //   - Issue and history data is everything else that grows with use: events
 //     (and with them failed jobs), failed notifications and mail, command
@@ -164,6 +165,8 @@ var prunedSets = []pruned{
 	{"Slow outgoing calls", "app_outgoing_samples", true, `failed = 0 AND occurred_at < ?`, "id", 0},
 	{"Requests per minute", "app_request_minute_totals", true, `minute < ?`, "minute, project_id, environment", 0},
 	{"Slow and sampled requests", "app_request_samples", true, `kind IN ('slow', 'sampled') AND occurred_at < ?`, "id", 0},
+	{"Queries per minute", "app_query_minute_totals", true, `minute < ?`, "minute, project_id, environment, connection", 0},
+	{"Slow and repeated queries", "app_query_samples", true, `occurred_at < ?`, "id", 0},
 	{"Octane memory samples", "octane_samples", true, `sampled_at < ?`, "worker_id, sampled_at", 0},
 	{"Octane workers", "octane_workers", true, `reported_at < ?`, "id", 0},
 	{"Octane hosts", "octane_hosts", true, `reported_at < ?`, "project_id, environment, host", 0},
@@ -190,6 +193,10 @@ var prunedSets = []pruned{
 	{"Outgoing call rollup", "app_outgoing_daily_counts", false, `day < ?`, "", 0},
 	{"Request rollup per route", "app_request_daily_counts", false, `day < ?`, "", 0},
 	{"Request rollup", "app_request_daily_totals", false, `day < ?`, "", 0},
+	{"Query rollup per statement", "app_query_daily_counts", false, `day < ?`, "", 0},
+	{"Query rollup per request and job", "app_query_source_daily_counts", false, `day < ?`, "", 0},
+	{"Query rollup", "app_query_daily_totals", false, `day < ?`, "", 0},
+	{"Unused query statements", "app_query_shapes", false, `seen_at < ?`, "id", 0}, // after their rollup, which goes with them
 }
 
 // cutoff is the first value a pruned set keeps: a time in milliseconds, or
@@ -265,6 +272,8 @@ func (s *Store) PrunedTableSizes(ctx context.Context) ([]TableSize, error) {
 			ts.Label = "Slow and failed outgoing calls"
 		case "app_request_samples":
 			ts.Label = "Example requests"
+		case "app_query_shapes":
+			ts.Label = "Query statements"
 		}
 		for _, name := range names {
 			var n int64

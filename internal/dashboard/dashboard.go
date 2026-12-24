@@ -157,6 +157,8 @@ func New(opts Options) (*Handler, error) {
 	authed.HandleFunc("GET /queue-failures/{id}", h.failedJobShow)
 	authed.HandleFunc("GET /requests", h.requestsPage)
 	authed.HandleFunc("GET /requests/route", h.requestRoute)
+	authed.HandleFunc("GET /queries", h.queriesPage)
+	authed.HandleFunc("GET /queries/{id}", h.queryPage)
 	authed.HandleFunc("GET /jobs", h.jobsPage)
 	authed.HandleFunc("GET /schedule", h.schedulePage)
 	authed.HandleFunc("GET /app-notifications", h.appNotifications)
@@ -211,7 +213,7 @@ func cacheStatic(next http.Handler) http.Handler {
 var pageNames = []string{
 	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
-	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "request_route", "jobs", "schedule",
+	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "request_route", "queries", "query", "jobs", "schedule",
 	"outgoing", "outgoing_host", "octane",
 	"login_code", "account", "account_mfa", "account_codes", "users", "audit",
 }
@@ -278,6 +280,7 @@ func (h *Handler) parseTemplates() error {
 		"hasString": slices.Contains[[]string],
 		"lower":     strings.ToLower,
 		"duration":  durationText,
+		"micros":    microsText,
 		"outcome":   outcomeLabel,
 		"cronText":  cronText,
 		"timeUntil": timeUntil,
@@ -520,6 +523,17 @@ func durationText(ms int64) string {
 		return strings.TrimSuffix(fmt.Sprintf("%d min %d s", ms/60_000, ms%60_000/1000), " 0 s")
 	}
 	return strings.TrimSuffix(fmt.Sprintf("%d h %d min", ms/3_600_000, ms%3_600_000/60_000), " 0 min")
+}
+
+// microsText formats a duration in microseconds, with a decimal below 10 ms.
+func microsText(us int64) string {
+	switch {
+	case us < 1000:
+		return fmt.Sprintf("%d µs", us)
+	case us < 9950:
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(us)/1000), ".0") + " ms"
+	}
+	return durationText((us + 500) / 1000)
 }
 
 // uptimeText shows whole days once a server has been up for two of them.

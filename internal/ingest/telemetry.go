@@ -59,7 +59,15 @@ type TelemetryBatch struct {
 	RequestMinutes []RequestMinute `json:"request_minutes"`
 	// RequestSamples are single requests, already counted in both.
 	RequestSamples []RequestSample `json:"request_samples"`
-	Octane         *OctaneReport   `json:"octane"`
+	// Queries total the database queries the app ran, per shape and hour,
+	// and QueryMinutes the same queries per connection and minute.
+	Queries      []QueryItem   `json:"queries"`
+	QueryMinutes []QueryMinute `json:"query_minutes"`
+	// QuerySources say how many queries each request, job and command ran.
+	QuerySources []QuerySourceItem `json:"query_sources"`
+	// QuerySamples are single queries, already counted in the others.
+	QuerySamples []QuerySample `json:"query_samples"`
+	Octane       *OctaneReport `json:"octane"`
 }
 
 // lists gives the size of every list in the batch.
@@ -69,6 +77,7 @@ func (b *TelemetryBatch) lists() map[string]int {
 		"jobs": len(b.Jobs), "outgoing": len(b.Outgoing), "outgoing_samples": len(b.OutgoingSamples),
 		"scheduled_tasks": len(b.ScheduledTasks), "scheduled_runs": len(b.ScheduledRuns),
 		"requests": len(b.Requests), "request_minutes": len(b.RequestMinutes), "request_samples": len(b.RequestSamples),
+		"queries": len(b.Queries), "query_minutes": len(b.QueryMinutes), "query_sources": len(b.QuerySources), "query_samples": len(b.QuerySamples),
 	}
 	if o := b.Octane; o != nil {
 		lists["octane.workers"], lists["octane.samples"] = len(o.Workers), len(o.Samples)
@@ -194,7 +203,7 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 	}
 	release := truncate(strings.TrimSpace(b.Release), 200)
 	if b.Len() == 0 {
-		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, scheduled task, outgoing call, request or Octane worker")
+		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, scheduled task, outgoing call, request, database query or Octane worker")
 	}
 	for name, n := range b.lists() {
 		if n > MaxItemsPerList {
@@ -335,6 +344,30 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 			break
 		}
 		out.RequestSamples = append(out.RequestSamples, v.requestSample(i, it, env, release))
+	}
+	for i, it := range b.Queries {
+		if v.full() {
+			break
+		}
+		out.Queries = append(out.Queries, v.query(i, it, env))
+	}
+	for i, it := range b.QueryMinutes {
+		if v.full() {
+			break
+		}
+		out.QueryMinutes = append(out.QueryMinutes, v.queryMinute(i, it, env))
+	}
+	for i, it := range b.QuerySources {
+		if v.full() {
+			break
+		}
+		out.QuerySources = append(out.QuerySources, v.querySource(i, it, env))
+	}
+	for i, it := range b.QuerySamples {
+		if v.full() {
+			break
+		}
+		out.QuerySamples = append(out.QuerySamples, v.querySample(i, it, env, release))
 	}
 	out.Octane = v.octane(b.Octane, env)
 	if len(v.errs) > 0 {

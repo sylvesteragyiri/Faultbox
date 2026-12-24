@@ -1368,6 +1368,12 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .metric-chart-legend i.series-1 { background: var(--series-1); }
 .metric-chart-legend i.series-2 { background: var(--series-2); }
 .route-section { margin-top: 1.25rem; }
+
+/* ---- queries: long statements, wrapped rather than cut ---- */
+.query-text, .query-sql { font-variant-ligatures: none; } /* >= as typed, not ≥ */
+.query-text { font-size: .76rem; font-weight: 450; line-height: 1.5; }
+.query-sql { margin: 0; max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.query-hint { margin: 1rem 0 0; }
 .route-table { min-width: 720px; }
 .route-table thead th { white-space: nowrap; }
 .compact-empty { min-height: 180px; border: 0; border-radius: 0; }

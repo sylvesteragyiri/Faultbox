@@ -1,0 +1,32 @@
+{{/* Shared by the Queries page and the page of one query. "Form" is a
+     queryForm; the time range control is request_range. */}}
+
+{{/* query_charts is the two chart cards. Arg: the page's data. */}}
+{{define "query_charts"}}{{$s := .Summary}}
+<section class="request-charts" aria-label="Query metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Queries</span><strong class="metric-chart-value">{{compact $s.Queries}}</strong></div>
+      <div class="metric-chart-legend">
+        <span><i class="status-success"></i>Up to 100 ms</span>
+        <span title="{{$s.Over100ms}} of {{$s.Queries}} queries"><i class="status-client"></i>Over 100 ms <b>{{compact $s.Over100ms}} ({{$s.Over100msPercent}}%)</b></span>
+      </div>
+    </div>
+    {{template "bar_chart" .CountChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration, p95</span><strong class="metric-chart-value">{{micros $s.P95Us}}</strong></div>
+      <div class="metric-chart-legend">
+        <span><i class="series-1"></i>Average <b>{{micros $s.AvgUs}}</b></span>
+        <span><i class="series-2"></i>p95 <b>{{micros $s.P95Us}}</b></span>
+      </div>
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
+</section>
+{{if and (eq .Form.Range.Value "24h") (lt .ShortHours 24)}}<p class="muted small">Detail per minute is kept for {{.ShortHours}} hours, so earlier hours are empty. Admins can change this in Settings.</p>{{end}}
+{{end}}
+
+{{/* query_repeats marks a query repeated within one run. Args: Runs, Most. */}}
+{{define "query_repeats"}}<span class="badge badge-warn" title="Repeated many times in {{.Runs}} {{if eq .Runs 1}}request or job{{else}}requests or jobs{{end}}, up to {{.Most}} times in one">N+1? ×{{compact .Most}}</span>{{end}}

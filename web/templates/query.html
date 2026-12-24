@@ -1,0 +1,86 @@
+{{define "content"}}
+{{with .Data}}{{$f := .Form}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="{{$f.ListURL}}">Queries</a> /</p>
+    <h1>Query{{if .Repeated}} {{template "query_repeats" (dict "Runs" .Repeated "Most" .MaxRepeats)}}{{end}}</h1>
+    <p class="page-sub">{{if eq .Shape.SQL .Other}}Queries past the first {{.ShapeCap}} different ones of a day{{else}}Run by your app{{end}} in {{.ProjectName}}{{with .Env}} ({{.}}){{end}}{{range $i, $c := .Connections}}{{if $i}}, {{else}} on {{end}}<span class="mono">{{$c.Name}}</span>{{end}}.{{with .Shape.Origin}} Latest example from <span class="mono">{{.}}</span>.{{end}}</p>
+  </div>
+  {{if or .Summary.Queries (not $f.Longest)}}{{template "request_range" $f}}{{end}}
+</header>
+
+<pre class="query-sql" tabindex="0" aria-label="Statement"><code>{{.Shape.SQL}}</code></pre>
+
+{{if .Summary.Queries}}
+{{if .Repeated}}
+<div class="alert query-hint" role="note"><strong>Possible N+1.</strong> {{compact .Repeated}} {{if eq .Repeated 1}}request or job{{else}}requests or jobs{{end}} ran this query many times, up to {{.MaxRepeats}} times in one. That often means a relation is loaded once per row in a loop. Eager loading, with <code>with()</code> or <code>load()</code>, replaces them with one query.</div>
+{{end}}
+{{template "query_charts" .}}
+
+<form class="filter-bar route-section" method="get" action="{{$f.Path}}"
+      hx-get="{{$f.Path}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit">
+  {{range $name, $value := $f.Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+  <div class="filter-row">
+    <fieldset class="seg seg-radio">
+      <legend class="sr-only">Kind</legend>
+      <label><input type="radio" name="kind" value="" {{if eq $f.Kind ""}}checked{{end}}><span>All</span></label>
+      <label><input type="radio" name="kind" value="slow" {{if eq $f.Kind "slow"}}checked{{end}}><span>Slow</span></label>
+      <label><input type="radio" name="kind" value="repeated" {{if eq $f.Kind "repeated"}}checked{{end}}><span>Repeated</span></label>
+    </fieldset>
+    <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
+  </div>
+</form>
+
+{{template "query_samples" $}}
+{{else}}
+<section class="card empty">
+  <h2>This query didn't run in the last {{$f.Range.Text}}</h2>
+  <p class="muted">{{if $f.Longest}}Check the environment selected at the top left, or <a href="{{$f.ListURL}}">see every query</a>.{{else}}There may be older runs. <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>
+</section>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "query_samples"}}
+{{with .Data}}{{$f := .Form}}
+<section id="sample-results" class="card table-wrap" aria-live="polite">
+  <div class="section-head table-title"><h2>Examples</h2><span class="muted small">At most {{.SampleCap}} slow and {{.SampleCap}} repeated ones a day, kept for {{.ShortHours}} hours.</span></div>
+  {{if .Page.Samples}}
+  <table class="jobs-table">
+    <thead><tr><th class="wide-col">When</th><th>Run by</th><th>Kind</th><th class="num">Time</th></tr></thead>
+    <tbody>
+    {{range .Page.Samples}}
+      <tr>
+        <td class="nowrap muted wide-col"><time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time></td>
+        <td class="issue-cell"><span class="issue-title mono">{{with .Source.Name}}{{.}}{{else}}Unknown{{end}}</span>
+          {{with .Origin}}<div class="muted small mono">{{.}}</div>{{end}}
+          <div class="muted small truncate">{{.Environment}}{{with .Release}} · {{.}}{{end}}{{with .CorrelationID}} · <span class="mono">{{.}}</span>{{end}}</div>
+          <div class="muted small only-sm">{{timeago .At}}</div>
+          {{if .IssueID}}<div class="small"><a href="/issues/{{.IssueID}}">Issue from the same request</a></div>{{end}}</td>
+        <td class="nowrap">{{if eq .Kind "repeated"}}<span class="badge badge-warn">Repeated ×{{.Times}}</span>{{else}}<span class="badge">Slow</span>{{end}}</td>
+        <td class="num nowrap">{{micros .DurationUs}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <nav class="pager" aria-label="Pages">
+    <span class="muted small">{{.First}}–{{.Last}}</span>
+    <span class="row">
+      {{if gt .Page.Page 1}}<a class="btn" href="{{$f.PageURL (sub .Page.Page 1)}}" hx-get="{{$f.PageURL (sub .Page.Page 1)}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{end}}
+      {{if .Page.HasNext}}<a class="btn" href="{{$f.PageURL (add .Page.Page 1)}}" hx-get="{{$f.PageURL (add .Page.Page 1)}}" hx-target="#sample-results" hx-swap="outerHTML" hx-push-url="true">Next</a>{{end}}
+    </span>
+  </nav>
+  {{else}}
+  <div class="empty">
+    {{if $f.Kind}}
+      <h2>No matching examples</h2>
+      <p class="muted">None of this kind in the last {{$f.Range.Text}}. <a href="{{$f.ClearURL}}">Show every kind</a></p>
+    {{else}}
+      <h2>No examples stored</h2>
+      <p class="muted">This query wasn't slow or repeated in the last {{$f.Range.Text}}, or its examples, kept for {{.ShortHours}} hours, are gone. It's still counted above.</p>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{end}}

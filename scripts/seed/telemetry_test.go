@@ -102,3 +102,47 @@ func TestSeededRequestsAreValid(t *testing.T) {
 		t.Error("old hours keep their totals per route only")
 	}
 }
+
+// Seeded queries too: the totals per statement, minute and source agree, in
+// a past hour and in the one still going, and every app has an N+1 to find.
+func TestSeededQueriesAreValid(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: deterministic demo data, not security
+	now := time.Now().UTC().Truncate(time.Hour).Add(20 * time.Minute)
+	for pi := range queriesFor {
+		for _, s := range queriesFor[pi] {
+			if s.perHourOf(pi) == 0 {
+				t.Errorf("%s: no such route or job in the demo data", s.name)
+			}
+		}
+		for _, hour := range []time.Time{now.Add(-5 * time.Hour).Truncate(time.Hour), now.Truncate(time.Hour)} {
+			b := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production"}
+			addQueries(b, pi, rng, hour, now, 3)
+			valid, err := ingest.ValidateTelemetry(b, projects[pi].envs, hour.Add(2*time.Hour))
+			if err != nil {
+				t.Fatalf("%s: %v", projects[pi].name, err)
+			}
+			var shapes, minutes, sources, repeated int64
+			for i, q := range valid.Queries {
+				shapes += q.Queries
+				repeated += q.Repeated
+				if q.SQL != b.Queries[i].SQL {
+					t.Errorf("the server masks %q as %q", b.Queries[i].SQL, q.SQL)
+				}
+			}
+			for _, m := range valid.QueryMinutes {
+				minutes += m.Queries
+				if m.At.After(now) {
+					t.Fatalf("queries in the future: %v", m.At)
+				}
+			}
+			for _, s := range valid.QuerySources {
+				sources += s.Queries
+			}
+			if shapes == 0 || shapes != minutes || shapes != sources || repeated == 0 || len(valid.QuerySamples) == 0 {
+				t.Errorf("%s: %d queries per statement, %d per minute, %d per source, %d repeated, %d examples",
+					projects[pi].name, shapes, minutes, sources, repeated, len(valid.QuerySamples))
+			}
+		}
+	}
+}
