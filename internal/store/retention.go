@@ -244,23 +244,28 @@ type TableSize struct {
 	Table string
 	Label string
 	Bytes int64
+	// Which retention its rows follow. A table can hold both kinds: runs
+	// that worked and runs that failed.
+	Short, Long bool
+	Days        int // fixed retention, whatever the settings say; 0 for none
 }
 
 // PrunedTableSizes reports the disk used by each table retention prunes,
 // largest first, so a busy app can see what job runs cost.
 func (s *Store) PrunedTableSizes(ctx context.Context) ([]TableSize, error) {
 	var out []TableSize
-	seen := map[string]bool{}
+	seen := map[string]int{} // table to its place in out
 	for _, p := range prunedSets {
-		if seen[p.table] {
+		if i, ok := seen[p.table]; ok {
+			out[i].Short, out[i].Long = out[i].Short || p.short, out[i].Long || !p.short
 			continue
 		}
-		seen[p.table] = true
+		seen[p.table] = len(out)
 		names, err := s.strings(ctx, `SELECT name FROM sqlite_schema WHERE tbl_name = ? AND type IN ('table', 'index')`, p.table)
 		if err != nil {
 			return nil, err
 		}
-		ts := TableSize{Table: p.table, Label: p.label}
+		ts := TableSize{Table: p.table, Label: p.label, Short: p.short, Long: !p.short && p.days == 0, Days: p.days}
 		switch p.table { // tables with two kinds of rows
 		case "queue_job_runs":
 			ts.Label = "Job runs"
@@ -292,6 +297,17 @@ func (s *Store) PrunedTableSizes(ctx context.Context) ([]TableSize, error) {
 		}
 	}
 	return out, nil
+}
+
+// FreeBytes is the space inside the database file that deleted rows left
+// behind. SQLite fills it again before the file grows.
+func (s *Store) FreeBytes(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.reader.QueryRowContext(ctx, `SELECT f.freelist_count * p.page_size FROM pragma_freelist_count f, pragma_page_size p`).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("free space: %w", err)
+	}
+	return n, nil
 }
 
 // ---- sweep ----

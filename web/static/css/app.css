@@ -475,10 +475,16 @@ img, svg { max-width: 100%; }
 /* Same name column in every card of a page, so the values line up. */
 .details-aligned { grid-template-columns: minmax(12rem, max-content) 1fr; }
 /* Short name/value pairs side by side: name left, value right. */
-.size-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 0 2.5rem; margin: 0 0 1rem; }
-.size-grid > div { display: flex; justify-content: space-between; gap: 1.5rem; padding: .45rem 0; border-bottom: 1px solid var(--border); }
-.size-grid dt { color: var(--muted); font-size: .86rem; }
+.size-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: .7rem 2rem; margin: 0 0 1rem; font-size: .8rem; }
+.size-grid > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem 1rem; align-content: start; }
+.size-grid dt small { margin-left: .35rem; color: var(--muted); font-size: .72rem; font-weight: 400; }
 .size-grid dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.size-grid .breakdown-bar { display: block; grid-column: 1 / -1; height: 4px; }
+.impact-list { columns: 15rem 3; column-gap: 2rem; }
+.impact-list > li { break-inside: avoid; }
+.disk-small { margin-bottom: 1rem; font-size: .8rem; }
+.disk-small > summary { cursor: pointer; }
+.disk-small[open] > summary { margin-bottom: .8rem; }
 .card-part { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
 .card-part > h3:first-child { margin-top: 0; }
 .card-part > :last-child { margin-bottom: 0; }
@@ -800,7 +806,7 @@ fieldset .check input { flex: none; margin-top: .12rem; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-3); border-radius: 10px; flex-wrap: wrap; }
 .seg a { padding: .25rem .7rem; border-radius: 8px; color: var(--muted); font-size: .78rem; font-weight: 500; white-space: nowrap; }
 .seg a:hover { color: var(--text); }
-.seg a[aria-current="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.seg a:is([aria-current="true"], [aria-current="page"]) { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 
 /* ---- issue cards ---- */
 .issue-results { display: grid; gap: .9rem; }
@@ -1105,6 +1111,25 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .qr { display: block; width: 220px; max-width: 100%; height: auto; margin: 0 0 1.1rem; border-radius: 8px; }
 .role-form { display: flex; align-items: center; gap: .5rem; }
 .role-form select { width: auto; margin: 0; }
+.row-table .role-form select { height: 28px; padding-block: 0; font-size: .78rem; }
+.row-table .row-line strong { min-width: 0; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+:is(.user-table, .audit-table) .row-line { flex-wrap: wrap; gap: .1rem .6rem; }
+:is(.user-table, .audit-table) .row-line > :is(span, strong) { flex: 0 1 auto; max-width: 100%; white-space: normal; }
+.user-table .row-line > span.narrow-only { flex: 1 0 100%; }
+.narrow-only { display: none; }
+@media (max-width: 1120px) { .narrow-only { display: block; } }
+/* Too many controls for a phone's row: the user, then what can be changed. */
+@media (max-width: 640px) {
+  .user-table, .user-table tbody { display: grid; gap: 4px; }
+  .user-table thead { display: none; }
+  .user-table tbody tr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: .35rem 0; }
+  .user-table tbody td { height: auto; }
+  .user-table tbody .row-cell { flex: 1 0 100%; max-width: none; }
+}
+.command-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1rem 1.5rem; margin-top: 1rem; }
+.command-list > div { min-width: 0; }
+.command-list h3 { margin: 0 0 .4rem; color: var(--text); font-size: .82rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.ingest-reasons { margin: .6rem 0 0; }
 .user-menu-action:hover { background: var(--surface-2); color: var(--text); }
 .user-menu-action .icon { width: 15px; height: 15px; }
 .workspace { min-width: 0; }

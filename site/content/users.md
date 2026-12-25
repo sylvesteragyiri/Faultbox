@@ -23,7 +23,7 @@ Passwords need at least 12 characters. **Without `--role`, the new user is an ad
 
 ## Change a role
 
-Open **Settings → Users**. From there you can also log someone out everywhere.
+Open **Settings → Users**. The page also shows who uses two-factor login and how many browsers each user is logged in on, and can log someone out everywhere.
 
 ## Two-factor login
 
@@ -48,4 +48,4 @@ After 5 failed logins for one email address, or 10 from one IP address, logging 
 
 ## Audit log
 
-**Settings → Audit log** shows changes to users, roles, projects and settings. Entries are kept for a year.
+**Settings → Audit log** shows logins, and changes to users, roles, projects, alerts, Redis servers and settings. Filter it to failed logins, accounts or other changes. Entries are kept for a year.

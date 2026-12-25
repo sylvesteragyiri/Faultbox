@@ -17,7 +17,7 @@ An admin can change both under **Settings → Retention**, which shows how much 
 
 It depends mostly on how many events you store and how long their stack traces are. Large ones, of about 20 KB each, take roughly 20 GB per million. Successful job runs take about 100 MB for each job a second.
 
-**Settings** shows the size of the database and of each kind of data.
+**Settings** shows the size of the database and of each kind of data, with how long each is kept.
 
 ## Back up
 

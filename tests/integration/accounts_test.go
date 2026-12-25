@@ -90,6 +90,15 @@ func TestAuditLogPagesAndIsSweptAfterAYear(t *testing.T) {
 		t.Fatalf("%+v, %v", rest, err)
 	}
 
+	// Only some actions, before the limit applies.
+	some, err := st.AuditLog(ctx, 0, 1, "one", "two")
+	if err != nil || len(some) != 1 || some[0].Action != "two" {
+		t.Fatalf("%+v, %v", some, err)
+	}
+	if none, err := st.AuditLog(ctx, 0, 10, "four"); err != nil || len(none) != 0 {
+		t.Fatalf("%+v, %v", none, err)
+	}
+
 	sweep := func() int {
 		t.Helper()
 		if _, err := st.Sweep(ctx, store.Retention{ShortHours: 1, IssueDays: 1}, store.SweepOptions{Pause: -1}); err != nil {

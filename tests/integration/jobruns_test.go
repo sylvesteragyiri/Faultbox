@@ -164,7 +164,9 @@ func TestJobNamesAreCappedPerDay(t *testing.T) {
 	ctx := context.Background()
 	st := testutil.OpenStore(t)
 	p, _ := testutil.NewProjectKey(t, st, "Dynamic")
-	start := time.Now().UTC().Add(-time.Minute)
+	noon := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour) // away from midnight, so every run is today
+	st.SetClock(func() time.Time { return noon })
+	start := noon.Add(-time.Minute)
 
 	runs := make([]store.NewJobRun, 0, store.JobNameCap)
 	for i := range store.JobNameCap {

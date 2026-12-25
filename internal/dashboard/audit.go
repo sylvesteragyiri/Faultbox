@@ -3,6 +3,8 @@ package dashboard
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
@@ -69,12 +71,79 @@ func (h *Handler) auditAs(r *http.Request, u store.User, action, target, detail 
 	}
 }
 
-func (h *Handler) auditPage(w http.ResponseWriter, r *http.Request) {
-	before, err := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	if err != nil || before < 0 {
-		before = 0
+// The parts of the log the page can show.
+const (
+	auditShowFailed   = "failed"
+	auditShowAccounts = "accounts"
+	auditShowChanges  = "changes"
+)
+
+// accountActions are the actions about logging in and users' accounts.
+var accountActions = []string{
+	"login", "login_failed", "logout", "logout_everywhere", "password_changed", "password_reset", "mfa_enabled", "mfa_disabled",
+	"recovery_code_used", "recovery_codes_new", "user_created", "role_changed", "user_sessions_closed",
+}
+
+// auditForm is the page's state: the part shown, and where it starts.
+type auditForm struct {
+	Show   string // "" for everything
+	Before int64  // entries older than this ID; 0 for the newest
+}
+
+func parseAuditForm(r *http.Request) auditForm {
+	q := r.URL.Query()
+	f := auditForm{Show: q.Get("show")}
+	if f.actions() == nil {
+		f.Show = ""
 	}
-	entries, err := h.store.AuditLog(r.Context(), before, auditPerPage+1)
+	f.Before, _ = strconv.ParseInt(q.Get("before"), 10, 64)
+	f.Before = max(0, f.Before)
+	return f
+}
+
+// actions are the ones to list, nil for all of them.
+func (f auditForm) actions() []string {
+	switch f.Show {
+	case auditShowFailed:
+		return []string{"login_failed"}
+	case auditShowAccounts:
+		return accountActions
+	case auditShowChanges: // to projects, alerts, Redis servers and settings
+		var out []string
+		for action := range auditLabels {
+			if !slices.Contains(accountActions, action) {
+				out = append(out, action)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// ShowURL shows another part from its newest entry, and OlderURL goes on
+// below an entry.
+func (f auditForm) ShowURL(show string) string { return auditForm{Show: show}.url() }
+func (f auditForm) OlderURL(before int64) string {
+	return auditForm{Show: f.Show, Before: before}.url()
+}
+
+func (f auditForm) url() string {
+	q := url.Values{}
+	if f.Show != "" {
+		q.Set("show", f.Show)
+	}
+	if f.Before > 0 {
+		q.Set("before", strconv.FormatInt(f.Before, 10))
+	}
+	if len(q) == 0 {
+		return "/audit"
+	}
+	return "/audit?" + q.Encode()
+}
+
+func (h *Handler) auditPage(w http.ResponseWriter, r *http.Request) {
+	form := parseAuditForm(r)
+	entries, err := h.store.AuditLog(r.Context(), form.Before, auditPerPage+1, form.actions()...)
 	if err != nil {
 		h.serverError(w, err)
 		return
@@ -85,6 +154,6 @@ func (h *Handler) auditPage(w http.ResponseWriter, r *http.Request) {
 		older = entries[auditPerPage-1].ID
 	}
 	h.render(w, http.StatusOK, "audit", "", h.newPage(r, "Audit log", "settings", map[string]any{
-		"Entries": entries, "Older": older, "Before": before, "Days": store.AuditRetentionDays,
+		"Entries": entries, "Older": older, "Form": form, "Days": store.AuditRetentionDays,
 	}))
 }

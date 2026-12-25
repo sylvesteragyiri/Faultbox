@@ -70,6 +70,7 @@ type Handler struct {
 	store           *store.Store
 	logger          *slog.Logger
 	pages           map[string]*template.Template
+	tables          tableSizes // for the Settings page
 	handler         http.Handler
 	loginByIP       *auth.FailureLimiter
 	loginByID       *auth.FailureLimiter

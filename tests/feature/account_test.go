@@ -323,6 +323,25 @@ func TestLastAdminCannotStepDown(t *testing.T) {
 	}
 }
 
+func TestUsersPageCountsSessions(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	a.LoginAdmin()
+	if _, err := app.CreateUser(t.Context(), a.Store(), memberEmail, testutil.AdminPassword, store.RoleMember, bcrypt.MinCost); err != nil {
+		t.Fatal(err)
+	}
+	as(t, a, a.LoginAdmin)
+	page := a.Get("/users").Body
+	for _, want := range []string{"2 users", "1 admin ·", "2 without two-factor login", "2 open", ">None<", `<a href="/users" aria-current="page">`} {
+		if !contains(page, want) {
+			t.Errorf("the users page lacks %q", want)
+		}
+	}
+	if contains(page, `action="/users/2/logout-everywhere"`) {
+		t.Error("someone without sessions can't be logged out")
+	}
+}
+
 func TestAuditLogShowsWhoDidWhat(t *testing.T) {
 	t.Parallel()
 	a := testutil.NewApp(t)
@@ -340,6 +359,32 @@ func TestAuditLogShowsWhoDidWhat(t *testing.T) {
 	if contains(page.Body, typed) || contains(page.Body, key) {
 		t.Error("the audit page shows something secret")
 	}
+	// Filters.
+	if failed := a.Get("/audit?show=failed").Body; !contains(failed, "unknown account") || contains(failed, "Created project") || contains(failed, "Logged in") {
+		t.Error("the failed logins should stand alone")
+	}
+	if accounts := a.Get("/audit?show=accounts").Body; !contains(accounts, "Logged in") || contains(accounts, "Created project") {
+		t.Error("the accounts filter should leave out projects")
+	}
+	if changes := a.Get("/audit?show=changes").Body; !contains(changes, "Created project") || contains(changes, "Failed login<") {
+		t.Error("the changes filter should leave out logins")
+	}
+	if odd := a.Get("/audit?show=nope").Body; !contains(odd, "Created project") || !contains(odd, "Failed login<") {
+		t.Error("an unknown filter should show everything")
+	}
+	for range 100 {
+		if err := a.Store().AddAudit(t.Context(), store.AuditEntry{Action: "login_failed", Target: "unknown account"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	older := regexp.MustCompile(`href="/audit\?before=(\d+)&amp;show=failed">Older`).FindStringSubmatch(a.Get("/audit?show=failed").Body)
+	if older == nil {
+		t.Fatal("the second page should keep the filter")
+	}
+	if last := a.Get("/audit?show=failed&before=" + older[1]).Body; !contains(last, "Older entries") || !contains(last, `href="/audit?show=failed">Newest`) || contains(last, ">Older</a>") {
+		t.Error("the last page should lead back to the newest")
+	}
+
 	if resp := a.Get("/audit?before=1"); resp.StatusCode != http.StatusOK || !contains(resp.Body, "No entries") {
 		t.Errorf("past the end: status %d", resp.StatusCode)
 	}

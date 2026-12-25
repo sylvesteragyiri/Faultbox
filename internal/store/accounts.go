@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -95,6 +96,28 @@ func (s *Store) CountSessions(ctx context.Context, userID int64) (int, error) {
 	var n int
 	err := s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ?`, userID, s.nowMs()).Scan(&n)
 	return n, err
+}
+
+// SessionCounts returns how many unexpired sessions each user has. Users
+// without any are left out.
+func (s *Store) SessionCounts(ctx context.Context) (map[int64]int, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT user_id, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY user_id`, s.nowMs())
+	if err != nil {
+		return nil, fmt.Errorf("count sessions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64]int{}
+	for rows.Next() {
+		var (
+			id int64
+			n  int
+		)
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, fmt.Errorf("count sessions: %w", err)
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
 
 // ---- two-factor login ----
@@ -245,14 +268,21 @@ func (s *Store) AddAudit(ctx context.Context, e AuditEntry) error {
 }
 
 // AuditLog returns up to limit entries, newest first, older than the entry
-// with ID before (0 for the newest).
-func (s *Store) AuditLog(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+// with ID before (0 for the newest). With actions it returns only those.
+func (s *Store) AuditLog(ctx context.Context, before int64, limit int, actions ...string) ([]AuditEntry, error) {
 	if before <= 0 {
 		before = math.MaxInt64
 	}
-	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id, created_at, COALESCE(user_id, 0), user_email, action, target, detail, ip
-		   FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT ?`, before, limit)
+	where, args := "id < ?", []any{before}
+	if len(actions) > 0 {
+		where += " AND action IN (?" + strings.Repeat(", ?", len(actions)-1) + ")"
+		for _, a := range actions {
+			args = append(args, a)
+		}
+	}
+	query := `SELECT id, created_at, COALESCE(user_id, 0), user_email, action, target, detail, ip FROM audit_log WHERE ` + where //nolint:gosec // G202: constant fragments, bound values
+	query += ` ORDER BY id DESC LIMIT ?`
+	rows, err := s.reader.QueryContext(ctx, query, append(args, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("read audit log: %w", err)
 	}

@@ -1,21 +1,27 @@
 {{define "content"}}
+{{$total := len .Data.Users}}
 <header class="page-head">
   <div>
-    <p class="crumbs"><a href="/settings">Settings</a> /</p>
     <h1>Users</h1>
     <p class="page-sub">Admins manage everything. Members see telemetry and work on issues.</p>
   </div>
+  {{template "settings_tabs" "users"}}
 </header>
 {{template "form_error" .Data.Error}}
-<section class="card table-wrap">
-  <table>
-    <thead><tr><th>User</th><th>Two-factor</th><th class="hide-sm">Last login</th><th>Role</th><th class="num">Sessions</th></tr></thead>
+<section aria-labelledby="users-heading">
+  <div class="table-bar project-bar">
+    <h2 id="users-heading">{{$total}} user{{if ne $total 1}}s{{end}}</h2>
+    <span class="muted small">{{.Data.Admins}} admin{{if ne .Data.Admins 1}}s{{end}} · {{if .Data.WithoutMFA}}<strong class="warn-text">{{.Data.WithoutMFA}} without two-factor login</strong>{{else}}everyone uses two-factor login{{end}}</span>
+  </div>
+  <table class="row-table user-table">
+    <thead><tr><th>User</th><th class="hide-sm">Two-factor</th><th class="wide-col">Last login</th><th class="wide-col">Added</th><th>Role</th><th title="Browsers logged in now">Sessions</th></tr></thead>
     <tbody>
-    {{range .Data.Users}}
+    {{range .Data.Users}}{{$sessions := index $.Data.Sessions .ID}}
       <tr>
-        <td><strong>{{.Email}}</strong>{{if eq .ID $.User.ID}} <span class="tag">You</span>{{end}}</td>
-        <td>{{if .MFA}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</td>
-        <td class="muted hide-sm">{{if .LastLoginAt.IsZero}}Never{{else}}<time datetime="{{isoTime .LastLoginAt}}" title="{{datetime .LastLoginAt}}">{{timeago .LastLoginAt}}</time>{{end}}</td>
+        <td class="row-cell"><div class="row-line"><strong title="{{.Email}}">{{.Email}}</strong>{{if eq .ID $.User.ID}}<span class="tag">You</span>{{end}}<span class="narrow-only muted small"><span class="only-sm">Two-factor {{if .MFA}}on{{else}}off{{end}} · </span>{{if .LastLoginAt.IsZero}}never logged in{{else}}last login {{timeago .LastLoginAt}}{{end}}</span></div></td>
+        <td class="hide-sm">{{if .MFA}}<span class="badge badge-ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</td>
+        <td class="wide-col muted">{{if .LastLoginAt.IsZero}}Never{{else}}<time datetime="{{isoTime .LastLoginAt}}" title="{{datetime .LastLoginAt}}">{{timeago .LastLoginAt}}</time>{{end}}</td>
+        <td class="wide-col muted"><time datetime="{{isoTime .CreatedAt}}" title="{{datetime .CreatedAt}}">{{timeago .CreatedAt}}</time></td>
         <td>
           <form method="post" action="/users/{{.ID}}/role" class="role-form">
             {{template "csrf" $.CSRF}}
@@ -26,11 +32,12 @@
             <button class="btn btn-sm" type="submit" aria-label="Save role of {{.Email}}">Save</button>
           </form>
         </td>
-        <td class="num">
-          <form method="post" action="/users/{{.ID}}/logout-everywhere" data-confirm="Log {{.Email}} out everywhere?">
+        <td>{{if $sessions}}
+          <form method="post" action="/users/{{.ID}}/logout-everywhere" class="last-run" data-confirm="Log {{.Email}} out everywhere?">
             {{template "csrf" $.CSRF}}
+            <span class="muted">{{$sessions}} open</span>
             <button class="btn btn-sm btn-danger" type="submit" aria-label="Log {{.Email}} out everywhere">Log out</button>
-          </form>
+          </form>{{else}}<span class="muted">None</span>{{end}}
         </td>
       </tr>
     {{end}}
@@ -39,9 +46,11 @@
 </section>
 <section class="card">
   <h2>On the command line</h2>
-  <p class="muted small">Add a user, or help someone who lost their password or phone.</p>
-  <pre>echo 'a-long-password' | faultbox user create --email you@example.com --role member
-echo 'a-long-password' | faultbox user reset-password --email you@example.com
-faultbox user disable-mfa --email you@example.com</pre>
+  <p class="muted small">Run these on the server to add a user, or to help someone who lost their password or phone.</p>
+  <div class="command-list">
+    <div><h3>Add a user</h3><div class="snippet"><pre id="user-create">echo 'a-long-password' | faultbox user create --email you@example.com --role member</pre><button class="btn btn-sm" type="button" data-copy="#user-create" aria-label="Copy the command that adds a user">Copy</button></div></div>
+    <div><h3>Reset a password</h3><div class="snippet"><pre id="user-reset">echo 'a-long-password' | faultbox user reset-password --email you@example.com</pre><button class="btn btn-sm" type="button" data-copy="#user-reset" aria-label="Copy the command that resets a password">Copy</button></div></div>
+    <div><h3>Turn off two-factor login</h3><div class="snippet"><pre id="user-mfa">faultbox user disable-mfa --email you@example.com</pre><button class="btn btn-sm" type="button" data-copy="#user-mfa" aria-label="Copy the command that turns off two-factor login">Copy</button></div></div>
+  </div>
 </section>
 {{end}}

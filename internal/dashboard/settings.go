@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
@@ -79,27 +81,131 @@ func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, form *ret
 		h.serverError(w, err)
 		return page{}, false
 	}
-	sizes, err := h.store.PrunedTableSizes(ctx)
-	if err != nil {
-		h.serverError(w, err)
-		return page{}, false
+	// Measuring reads every table, so the page only asks for it once it is
+	// on screen, unless a recent measurement will do.
+	if r.URL.Query().Get("disk") == "1" {
+		if err := h.tables.measure(ctx, h.store.PrunedTableSizes); err != nil {
+			h.serverError(w, err)
+			return page{}, false
+		}
 	}
+	sizes, measured := h.tables.recent()
 	if form == nil {
 		form = &retentionForm{ShortHours: strconv.Itoa(policy.ShortHours), IssueDays: strconv.Itoa(policy.IssueDays)}
 	}
 	envShort, envDays := h.envRetention()
+	total := databaseSize(h.store.Path())
+	free, err := h.store.FreeBytes(ctx)
+	if err != nil {
+		h.serverError(w, err)
+		return page{}, false
+	}
+	disk := newDiskUse(sizes, total, free, policy)
 	return h.newPage(r, "Settings", "settings", map[string]any{
 		"SchemaVersion": version,
 		"DatabasePath":  h.store.Path(),
-		"DatabaseSize":  databaseSize(h.store.Path()),
+		"DatabaseSize":  total,
 		"Retention":     policy,
 		"EnvShortHours": envShort,
 		"EnvIssueDays":  envDays,
 		"Form":          form,
-		"Sizes":         sizes,
+		"Disk":          disk,
+		"Measured":      measured, // zero: not yet
 		"Users":         users,
 		"Ingest":        h.metricsSnapshot(),
 	}), true
+}
+
+// tableSizesFor is how long measured table sizes are shown.
+const tableSizesFor = 10 * time.Minute
+
+// tableSizes keeps the last measurement of the tables' sizes. It is safe for
+// concurrent use.
+type tableSizes struct {
+	measuring sync.Mutex // one measurement at a time
+	mu        sync.Mutex // guards the fields below, never held while measuring
+	sizes     []store.TableSize
+	at        time.Time
+}
+
+// recent returns the last measurement and when it was made. The time is zero
+// if there is none, or it is too old.
+func (t *tableSizes) recent() ([]store.TableSize, time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if time.Since(t.at) > tableSizesFor {
+		return nil, time.Time{}
+	}
+	return t.sizes, t.at
+}
+
+// measure makes sure there is a recent measurement.
+func (t *tableSizes) measure(ctx context.Context, read func(context.Context) ([]store.TableSize, error)) error {
+	t.measuring.Lock()
+	defer t.measuring.Unlock()
+	if _, at := t.recent(); !at.IsZero() {
+		return nil // someone else just did
+	}
+	sizes, err := read(ctx)
+	if err != nil {
+		return fmt.Errorf("table sizes: %w", err)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.sizes, t.at = sizes, time.Now()
+	return nil
+}
+
+// diskRow is one kind of data and the disk it uses.
+type diskRow struct {
+	Label string
+	Bytes int64
+	Kept  string // for how long; empty for the rest
+}
+
+// diskUse is what fills the database.
+type diskUse struct {
+	Rows       []diskRow // the largest tables, then what they don't account for
+	Small      []diskRow // the others, folded away
+	SmallBytes int64
+	Largest    int64 // a full bar
+}
+
+// diskRowsShown is how many tables the page lists before folding the rest.
+const diskRowsShown = 8
+
+// newDiskUse sorts the tables, largest first as they come, into the ones to
+// show and the rest. free is the file's unused part. Everything else is
+// issues, accounts and settings, and what SQLite has yet to write back.
+func newDiskUse(sizes []store.TableSize, total, free int64, policy store.Retention) diskUse {
+	short, long := plural(policy.ShortHours, "hour"), plural(policy.IssueDays, "day")
+	var use diskUse
+	rest := total - free
+	for i, t := range sizes {
+		row := diskRow{Label: t.Label, Bytes: t.Bytes, Kept: long}
+		switch {
+		case t.Days > 0:
+			row.Kept = plural(t.Days, "day")
+		case t.Short && t.Long:
+			row.Kept = short + " or " + long
+		case t.Short:
+			row.Kept = short
+		}
+		rest -= t.Bytes
+		use.Largest = max(use.Largest, t.Bytes)
+		if i < diskRowsShown {
+			use.Rows = append(use.Rows, row)
+			continue
+		}
+		use.Small = append(use.Small, row)
+		use.SmallBytes += t.Bytes
+	}
+	for _, row := range []diskRow{{Label: "Everything else", Bytes: rest}, {Label: "Free space", Bytes: free, Kept: "reused"}} {
+		if row.Bytes > 0 {
+			use.Rows, use.Largest = append(use.Rows, row), max(use.Largest, row.Bytes)
+		}
+	}
+	return use
 }
 
 // envRetention is the environment's retention, with the defaults applied.

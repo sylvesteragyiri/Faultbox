@@ -1,30 +1,42 @@
 {{define "content"}}
+{{$f := .Data.Form}}
 <header class="page-head">
   <div>
-    <p class="crumbs"><a href="/settings">Settings</a> /</p>
     <h1>Audit log</h1>
     <p class="page-sub">Logins, and changes to accounts, projects, alerts, Redis servers and settings. Kept for {{.Data.Days}} days.</p>
   </div>
+  {{template "settings_tabs" "audit"}}
 </header>
-<section class="card table-wrap">
+<section aria-labelledby="audit-heading">
+  <div class="table-bar project-bar">
+    <h2 id="audit-heading">{{template "icon" "clock"}}{{if $f.Before}}Older entries{{else}}Latest entries{{end}}</h2>
+    <nav class="seg" aria-label="Filter entries">
+      <a href="{{$f.ShowURL ""}}"{{if eq $f.Show ""}} aria-current="true"{{end}}>All</a>
+      <a href="{{$f.ShowURL "failed"}}"{{if eq $f.Show "failed"}} aria-current="true"{{end}}>Failed logins</a>
+      <a href="{{$f.ShowURL "accounts"}}"{{if eq $f.Show "accounts"}} aria-current="true"{{end}}>Accounts</a>
+      <a href="{{$f.ShowURL "changes"}}"{{if eq $f.Show "changes"}} aria-current="true"{{end}}>Changes</a>
+    </nav>
+  </div>
   {{if .Data.Entries}}
-  <table>
-    <thead><tr><th>When</th><th>Who</th><th>What</th><th class="hide-sm">IP address</th></tr></thead>
+  <table class="row-table audit-table">
+    <thead><tr><th>What</th><th class="hide-sm">Who</th><th class="wide-col">IP address</th><th>When</th></tr></thead>
     <tbody>
     {{range .Data.Entries}}
       <tr>
-        <td class="nowrap muted"><time datetime="{{isoTime .CreatedAt}}">{{datetime .CreatedAt}}</time></td>
-        <td>{{if .UserEmail}}{{.UserEmail}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td>{{auditLabel .Action}}{{with .Target}} <strong>{{.}}</strong>{{end}}{{with .Detail}} <span class="muted small">{{.}}</span>{{end}}</td>
-        <td class="mono small hide-sm">{{if .IP}}{{.IP}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="row-cell reason-cell"><div class="row-line"><span{{if eq .Action "login_failed"}} class="error-text"{{end}}>{{auditLabel .Action}}</span>{{with .Target}}<strong>{{.}}</strong>{{end}}{{with .Detail}}<span class="muted small">{{.}}</span>{{end}}<span class="only-sm muted small">{{with .UserEmail}}{{.}}{{end}}{{if and .UserEmail .IP}} · {{end}}{{.IP}}</span></div></td>
+        <td class="hide-sm">{{if .UserEmail}}{{.UserEmail}}{{else}}<span class="muted">—</span>{{end}}{{with .IP}}<div class="narrow-only muted small">{{.}}</div>{{end}}</td>
+        <td class="mono wide-col">{{if .IP}}{{.IP}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td><time class="muted" datetime="{{isoTime .CreatedAt}}" title="{{timeago .CreatedAt}}">{{datetime .CreatedAt}}</time></td>
       </tr>
     {{end}}
     </tbody>
   </table>
-  {{else}}<p class="muted table-empty">No entries{{if .Data.Before}} older than these{{end}}.</p>{{end}}
-  {{if or .Data.Older .Data.Before}}<nav class="pager" aria-label="Pages">
-    {{if .Data.Before}}<a class="btn" href="/audit">Newest</a>{{else}}<span></span>{{end}}
-    {{if .Data.Older}}<a class="btn" rel="next" href="/audit?before={{.Data.Older}}">Older</a>{{end}}
-  </nav>{{end}}
+  {{else}}<p class="card muted table-empty">No entries{{if $f.Before}} older than these{{else if $f.Show}} of this kind{{end}}.</p>{{end}}
+  {{if or .Data.Older $f.Before}}
+  <nav class="row-pager" aria-label="Pages">
+    <span class="muted small">Newest first</span>
+    <span class="row">{{if $f.Before}}<a class="btn btn-sm" href="{{$f.ShowURL $f.Show}}">Newest</a>{{end}}{{if .Data.Older}}<a class="btn btn-sm" rel="next" href="{{$f.OlderURL .Data.Older}}">Older</a>{{end}}</span>
+  </nav>
+  {{end}}
 </section>
 {{end}}

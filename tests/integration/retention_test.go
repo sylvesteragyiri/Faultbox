@@ -184,4 +184,32 @@ func TestPrunedTableSizes(t *testing.T) {
 	if len(sizes) < 10 || sizes[0].Table != "queue_job_runs" || sizes[0].Label != "Job runs" || sizes[0].Bytes < 10_000 {
 		t.Errorf("job runs should be the largest pruned table: %+v", sizes)
 	}
+	// What a sweep deletes becomes free space in the file.
+	before, err := st.FreeBytes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetClock(func() time.Time { return time.Now().Add(72 * time.Hour) })
+	if _, err := st.Sweep(context.Background(), store.Retention{ShortHours: 48, IssueDays: 30}, store.SweepOptions{Pause: -1}); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := st.FreeBytes(context.Background()); err != nil || after <= before {
+		t.Errorf("free space %d, then %d after the sweep, %v", before, after, err)
+	}
+	seen := map[string]store.TableSize{}
+	for _, s := range sizes {
+		if _, twice := seen[s.Table]; twice {
+			t.Errorf("%s is listed twice", s.Table)
+		}
+		seen[s.Table] = s
+	}
+	if s := seen["queue_job_runs"]; !s.Short || !s.Long {
+		t.Errorf("job runs follow both retentions: %+v", s)
+	}
+	if s := seen["telemetry_batches"]; !s.Short || s.Long {
+		t.Errorf("batch IDs are short-lived: %+v", s)
+	}
+	if s := seen["audit_log"]; s.Short || s.Long || s.Days != store.AuditRetentionDays {
+		t.Errorf("the audit log has its own retention: %+v", s)
+	}
 }

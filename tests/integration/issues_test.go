@@ -153,7 +153,9 @@ func TestIssueListPagination(t *testing.T) {
 	st := testutil.OpenStore(t)
 	p, _ := testutil.NewProjectKey(t, st, "Many")
 	var batch []store.NewEvent
-	base := time.Now().Add(-time.Hour)
+	noon := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour) // away from midnight, so every event is today
+	st.SetClock(func() time.Time { return noon })
+	base := noon.Add(-time.Hour)
 	for i := range 30 {
 		batch = append(batch, newEvent(p.ID, "fp-"+string(rune('a'+i/26))+string(rune('a'+i%26)), base.Add(time.Duration(i)*time.Minute)))
 	}

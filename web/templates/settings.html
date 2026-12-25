@@ -1,80 +1,103 @@
 {{define "content"}}
-<header class="page-head"><div><h1>Settings</h1><p class="page-sub">System information and ingestion health.</p></div><div class="row"><a class="btn" href="/users">Users</a><a class="btn" href="/audit">Audit log</a></div></header>
+<header class="page-head">
+  <div><h1>Settings</h1><p class="page-sub">How long data is kept, what it takes on disk, and how ingestion is doing.</p></div>
+  {{template "settings_tabs" "general"}}
+</header>
 {{with .Data}}
-<section class="card">
-  <h2>System</h2>
-  <dl class="details details-aligned">
-    <dt>Version</dt><dd class="mono">{{$.Version}}</dd>
-    <dt>Schema version</dt><dd class="mono">{{.SchemaVersion}}</dd>
-    <dt>Database</dt><dd class="mono">{{.DatabasePath}}</dd>
-    <dt>Database size</dt><dd>{{bytes .DatabaseSize}}</dd>
-    <dt>Dashboard users</dt><dd><a href="/users">{{.Users}}</a></dd>
-  </dl>
-</section>
+<div class="home-layout">
+  <div class="home-main">
+    <section class="card" id="retention">
+      <h2>Retention</h2>
+      <p class="muted small">A sweep every 10 minutes deletes anything older. Issue summaries (title, counts, first and last seen) are always kept; only their events go.</p>
+      {{$r := .Retention}}{{$f := .Form}}
+      <form class="stack" method="post" action="/settings/retention">
+        {{template "csrf" $.CSRF}}
+        {{template "form_error" $f.Error}}
+        {{if $f.Impact}}
+        <div class="alert alert-warn" role="alert">
+          <p><strong>This change deletes about {{compact $f.ImpactTotal}} {{if eq $f.ImpactTotal 1}}row{{else}}rows{{end}} at the next sweep:</strong></p>
+          <ul class="impact-list">{{range $f.Impact}}<li>{{.Label}}: {{compact .Rows}}</li>{{end}}</ul>
+          <p>Deleted data can't be recovered.</p>
+        </div>
+        <input type="hidden" name="confirm" value="1">
+        {{end}}
+        <div class="form-grid">
+          <label>Short-lived data
+            <select name="short_hours">
+              {{range $f.ShortOptions $r $.Data.EnvShortHours}}<option value="{{.}}" {{if $f.Selected .}}selected{{end}}>{{.}} hours</option>{{end}}
+            </select>
+            <span class="hint">Runs that worked, example requests, queries and outgoing calls, totals per minute and hour, and Octane memory.</span>
+            <span class="hint">{{if $r.ShortSaved}}Saved here{{else}}From <code>FAULTBOX_SHORT_RETENTION_HOURS</code>{{end}}: {{$r.ShortHours}} hours{{if $r.ShortSaved}} (environment: {{$.Data.EnvShortHours}}){{end}}.</span>
+          </label>
+          <label>Issues and history, in days
+            <input type="number" name="issue_days" value="{{$f.IssueDays}}" min="1" max="3650" step="1" required inputmode="numeric">
+            <span class="hint">Events, everything that failed, command runs, Redis samples and daily totals.</span>
+            <span class="hint">{{if $r.IssueSaved}}Saved here{{else}}From <code>FAULTBOX_RETENTION_DAYS</code>{{end}}: {{$r.IssueDays}} days{{if $r.IssueSaved}} (environment: {{$.Data.EnvIssueDays}}){{end}}.</span>
+          </label>
+        </div>
+        <p class="hint">Short-lived data can't be kept longer than issues and history.</p>
+        <div class="row">
+          <button class="btn {{if $f.Impact}}btn-danger{{else}}btn-primary{{end}}" type="submit">{{if $f.Impact}}Delete and save{{else}}Save retention{{end}}</button>
+          {{if $f.Impact}}<a class="btn btn-ghost" href="/settings#retention">Cancel</a>{{end}}
+          {{if or $r.ShortSaved $r.IssueSaved}}<button class="btn btn-ghost" type="submit" name="reset" value="1">Use the environment's values</button>{{end}}
+        </div>
+      </form>
+    </section>
 
-<section class="card" id="retention">
-  <h2>Retention</h2>
-  <p class="muted small">How long Faultbox keeps what it stores. A sweep every 10 minutes deletes anything older. Issue summaries (title, counts, first and last seen) are always kept; only their events go.</p>
-  {{$r := .Retention}}{{$f := .Form}}
-  <form class="stack" method="post" action="/settings/retention">
-    {{template "csrf" $.CSRF}}
-    {{template "form_error" $f.Error}}
-    {{if $f.Impact}}
-    <div class="alert alert-warn" role="alert">
-      <p><strong>This change deletes about {{compact $f.ImpactTotal}} {{if eq $f.ImpactTotal 1}}row{{else}}rows{{end}} at the next sweep:</strong></p>
-      <ul>{{range $f.Impact}}<li>{{.Label}}: {{compact .Rows}}</li>{{end}}</ul>
-      <p>Deleted data can't be recovered.</p>
-    </div>
-    <input type="hidden" name="confirm" value="1">
-    {{end}}
-    <div class="form-grid">
-      <label>Short-lived data
-        <select name="short_hours">
-          {{range $f.ShortOptions $r $.Data.EnvShortHours}}<option value="{{.}}" {{if $f.Selected .}}selected{{end}}>{{.}} hours</option>{{end}}
-        </select>
-        <span class="hint">Successful job runs, slow outgoing calls, outgoing totals per 5 minutes and telemetry batch IDs.</span>
-        <span class="hint">{{if $r.ShortSaved}}Saved here{{else}}From <code>FAULTBOX_SHORT_RETENTION_HOURS</code>{{end}}: {{$r.ShortHours}} hours{{if $r.ShortSaved}} (environment: {{$.Data.EnvShortHours}}){{end}}.</span>
-      </label>
-      <label>Issues and history, in days
-        <input type="number" name="issue_days" value="{{$f.IssueDays}}" min="1" max="3650" step="1" required inputmode="numeric">
-        <span class="hint">Events, failed jobs, failed and retried job runs, failed notifications and mail, command runs, Redis samples and daily rollups.</span>
-        <span class="hint">{{if $r.IssueSaved}}Saved here{{else}}From <code>FAULTBOX_RETENTION_DAYS</code>{{end}}: {{$r.IssueDays}} days{{if $r.IssueSaved}} (environment: {{$.Data.EnvIssueDays}}){{end}}.</span>
-      </label>
-    </div>
-    <p class="hint">Short-lived data can't be kept longer than issues and history.</p>
-    <div class="row">
-      <button class="btn btn-primary" type="submit">{{if $f.Impact}}Delete and save{{else}}Save retention{{end}}</button>
-      {{if $f.Impact}}<a class="btn btn-ghost" href="/settings#retention">Cancel</a>{{end}}
-      {{if or $r.ShortSaved $r.IssueSaved}}<button class="btn btn-ghost" type="submit" name="reset" value="1">Use the environment's values</button>{{end}}
-    </div>
-  </form>
-  {{if .Sizes}}
-  <div class="card-part">
-  <h3>Disk used by pruned data</h3>
-  <dl class="size-grid">
-    {{range .Sizes}}<div><dt>{{.Label}}</dt><dd>{{bytes .Bytes}}</dd></div>
-    {{end}}
-  </dl>
-  <p class="muted small">Table and index sizes. Job runs grow with queue throughput: about 100 MB per job a second at 48 hours. Lower short-lived retention, or set <code>FAULTBOX_JOB_RUNS_ENABLED=false</code> in the Laravel app, to use less.</p>
+    {{if .Measured.IsZero}}
+    <section class="card" id="disk" hx-get="/settings?disk=1" hx-trigger="load" hx-select="#disk" hx-swap="outerHTML">
+      <h2>Disk use</h2>
+      <p class="muted small" role="status">Measuring each table. This can take a few seconds on a large database.</p>
+      <noscript><a class="btn" href="/settings?disk=1#disk">Measure disk use</a></noscript>
+    </section>
+    {{else}}{{with .Disk}}
+    <section class="card" id="disk">
+      <h2>Disk use</h2>
+      {{template "disk_rows" (dict "Rows" .Rows "Largest" .Largest)}}
+      {{if .Small}}<details class="disk-small">
+        <summary>{{len .Small}} smaller {{if eq (len .Small) 1}}table{{else}}tables{{end}} <span class="muted">{{bytes .SmallBytes}} together</span></summary>
+        {{template "disk_rows" (dict "Rows" .Small "Largest" .Largest)}}
+      </details>{{end}}
+      <p class="muted small">Measured <time datetime="{{isoTime $.Data.Measured}}" title="{{datetime $.Data.Measured}}">{{timeago $.Data.Measured}}</time>. Each size includes the table's indexes; beside the name is how long its rows are kept. Everything else is issues, accounts, settings and changes not yet written back. Deleted data leaves free space, which is filled again before the file grows. Job runs grow with queue throughput: about 100 MB per job a second at 48 hours. To use less, keep short-lived data for less time, or set <code>FAULTBOX_JOB_RUNS_ENABLED=false</code> in the Laravel app.</p>
+    </section>
+    {{end}}{{end}}
   </div>
+
+  <div class="home-side">
+    <dl class="facts side-facts card" aria-label="System">
+      <div><dt>Version</dt><dd class="mono">{{$.Version}}</dd></div>
+      <div><dt>Schema version</dt><dd class="mono">{{.SchemaVersion}}</dd></div>
+      <div><dt>Database size</dt><dd>{{bytes .DatabaseSize}}</dd></div>
+      <div><dt>Database</dt><dd class="mono">{{.DatabasePath}}</dd></div>
+      <div><dt>Dashboard users</dt><dd><a class="text-link" href="/users">{{.Users}}</a></dd></div>
+    </dl>
+    {{with .Ingest}}
+    <section class="metric-chart-card" aria-labelledby="ingest-heading">
+      <div class="side-head"><h2 id="ingest-heading">Ingestion</h2><span class="muted small">Since the server started</span></div>
+      <div class="metric-chart-head">
+        <div><span class="metric-chart-label">Stored</span><strong class="metric-chart-value">{{compact .Processed}}</strong></div>
+        <div class="metric-chart-stat" title="Turned away before they were queued"><span class="metric-chart-label">Rejected</span><strong class="metric-chart-value{{if .RejectedTotal}} warn-text{{end}}">{{compact .RejectedTotal}}</strong></div>
+        <div class="metric-chart-stat" title="Accepted, but could not be stored"><span class="metric-chart-label">Failed</span><strong class="metric-chart-value{{if .Failed}} error-text{{end}}">{{compact .Failed}}</strong></div>
+      </div>
+      <ul class="due-list" aria-label="Ingestion details">
+        <li><span>Queue</span><span class="muted">{{.QueueDepth}} of {{.QueueCapacity}} events</span></li>
+        <li><span>Queue memory</span><span class="muted">{{bytes .QueueBytes}} of {{bytes .QueueMaxBytes}}</span></li>
+        <li><span>Accepted</span><span class="muted">{{compact .Accepted}}</span></li>
+        <li><span>Duplicates skipped</span><span class="muted">{{compact .Duplicates}}</span></li>
+        <li><span>Lost at shutdown</span><span class="muted">{{compact .Lost}}</span></li>
+        <li><span>Batches written</span><span class="muted">{{compact .Batches}}</span></li>
+        {{if .Batches}}<li title="From being accepted to being stored"><span>Time to store</span><span class="muted">{{micros .AvgLatency.Microseconds}} average · {{micros .MaxLatency.Microseconds}} slowest</span></li>
+        <li><span>Last batch took</span><span class="muted">{{micros .LastBatchWrite.Microseconds}}</span></li>{{end}}
+      </ul>
+      {{if .RejectedTotal}}<p class="ingest-reasons small"><span class="muted">Rejected:</span> {{range $reason, $n := .Rejected}}{{if $n}}<span class="tag">{{$reason}}: {{$n}}</span> {{end}}{{end}}</p>{{end}}
+    </section>
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{define "disk_rows"}}<dl class="size-grid">
+  {{range .Rows}}<div><dt>{{.Label}}{{with .Kept}} <small>{{.}}</small>{{end}}</dt><dd>{{bytes .Bytes}}</dd><svg class="breakdown-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6"></rect><rect class="fill" width="{{percent .Bytes $.Largest}}" height="6"></rect></svg></div>
   {{end}}
-</section>
-{{with .Ingest}}
-<section class="card">
-  <h2>Ingestion</h2>
-  <p class="muted small">Counters since the server started.</p>
-  <dl class="details details-aligned">
-    <dt>Queue</dt><dd>{{.QueueDepth}} / {{.QueueCapacity}} events · {{bytes .QueueBytes}} / {{bytes .QueueMaxBytes}}</dd>
-    <dt>Accepted</dt><dd>{{.Accepted}}</dd>
-    <dt>Stored</dt><dd>{{.Processed}}</dd>
-    <dt>Duplicates skipped</dt><dd>{{.Duplicates}}</dd>
-    <dt>Rejected</dt><dd>{{.RejectedTotal}}{{range $reason, $n := .Rejected}}{{if $n}} <span class="tag">{{$reason}}: {{$n}}</span>{{end}}{{end}}</dd>
-    <dt>Failed to store</dt><dd>{{.Failed}}</dd>
-    <dt>Lost at shutdown</dt><dd>{{.Lost}}</dd>
-    <dt>Batches written</dt><dd>{{.Batches}}</dd>
-    <dt>Latency (queue + write)</dt><dd>avg {{.AvgLatency}} · max {{.MaxLatency}} · last batch write {{.LastBatchWrite}}</dd>
-  </dl>
-</section>
-{{end}}
-{{end}}
-{{end}}
+</dl>{{end}}

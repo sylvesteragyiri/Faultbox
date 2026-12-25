@@ -25,11 +25,19 @@ func TestSettingsRetention(t *testing.T) {
 	}
 	a.LoginAdmin()
 
-	page := a.Get("/settings").Body
+	// The tables are measured after the page has loaded, and not each time.
+	if first := a.Get("/settings").Body; !contains(first, `hx-get="/settings?disk=1"`) || contains(first, "Job runs <small>") {
+		t.Error("the page shouldn't wait for the tables to be measured")
+	}
+	page := a.Get("/settings?disk=1").Body
+	if again := a.Get("/settings").Body; contains(again, `hx-get="/settings?disk=1"`) || !contains(again, "Job runs <small>") {
+		t.Error("a recent measurement should be shown straight away")
+	}
 	for _, want := range []string{
 		"<h2>Retention</h2>", `<option value="48" selected>48 hours</option>`, `<option value="24" >24 hours</option>`,
 		"From <code>FAULTBOX_SHORT_RETENTION_HOURS</code>: 48 hours", "From <code>FAULTBOX_RETENTION_DAYS</code>: 30 days",
-		`name="issue_days" value="30"`, "Disk used by pruned data", "<dt>Job runs</dt>",
+		`name="issue_days" value="30"`, "<h2>Disk use</h2>", "<dt>Job runs <small>48 hours or 30 days</small></dt>", "Everything else", "smaller tables",
+		`<a href="/settings" aria-current="page">General</a>`, `<h2 id="ingest-heading">Ingestion</h2>`,
 	} {
 		if !contains(page, want) {
 			t.Errorf("settings page is missing %q", want)

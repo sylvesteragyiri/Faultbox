@@ -420,7 +420,23 @@ func (h *Handler) renderUsers(w http.ResponseWriter, r *http.Request, status int
 		h.serverError(w, err)
 		return
 	}
-	pg := h.newPage(r, "Users", "settings", map[string]any{"Users": users, "Error": errMsg})
+	sessions, err := h.store.SessionCounts(r.Context())
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	admins, withoutMFA := 0, 0
+	for _, u := range users {
+		if u.Admin() {
+			admins++
+		}
+		if !u.MFA {
+			withoutMFA++
+		}
+	}
+	pg := h.newPage(r, "Users", "settings", map[string]any{
+		"Users": users, "Sessions": sessions, "Admins": admins, "WithoutMFA": withoutMFA, "Error": errMsg,
+	})
 	pg.Flash = flash
 	h.render(w, status, "users", "", pg)
 }
