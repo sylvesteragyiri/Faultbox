@@ -126,9 +126,7 @@ func TestOctaneAlertSettings(t *testing.T) {
 }
 
 func TestOctanePageIsFast(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds two days of samples")
-	}
+	testutil.SpeedTest(t)
 	a := testutil.NewApp(t)
 	p, _ := testutil.NewProjectKey(t, a.Store(), "Shop")
 	if err := testutil.SeedOctane(t.Context(), a.Store(), p.ID, 32, 48*time.Hour, 30); err != nil {

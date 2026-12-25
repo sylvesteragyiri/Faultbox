@@ -243,9 +243,7 @@ func TestRedisMembersCannotChangeServers(t *testing.T) {
 
 // Ten servers checked every five minutes for 30 days.
 func TestRedisPagesAreFast(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds 30 days of checks")
-	}
+	testutil.SpeedTest(t)
 	a := testutil.NewApp(t)
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(a.Store().Path()))
 	if err != nil {

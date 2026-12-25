@@ -61,6 +61,9 @@ jobs:
         run: go test -race -count=1 -coverpkg=./internal/... -coverprofile=integration.out ./tests/integration/...
       - name: Feature tests (race)
         run: go test -race -count=1 -coverpkg=./internal/... -coverprofile=feature.out ./tests/feature/...
+      # Skipped above: the race detector makes SQLite many times slower.
+      - name: Page speed tests (300 ms p95, no race detector)
+        run: go test -count=1 -v -run '(Is|Are)Fast$' ./tests/feature/
       # Catches tests placed next to the code (needed for unexported helpers).
       - name: Package tests (race)
         run: go test -race -count=1 ./internal/... ./cmd/...

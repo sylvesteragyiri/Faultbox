@@ -26,4 +26,6 @@ FAULTBOX_LOAD=5000 go test -run TestIngestLoad -v ./tests/integration/   # opt-i
 FAULTBOX_SEED=200000 go test -run TestDashboardPerformance -v -timeout 30m ./tests/integration/   # opt-in dashboard timing
 ```
 
+Tests that hold pages to the 300 ms p95 target start with `testutil.SpeedTest(t)` and have names ending in `IsFast` or `AreFast`. The race detector slows SQLite down many times over, so they skip under `-race`, and CI runs them in a step of their own.
+
 The stress test, with the server limited to 128 MB and half a CPU, is `scripts/stress.ps1`. See `docs/operations/load-testing.md`.
