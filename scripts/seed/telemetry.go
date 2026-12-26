@@ -209,8 +209,9 @@ const (
 
 // seedTelemetry stores one batch per project and hour over the last `days`
 // days. scale multiplies every rate. only keeps one kind: onlyJobs,
-// onlyRequests, onlyQueries or onlyBreakdowns, or "" for all.
-func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days int, scale float64, only string) (batches, items int, err error) {
+// onlyRequests, onlyQueries or onlyBreakdowns, or "" for all. failures are the
+// seeded errors to tell the requests and job runs of.
+func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days int, scale float64, only string, failures []failure) (batches, items int, err error) {
 	now := time.Now().UTC()
 	period := time.Duration(days) * 24 * time.Hour
 	first := now.Add(-period).Truncate(time.Hour)
@@ -220,6 +221,7 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 		for hour := first; !hour.After(now); hour = hour.Add(time.Hour) {
 			b := spec.batch(rng, p, hour, now, period, scale)
 			addQueries(b, pi, rng, hour, now, diurnal(hour)*scale)
+			addFailures(b, pi, rng, hour, failures)
 			addBreakdowns(b, pi, rng)
 			switch only {
 			case onlyJobs:

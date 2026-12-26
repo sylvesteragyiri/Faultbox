@@ -84,6 +84,7 @@ type issue struct {
 	status  string          // final status to set ("" keeps unresolved)
 	edit    func(m payload) // changes that make it a distinct issue
 	kind    string          // ingest.KindException or ingest.KindQueueFailure
+	route   string          // the route in requestsFor that fails with it, if any
 	tmpl    payload         // loaded template
 	id      int64           // issue ID once stored
 }
@@ -103,7 +104,7 @@ func issues() []*issue {
 	return []*issue{
 		// Shop API
 		{fixture: "type_error", project: 0, weight: 9, shape: growing},
-		{fixture: "undefined_array_key", project: 0, weight: 6, shape: steady},
+		{fixture: "undefined_array_key", project: 0, weight: 6, shape: steady, route: "POST /checkout"},
 		{fixture: "model_not_found", project: 0, weight: 12, shape: steady},
 		{fixture: "unique_violation", project: 0, weight: 4, shape: spike, status: store.IssueResolved},
 		{fixture: "type_error", project: 0, weight: 2, shape: newToday, edit: func(m payload) {
@@ -116,7 +117,7 @@ func issues() []*issue {
 				"Illuminate\\Routing\\RouteCollection", "match", "vendor/laravel/framework/src/Illuminate/Routing/RouteCollection.php", 45)
 			setRequest(m, "GET", "https://shop.example.com/wp-login.php", "", 404)
 		}},
-		{fixture: "type_error", project: 0, weight: 5, shape: growing, edit: func(m payload) {
+		{fixture: "type_error", project: 0, weight: 5, shape: growing, route: "GET /products/{slug}", edit: func(m payload) {
 			setException(m, "Illuminate\\Database\\QueryException",
 				"SQLSTATE[HY000] [2002] Connection refused (Connection: mysql, SQL: select * from `products` where `slug` = summer-sale limit 1)",
 				"App\\Repositories\\ProductRepository", "findBySlug", "app/Repositories/ProductRepository.php", 58)
@@ -143,7 +144,7 @@ func issues() []*issue {
 		}},
 
 		// Marketing Site
-		{fixture: "undefined_array_key", project: 2, weight: 3, shape: steady, edit: func(m payload) {
+		{fixture: "undefined_array_key", project: 2, weight: 3, shape: steady, route: "GET /blog/{post}", edit: func(m payload) {
 			setException(m, "ErrorException", "Attempt to read property \"title\" on null",
 				"App\\View\\Components\\BlogCard", "render", "app/View/Components/BlogCard.php", 19)
 			setRequest(m, "GET", "https://example.com/blog/launch-week", "blog.show", 500)
@@ -305,6 +306,7 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 	now := time.Now().UTC()
 	period := time.Duration(days) * 24 * time.Hour
 	rejected := 0
+	var failures []failure
 	started := time.Now()
 	lastReport := started
 	for i, is := range list {
@@ -346,6 +348,12 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 				}
 			}
 
+			if is.route != "" {
+				m["correlation_id"] = newUUID()
+			}
+			if f, ok := failureOf(is, m, at); ok {
+				failures = append(failures, f)
+			}
 			body, _ := json.Marshal(m)
 			pl, err := ingest.Decode(bytes.NewReader(body))
 			if err == nil {
@@ -393,7 +401,7 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 	fmt.Printf("Seeded %d events into %d issues across %d projects (%d days) in %s\n",
 		metrics.Processed.Load(), len(list), len(projects), days, dbPath)
 	if o.telemetry {
-		batches, items, err := seedTelemetry(ctx, st, rng, days, scale, o.only)
+		batches, items, err := seedTelemetry(ctx, st, rng, days, scale, o.only, failures)
 		if err != nil {
 			return fmt.Errorf("seed telemetry: %w", err)
 		}
@@ -474,6 +482,7 @@ func ensureProjects(ctx context.Context, st *store.Store) (map[string]string, er
 	}
 	keys := map[string]string{}
 	for _, p := range projects {
+		p.id = 0 // in tests, another database had them
 		for _, e := range existing {
 			if strings.EqualFold(e.Name, p.name) {
 				p.id = e.ID
