@@ -162,13 +162,28 @@
       <span class="hint">Checked every minute, per project and environment, using the reports on the <a href="/octane">Octane</a> page. Apps without Octane never trigger these.</span>
     </fieldset>
 
+    <fieldset>
+      <legend>A queue falls behind</legend>
+      <div class="form-grid">
+        <label>Oldest job waits (minutes)
+          <input type="number" name="queue_wait_minutes" value="{{$f.QueueWait}}" min="0" max="10080">
+          <span class="hint">Alert when a job that is ready to run has waited this long for a worker. 0 turns it off.</span>
+        </label>
+        <label>Jobs waiting
+          <input type="number" name="queue_waiting_jobs" value="{{$f.QueueJobs}}" min="0" max="100000000">
+          <span class="hint">Alert from this many. The one to use for SQS, which doesn't tell how long jobs wait. 0 turns it off.</span>
+        </label>
+      </div>
+      <span class="hint">Checked every minute, per queue, using the reports on the <a href="/jobs#queues">Jobs</a> page. Two reports in a row have to be over the limit. You also hear when the queue has recovered.</span>
+    </fieldset>
+
     </section>
 
     <section class="card stack">
       <h2>Noise control</h2>
       <label>Cooldown (minutes)
         <input type="number" name="cooldown" value="{{$f.Cooldown}}" min="1" max="10080" required>
-        <span class="hint">After an alert, the same issue and trigger stay quiet on this channel for this long, so a burst of 1,000 events sends one alert. A host, route or Octane problem is reported once until it recovers, then at most once per cooldown.</span>
+        <span class="hint">After an alert, the same issue and trigger stay quiet on this channel for this long, so a burst of 1,000 events sends one alert. A host, route, queue or Octane problem is reported once until it recovers, then at most once per cooldown.</span>
       </label>
     </section>
 

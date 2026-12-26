@@ -28,6 +28,7 @@ type Message struct {
 	RedisMemory *RedisMemory `json:"redis_memory,omitempty"`
 	Outgoing    *Outgoing    `json:"outgoing,omitempty"`
 	Octane      *Octane      `json:"octane,omitempty"`
+	Queue       *Queue       `json:"queue,omitempty"`
 	SentAt      time.Time    `json:"sent_at"` // set when sent
 
 	raisedAt time.Time // set when sent
@@ -250,16 +251,19 @@ func (m Message) text() string {
 		return fmt.Sprintf("Redis server %q is using %d%% of its configured maxmemory (%s of %s). It crossed the %d%% alert threshold.\n\n--\nSent by the %q channel in Faultbox.\n",
 			m.RedisMemory.Server, m.RedisMemory.Percent, byteText(m.RedisMemory.UsedBytes), byteText(m.RedisMemory.MaxBytes), m.RedisMemory.Threshold, m.Channel)
 	}
-	if m.Outgoing != nil || m.Octane != nil {
+	if m.Outgoing != nil || m.Octane != nil || m.Queue != nil {
 		where := m.Environment
 		if m.Project != nil {
 			where = m.Project.Name + " (" + m.Environment + ")"
 		}
 		body := ""
-		if m.Outgoing != nil {
+		switch {
+		case m.Outgoing != nil:
 			body = m.Outgoing.text(where)
-		} else {
+		case m.Octane != nil:
 			body = m.Octane.text(where)
+		default:
+			body = m.Queue.text(where)
 		}
 		return body + "\n--\nSent by the \"" + m.Channel + "\" channel in Faultbox.\n"
 	}

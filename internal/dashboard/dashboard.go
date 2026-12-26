@@ -281,12 +281,15 @@ func (h *Handler) parseTemplates() error {
 		"hasString": slices.Contains[[]string],
 		"lower":     strings.ToLower,
 		"duration":  durationText,
-		"micros":    microsText,
-		"sql":       highlightSQL,
-		"outcome":   outcomeLabel,
-		"cronText":  cronText,
-		"cronZone":  cronZone,
-		"timeUntil": timeUntil,
+		"waitText":  waitText,
+		// compactPtr is compact for a count that can be unknown (nil).
+		"compactPtr": func(n *int64) string { return compact(*n) },
+		"micros":     microsText,
+		"sql":        highlightSQL,
+		"outcome":    outcomeLabel,
+		"cronText":   cronText,
+		"cronZone":   cronZone,
+		"timeUntil":  timeUntil,
 		// recentDays reports whether t is within the last days.
 		"recentDays":      func(t time.Time, days int) bool { return time.Since(t) < time.Duration(days)*24*time.Hour },
 		"scheduleTaskURL": scheduleTaskURL,
@@ -542,6 +545,15 @@ func durationText(ms int64) string {
 		return strings.TrimSuffix(fmt.Sprintf("%d min %d s", ms/60_000, ms%60_000/1000), " 0 s")
 	}
 	return strings.TrimSuffix(fmt.Sprintf("%d h %d min", ms/3_600_000, ms%3_600_000/60_000), " 0 min")
+}
+
+// waitText is durationText for how long a queued job has waited, which is
+// only known to about a second.
+func waitText(ms *int64) string {
+	if *ms < 1000 {
+		return "< 1 s"
+	}
+	return durationText(*ms / 1000 * 1000)
 }
 
 // microsText formats a duration in microseconds, with a decimal below 10 ms.

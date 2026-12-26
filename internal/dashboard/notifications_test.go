@@ -32,6 +32,10 @@ func TestDeliveryRow(t *testing.T) {
 			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Every worker is busy", Payload: `{"octane":{"rule":"saturated"}}`},
 			"Octane", "Every worker is busy", "", "/octane",
 		},
+		"queue": {
+			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Queue mail has recovered", Payload: `{"queue":{"rule":"wait","recovered":true}}`},
+			"queue", "Queue mail has recovered", "", "/jobs#queues",
+		},
 		"redis": {
 			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Redis is full", Payload: `{"redis_memory":{"server":"main"}}`},
 			"Redis", "Redis is full", "", "/redis",
@@ -55,6 +59,7 @@ func TestChannelAlerts(t *testing.T) {
 		{store.Channel{OnRegression: true}, "Regressions"},
 		{store.Channel{ThresholdCount: 50, ThresholdWindow: 60}, "50+ events in 60 min"},
 		{store.Channel{OnNewIssue: true, OnQueueFailure: true, OutgoingFailurePercent: 20, OctaneLeak: true}, "New issues, failed jobs, host failing 20%+, Octane"},
+		{store.Channel{QueueWaitMinutes: 90, QueueWaitingJobs: 20_000}, "Jobs waiting 1 h 30 min, 20K+ jobs waiting"},
 	} {
 		if got := channelAlerts(tt.c); got != tt.want {
 			t.Errorf("%q, want %q", got, tt.want)

@@ -7,7 +7,7 @@ Commands for the Faultbox server, and the ones the package adds to your Laravel 
 | Command | What it does |
 |---|---|
 | `php artisan faultbox:test` | Sends a test exception and explains any problem |
-| `php artisan faultbox:flush` | Reports the Octane workers once. Scheduled every minute for you |
+| `php artisan faultbox:flush` | Reports the Octane workers and the queue sizes once. Scheduled every minute for you |
 
 ## On the server
 

@@ -14,7 +14,7 @@ import (
 //   - Short-lived data is high-volume detail only useful for a day or two:
 //     successful job runs, successful and skipped scheduled runs, 5-minute outgoing-call totals, slow outgoing calls,
 //     per-minute request totals, slow and sampled requests,
-//     per-minute query totals, slow and repeated queries,
+//     per-minute query totals, slow and repeated queries, queue sizes,
 //     Octane workers with their memory samples, and telemetry batch IDs.
 //   - Issue and history data is everything else that grows with use: events
 //     (and with them failed jobs), failed notifications and mail, command
@@ -167,6 +167,8 @@ var prunedSets = []pruned{
 	{"Slow and sampled requests", "app_request_samples", true, `kind IN ('slow', 'sampled') AND occurred_at < ?`, "id", 0},
 	{"Queries per minute", "app_query_minute_totals", true, `minute < ?`, "minute, project_id, environment, connection", 0},
 	{"Slow and repeated queries", "app_query_samples", true, `occurred_at < ?`, "id", 0},
+	{"Queue sizes per minute", "app_queue_samples", true, `minute < ?`, "queue_id, minute", 0},
+	{"Queues without reports", "app_queues", true, `reported_at < ?`, "id", 0},
 	{"Octane memory samples", "octane_samples", true, `sampled_at < ?`, "worker_id, sampled_at", 0},
 	{"Octane workers", "octane_workers", true, `reported_at < ?`, "id", 0},
 	{"Octane hosts", "octane_hosts", true, `reported_at < ?`, "project_id, environment, host", 0},

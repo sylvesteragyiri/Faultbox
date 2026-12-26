@@ -46,6 +46,17 @@ Hosts are checked every 5 minutes. Set a minimum number of calls, so that one fa
 - A worker's memory keeps climbing
 - The crashes in one hour reach a number you choose
 
+### Queues
+
+For the jobs [waiting in your queues](queues.md#jobs-that-are-waiting):
+
+- The oldest job has waited a number of minutes you choose
+- The number of waiting jobs reaches a limit you choose
+
+A queue has to be over the limit in two reports in a row, so a short burst doesn't alert. You also get a message when the queue has recovered. If its reports stop, you get neither: Faultbox can't know.
+
+Both are off on channels you made before this was added.
+
 ### Redis memory
 
 Set these on each [Redis server](redis.md#memory-alerts). They go to every channel that's on.

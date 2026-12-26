@@ -100,8 +100,12 @@ type Channel struct {
 	OctaneSaturated bool
 	OctaneLeak      bool
 	OctaneCrashes   int
+	// One of the app's queues: its oldest job has waited this many minutes,
+	// or this many jobs are waiting. 0 = off.
+	QueueWaitMinutes int
+	QueueWaitingJobs int
 	// Cooldown is the minimum gap, in minutes, between alerts for the same
-	// issue and trigger, or the same host or route and rule, on this channel.
+	// issue and trigger, or the same host, route or queue and rule, on this channel.
 	Cooldown  int
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -114,6 +118,9 @@ func (c Channel) WatchesOutgoing() bool { return c.OutgoingFailurePercent > 0 ||
 func (c Channel) WatchesOctane() bool {
 	return c.OctaneStuck || c.OctaneSaturated || c.OctaneLeak || c.OctaneCrashes > 0
 }
+
+// WatchesQueues reports whether the channel alerts about queue sizes at all.
+func (c Channel) WatchesQueues() bool { return c.QueueWaitMinutes > 0 || c.QueueWaitingJobs > 0 }
 
 // OutgoingP95Limits are the p95 durations a channel can alert on, in
 // milliseconds. Each is a bound of JobBucketBounds: durations are stored in
@@ -164,6 +171,10 @@ const (
 
 	DefaultOctaneCrashes = 5
 	MaxOctaneCrashes     = 10_000
+
+	DefaultQueueWaitMinutes = 15
+	MaxQueueWaitMinutes     = 7 * 24 * 60
+	MaxQueueWaitingJobs     = 100_000_000
 )
 
 // NormalizeChannel trims and checks a channel's settings. It doesn't look
@@ -254,7 +265,13 @@ func NormalizeChannel(c *Channel) error {
 	if c.OctaneCrashes < 0 || c.OctaneCrashes > MaxOctaneCrashes {
 		return invalid("The number of Octane crashes must be between 0 (off) and %d.", MaxOctaneCrashes)
 	}
-	if !c.OnNewIssue && !c.OnRegression && !c.OnQueueFailure && c.ThresholdCount == 0 && !c.WatchesOutgoing() && !c.WatchesOctane() {
+	if c.QueueWaitMinutes < 0 || c.QueueWaitMinutes > MaxQueueWaitMinutes {
+		return invalid("The longest queue wait must be between 0 (off) and %d minutes (7 days).", MaxQueueWaitMinutes)
+	}
+	if c.QueueWaitingJobs < 0 || c.QueueWaitingJobs > MaxQueueWaitingJobs {
+		return invalid("The number of waiting jobs must be between 0 (off) and %d.", MaxQueueWaitingJobs)
+	}
+	if !c.OnNewIssue && !c.OnRegression && !c.OnQueueFailure && c.ThresholdCount == 0 && !c.WatchesOutgoing() && !c.WatchesOctane() && !c.WatchesQueues() {
 		return invalid("Turn on at least one trigger.")
 	}
 	return nil
@@ -279,7 +296,7 @@ func normalizeSMTP(cfg *ChannelConfig) error {
 const channelColumns = `id, name, kind, enabled, config, secret, COALESCE(project_id, 0), environments,
 	on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes,
 	outgoing_failure_percent, outgoing_p95_ms, outgoing_min_calls, octane_stuck, octane_saturated, octane_leak, octane_crashes,
-	cooldown_minutes, created_at, updated_at`
+	queue_wait_minutes, queue_waiting_jobs, cooldown_minutes, created_at, updated_at`
 
 func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	var (
@@ -290,7 +307,8 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Enabled, &config, &c.Secret, &c.ProjectID, &envs,
 		&c.OnNewIssue, &c.OnRegression, &c.OnQueueFailure, &c.ThresholdCount, &c.ThresholdWindow,
 		&c.OutgoingFailurePercent, &c.OutgoingP95Ms, &c.OutgoingMinCalls,
-		&c.OctaneStuck, &c.OctaneSaturated, &c.OctaneLeak, &c.OctaneCrashes, &c.Cooldown, &created, &updated)
+		&c.OctaneStuck, &c.OctaneSaturated, &c.OctaneLeak, &c.OctaneCrashes,
+		&c.QueueWaitMinutes, &c.QueueWaitingJobs, &c.Cooldown, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Channel{}, ErrNotFound
 	}
@@ -329,12 +347,13 @@ func (s *Store) CreateChannel(ctx context.Context, c Channel) (int64, error) {
 		`INSERT INTO notification_channels (name, kind, enabled, config, secret, project_id, environments,
 		   on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes,
 		   outgoing_failure_percent, outgoing_p95_ms, outgoing_min_calls, octane_stuck, octane_saturated, octane_leak, octane_crashes,
-		   cooldown_minutes, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		   queue_wait_minutes, queue_waiting_jobs, cooldown_minutes, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.Name, c.Kind, c.Enabled, config, c.Secret, project, envs,
 		c.OnNewIssue, c.OnRegression, c.OnQueueFailure, c.ThresholdCount, c.ThresholdWindow,
 		c.OutgoingFailurePercent, c.OutgoingP95Ms, c.OutgoingMinCalls,
-		c.OctaneStuck, c.OctaneSaturated, c.OctaneLeak, c.OctaneCrashes, c.Cooldown, now, now)
+		c.OctaneStuck, c.OctaneSaturated, c.OctaneLeak, c.OctaneCrashes,
+		c.QueueWaitMinutes, c.QueueWaitingJobs, c.Cooldown, now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -351,10 +370,12 @@ func (s *Store) UpdateChannel(ctx context.Context, c Channel, replaceSecret bool
 	query := `UPDATE notification_channels SET name = ?, enabled = ?, config = ?, project_id = ?, environments = ?,
 	            on_new_issue = ?, on_regression = ?, on_queue_failure = ?, threshold_count = ?,
 	            threshold_window_minutes = ?, outgoing_failure_percent = ?, outgoing_p95_ms = ?, outgoing_min_calls = ?,
-	            octane_stuck = ?, octane_saturated = ?, octane_leak = ?, octane_crashes = ?, cooldown_minutes = ?, updated_at = ?`
+	            octane_stuck = ?, octane_saturated = ?, octane_leak = ?, octane_crashes = ?,
+	            queue_wait_minutes = ?, queue_waiting_jobs = ?, cooldown_minutes = ?, updated_at = ?`
 	args := []any{c.Name, c.Enabled, config, project, envs, c.OnNewIssue, c.OnRegression, c.OnQueueFailure,
 		c.ThresholdCount, c.ThresholdWindow, c.OutgoingFailurePercent, c.OutgoingP95Ms, c.OutgoingMinCalls,
-		c.OctaneStuck, c.OctaneSaturated, c.OctaneLeak, c.OctaneCrashes, c.Cooldown, s.nowMs()}
+		c.OctaneStuck, c.OctaneSaturated, c.OctaneLeak, c.OctaneCrashes,
+		c.QueueWaitMinutes, c.QueueWaitingJobs, c.Cooldown, s.nowMs()}
 	if replaceSecret {
 		query += `, secret = ?`
 		args = append(args, c.Secret)

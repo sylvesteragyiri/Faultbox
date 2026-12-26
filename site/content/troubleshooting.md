@@ -65,6 +65,18 @@ Run `php artisan faultbox:flush` in the container or on the server **where your 
 | `No Octane workers have started yet.` | The scheduler can't see the workers. If they're in different containers, set [`FAULTBOX_OCTANE_STORE`](octane.md#octane-and-the-scheduler-in-different-containers). Otherwise reload Octane and open a page |
 | `Octane monitoring is off.` | Octane isn't installed, or `FAULTBOX_OCTANE_ENABLED` is `false` |
 
+## Queue sizes are missing or have stopped
+
+Run `php artisan faultbox:flush` in the container or on the server **where your scheduler runs**:
+
+| It says | What to do |
+|---|---|
+| `Reported 3 queues.` | Reporting works. If the page goes quiet again, the scheduler isn't running every minute |
+| `No queue could be asked for its size.` | Your default connection is `sync`, or the scheduler can't reach your queue server. Check its queue settings |
+| `Queue sizes are off.` | `FAULTBOX_QUEUE_SIZES_ENABLED` or `FAULTBOX_QUEUE_ENABLED` is `false` |
+
+If only some queues are listed, the scheduler can't see which ones your workers listen to. Use a [cache store they share, or list the queues](queues.md#set-it-up).
+
 ## Alerts don't arrive
 
 - Send a test from the channel's page. The delivery history shows the error.

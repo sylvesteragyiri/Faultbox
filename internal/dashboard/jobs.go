@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -15,7 +16,8 @@ import (
 // The Jobs page (M10): every queue job the monitored apps run, successful
 // ones included. The summary, chart and per-class table read the daily
 // rollup; the recent-runs list reads queue_job_runs, where successful runs
-// are kept only for the short-lived retention period.
+// are kept only for the short-lived retention period. The queues table reads
+// the last report about each queue (queuesizes.go in the store).
 
 // runRanges are the recent-runs list's time filters.
 var runRanges = map[string]time.Duration{
@@ -30,6 +32,9 @@ const (
 	jobsViewClasses  = "jobs"
 	jobsViewAttempts = "runs"
 )
+
+// queueLimit is how many queues the Jobs page lists.
+const queueLimit = 50
 
 // jobColumns are the per-class table's columns. The most failures come first
 // until another one is chosen.
@@ -220,6 +225,28 @@ type jobRunRow struct {
 	DeliveryURL string
 }
 
+// queueSizeRow is one queue and how many jobs wait in it.
+type queueSizeRow struct {
+	store.QueueSize
+	ProjectName string
+	Spark       string
+}
+
+func (h *Handler) queueSizes(ctx context.Context, sc store.TelemetryScope, names map[int64]string) ([]queueSizeRow, store.QueueSizeTotals, error) {
+	queues, totals, err := h.store.QueueSizes(ctx, sc, queueLimit)
+	if err != nil {
+		return nil, totals, err
+	}
+	rows := make([]queueSizeRow, len(queues))
+	for i, q := range queues {
+		rows[i] = queueSizeRow{QueueSize: q, ProjectName: names[q.ProjectID]}
+		if len(q.Trend) > 1 {
+			rows[i].Spark = sparkline(q.Trend)
+		}
+	}
+	return rows, totals, nil
+}
+
 func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sc, names, days, err := h.telemetryScope(r)
@@ -292,6 +319,10 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	failed, err := h.store.QueueSummary(ctx, sc.ProjectID, queueDays)
 	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	if data["Queues"], data["QueueTotals"], err = h.queueSizes(ctx, sc, names); err != nil {
 		h.serverError(w, err)
 		return
 	}

@@ -17,8 +17,8 @@ import (
 // they use the cache (cache.go), every queue job they run (jobruns.go), the
 // tasks on their schedule (schedule.go), the
 // calls they make to other services (outgoing.go), the requests they answer
-// (requests.go) and the state of their Octane
-// workers (octane.go). It arrives in batches (POST /api/v1/telemetry); daily rollups keep the
+// (requests.go), how many jobs wait in their queues (queuesizes.go) and the
+// state of their Octane workers (octane.go). It arrives in batches (POST /api/v1/telemetry); daily rollups keep the
 // dashboard cheap, and failures (plus every command run) are kept one by one.
 
 // NewAppNotification is one Laravel notification on one channel, as sent by
@@ -93,6 +93,7 @@ type TelemetryBatch struct {
 	QueryMinutes []NewQueryMinute
 	QuerySources []NewQuerySource
 	QuerySamples []NewQuerySample
+	QueueSizes   []NewQueueSize
 	Octane       *NewOctaneReport // nil without Octane
 }
 
@@ -174,6 +175,9 @@ func (s *Store) IngestTelemetry(ctx context.Context, projectID int64, b Telemetr
 			return err
 		}
 		if err := ingestQueries(ctx, tx, projectID, b); err != nil {
+			return err
+		}
+		if err := ingestQueueSizes(ctx, tx, projectID, now, b.QueueSizes); err != nil {
 			return err
 		}
 		return ingestOctane(ctx, tx, projectID, now, b.Octane)

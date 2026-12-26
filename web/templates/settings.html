@@ -26,7 +26,7 @@
             <select name="short_hours">
               {{range $f.ShortOptions $r $.Data.EnvShortHours}}<option value="{{.}}" {{if $f.Selected .}}selected{{end}}>{{.}} hours</option>{{end}}
             </select>
-            <span class="hint">Runs that worked, example requests, queries and outgoing calls, totals per minute and hour, and Octane memory.</span>
+            <span class="hint">Runs that worked, example requests, queries and outgoing calls, totals per minute and hour, queue sizes and Octane memory.</span>
             <span class="hint">{{if $r.ShortSaved}}Saved here{{else}}From <code>FAULTBOX_SHORT_RETENTION_HOURS</code>{{end}}: {{$r.ShortHours}} hours{{if $r.ShortSaved}} (environment: {{$.Data.EnvShortHours}}){{end}}.</span>
           </label>
           <label>Issues and history, in days

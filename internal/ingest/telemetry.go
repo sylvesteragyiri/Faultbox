@@ -67,7 +67,9 @@ type TelemetryBatch struct {
 	QuerySources []QuerySourceItem `json:"query_sources"`
 	// QuerySamples are single queries, already counted in the others.
 	QuerySamples []QuerySample `json:"query_samples"`
-	Octane       *OctaneReport `json:"octane"`
+	// QueueSizes say how many jobs wait in the app's queues, once a minute.
+	QueueSizes []QueueSizeItem `json:"queue_sizes"`
+	Octane     *OctaneReport   `json:"octane"`
 }
 
 // lists gives the size of every list in the batch.
@@ -78,6 +80,7 @@ func (b *TelemetryBatch) lists() map[string]int {
 		"scheduled_tasks": len(b.ScheduledTasks), "scheduled_runs": len(b.ScheduledRuns),
 		"requests": len(b.Requests), "request_minutes": len(b.RequestMinutes), "request_samples": len(b.RequestSamples),
 		"queries": len(b.Queries), "query_minutes": len(b.QueryMinutes), "query_sources": len(b.QuerySources), "query_samples": len(b.QuerySamples),
+		"queue_sizes": len(b.QueueSizes),
 	}
 	if o := b.Octane; o != nil {
 		lists["octane.workers"], lists["octane.samples"] = len(o.Workers), len(o.Samples)
@@ -203,7 +206,7 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 	}
 	release := truncate(strings.TrimSpace(b.Release), 200)
 	if b.Len() == 0 {
-		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, scheduled task, outgoing call, request, database query or Octane worker")
+		v.fail("notifications", "the batch must contain at least one notification, mail, command, cache entry, job run, scheduled task, outgoing call, request, database query, queue size or Octane worker")
 	}
 	for name, n := range b.lists() {
 		if n > MaxItemsPerList {
@@ -368,6 +371,12 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 			break
 		}
 		out.QuerySamples = append(out.QuerySamples, v.querySample(i, it, env, release))
+	}
+	for i, it := range b.QueueSizes {
+		if v.full() {
+			break
+		}
+		out.QueueSizes = append(out.QueueSizes, v.queueSize(i, it, env))
 	}
 	out.Octane = v.octane(b.Octane, env)
 	if len(v.errs) > 0 {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/ingest"
@@ -233,7 +232,7 @@ func (s *octaneSim) report(to time.Time) *ingest.OctaneReport {
 }
 
 // seedOctane stores the history of the last `days` days, ending in a report
-// about this moment. It returns the simulation, for liveOctane.
+// about this moment. It returns the simulation, for live.
 func seedOctane(ctx context.Context, st *store.Store, rng *rand.Rand, days int) (*octaneSim, int, error) {
 	defer st.SetClock(time.Now)
 	now := time.Now().UTC()
@@ -268,24 +267,4 @@ func (s *octaneSim) send(ctx context.Context, st *store.Store, to time.Time) err
 	}
 	_, _, err = st.IngestTelemetry(ctx, p.id, valid)
 	return err
-}
-
-// liveOctane keeps reporting once a minute, as faultbox:flush does, until the
-// program is stopped. Without it, the page says after 3 minutes that no
-// workers are reporting.
-func liveOctane(ctx context.Context, st *store.Store, s *octaneSim) error {
-	defer st.SetClock(time.Now)
-	fmt.Fprintln(os.Stderr, "Reporting Octane workers every minute. Press Ctrl+C to stop.")
-	tick := time.NewTicker(time.Minute)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
-			if err := s.send(ctx, st, time.Now().UTC()); err != nil {
-				return err
-			}
-		}
-	}
 }

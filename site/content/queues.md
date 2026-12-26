@@ -21,6 +21,45 @@ Attempts are sent once a minute, every 500 runs, and when the worker stops. Jobs
 
 Jobs dispatched by the scheduler are listed here like any other. Whether they were dispatched on time is under [Scheduled tasks](schedule.md).
 
+## Jobs that are waiting
+
+A job only counts as a run once a worker picks it up. To show what is still waiting, your app reports the size of every queue once a minute. The Jobs page lists them, the longest wait first:
+
+| Column | Meaning |
+|---|---|
+| Waiting | Jobs that are ready to run, waiting for a worker |
+| Oldest wait | How long the oldest of them has been ready. A delay you set, or the pause before a retry, isn't counted |
+| Delayed | Jobs that aren't due yet, retries included |
+| Running | Jobs a worker is busy with |
+
+A wait that keeps growing means that no worker is running for that queue, or that there are too few. Set an [alert](alerts.md#queues) to hear about it.
+
+### Set it up
+
+You need **Laravel's scheduler**: the package schedules `faultbox:flush` to report every minute. See [how to run it](octane.md#set-it-up).
+
+Faultbox asks about the default queue of your default connection, and about every queue your workers listen to. Workers note theirs in your app's cache, and the scheduler reads them there.
+
+> **Do your workers and scheduler run in different containers?** Then both need a cache store that they share, such as `redis` or `database`. With the `file` store, list your queues instead.
+
+To list queues yourself, separate them with commas. Put the connection in front when it isn't the default one:
+
+```ini
+FAULTBOX_QUEUE_SIZES_QUEUES=default,webhooks,redis-long:long
+```
+
+### What each queue driver can tell
+
+| Driver | Waiting | Oldest wait |
+|---|---|---|
+| Redis, database | Yes | Yes |
+| SQS | Yes, roughly | No. Set an alert on the number of waiting jobs |
+| Beanstalkd | Yes | No |
+
+This needs Laravel 12.19 or later. Before that, Redis queues still work, but other drivers only tell how many jobs they hold in all.
+
+Up to 50 queues are reported by one app, and 100 are kept per project.
+
 ## Failed jobs
 
 Choose **Failed jobs** on the Jobs page. Each failure has its exception, attempts, queue and connection, and links to its issue.
