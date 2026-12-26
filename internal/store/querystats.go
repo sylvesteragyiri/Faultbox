@@ -333,6 +333,7 @@ type QuerySample struct {
 	ID int64
 	// IssueID is the issue the same request or job reported, or 0.
 	IssueID int64
+	PartOf
 }
 
 // QuerySamplePage is one page of examples.
@@ -361,7 +362,7 @@ func (s *Store) querySampleQuery(f QuerySampleFilter) (string, []any) {
 	               s.source_kind, s.source, COALESCE(s.correlation_id, ''), s.occurred_at,
 	               (SELECT e.issue_id FROM events e
 	                 WHERE e.correlation_id = s.correlation_id AND +e.project_id = s.project_id
-	                 ORDER BY +e.occurred_at DESC LIMIT 1)
+	                 ORDER BY +e.occurred_at DESC LIMIT 1),` + partOfColumns + `
 	          FROM app_query_samples s` + where + ` ORDER BY s.occurred_at DESC, s.id DESC LIMIT ? OFFSET ?`,
 		append(args, f.PerPage+1, (f.Page-1)*f.PerPage)
 }
@@ -383,7 +384,7 @@ func (s *Store) QuerySamples(ctx context.Context, f QuerySampleFilter) (QuerySam
 			issue sql.NullInt64
 		)
 		if err := rows.Scan(&r.ID, &r.Environment, &r.Release, &r.Connection, &r.Kind, &r.DurationUs, &r.Times, &r.Origin,
-			&r.Source.Kind, &r.Source.Name, &r.CorrelationID, &at, &issue); err != nil {
+			&r.Source.Kind, &r.Source.Name, &r.CorrelationID, &at, &issue, &r.RequestID, &r.JobRunID); err != nil {
 			return QuerySamplePage{}, err
 		}
 		r.At, r.IssueID = fromMs(at), issue.Int64

@@ -182,6 +182,8 @@ func TestDashboardPerformance(t *testing.T) {
 		"/queries?repeated=1&q=section1",
 		"/queries?view=sources",
 		"/queries/1",
+		"/requests/examples/1",
+		"/jobs/runs/1",
 	}
 	var failed []string
 	for _, path := range pages {
@@ -243,7 +245,9 @@ func seedOutgoing(t *testing.T, st *store.Store, projectID int64, now time.Time)
 				if i%2 == 0 {
 					outcome = store.OutgoingServerError
 				}
-				b.OutgoingSamples = append(b.OutgoingSamples, outgoingCall(host, outcome, at))
+				c := outgoingCall(host, outcome, at)
+				c.CorrelationID = fmt.Sprintf("production-%d-%d", now.Sub(at)/(24*time.Hour), h)
+				b.OutgoingSamples = append(b.OutgoingSamples, c)
 			}
 		}
 		if _, _, err := st.IngestTelemetry(context.Background(), projectID, b); err != nil {
@@ -278,7 +282,9 @@ func seedRequests(t *testing.T, st *store.Store, projectID int64, now time.Time)
 					c.Environment, c.ServerError = env, int64(i%5)
 					c.D[9] = c.ServerError
 					b.Requests = append(b.Requests, c)
-					b.RequestSamples = append(b.RequestSamples, exampleRequest(c.Route, store.RequestKinds[i%3], c.At))
+					s := exampleRequest(c.Route, store.RequestKinds[i%3], c.At)
+					s.CorrelationID, s.Breakdown = fmt.Sprintf("%s-%d-%d", env, d, i), fullBreakdown()
+					b.RequestSamples = append(b.RequestSamples, s)
 				}
 				post(b)
 			}
@@ -315,7 +321,9 @@ func seedQueries(t *testing.T, st *store.Store, projectID int64, now time.Time) 
 					src := sourceCount("request", fmt.Sprintf("GET /admin/section%d/{record}/edit", i), 20, int64(40+i), at)
 					src.Environment = env
 					b.QuerySources = append(b.QuerySources, src)
-					b.QuerySamples = append(b.QuerySamples, exampleQuery(c.SQL, store.QueryKinds[i%2], at))
+					s := exampleQuery(c.SQL, store.QueryKinds[i%2], at)
+					s.CorrelationID = fmt.Sprintf("%s-%d-%d", env, d, i) // that of an example in seedRequests
+					b.QuerySamples = append(b.QuerySamples, s)
 				}
 				post(b)
 			}
@@ -328,6 +336,18 @@ func seedQueries(t *testing.T, st *store.Store, projectID int64, now time.Time) 
 			post(b)
 		}
 	}
+}
+
+// fullBreakdown is as large as the SDK sends them.
+func fullBreakdown() *store.TimeBreakdown {
+	n, us := int64(40), int64(400_000)
+	b := &store.TimeBreakdown{Action: `App\Http\Controllers\RecordController@edit`, Queries: &n, QueryUs: &us, Calls: &n, CallUs: &us}
+	for i := range 5 {
+		b.Parts = append(b.Parts,
+			store.BreakdownPart{Kind: store.PartQuery, Connection: "mysql", SQL: strings.Repeat("select `a_column` ", 55), Times: 8, Us: us / 5, Origin: "app/Models/Record.php:42"},
+			store.BreakdownPart{Kind: store.PartCall, Method: "GET", Host: fmt.Sprintf("host%d.example.com", i), Path: "/v1/*", Times: 8, Us: us / 5, Origin: "app/Services/Api.php:88"})
+	}
+	return b
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
@@ -381,6 +401,9 @@ func seedTelemetry(t *testing.T, st *store.Store, projectIDs []int64, now time.T
 				cmd.ExitCode, cmd.ErrorType, cmd.ErrorMessage = 1, "Exception", message
 				note.Failed, note.ErrorType, note.ErrorMessage = true, "Exception", message
 				mail.Failed, mail.ErrorType, mail.ErrorMessage = true, "Exception", message
+			}
+			if failed || job.DurationMs >= 1000 {
+				job.Breakdown = fullBreakdown()
 			}
 			b.Jobs, b.Commands = append(b.Jobs, job), append(b.Commands, cmd)
 			task := store.NewScheduledTask{Environment: "production", Key: fmt.Sprintf("task-%d", i%200), Kind: "command", Name: fmt.Sprintf("app:task-%d", i%200), Expression: "* * * * *", Timezone: "UTC", NextDueAt: at.Add(time.Minute)}

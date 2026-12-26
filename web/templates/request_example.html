@@ -1,0 +1,22 @@
+{{define "content"}}
+{{with .Data}}{{$r := .Request}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/requests">Requests</a> / <a href="{{.RouteURL}}">Route</a> /</p>
+    <h1 class="mono host-title">{{.Title}}</h1>
+    <p class="page-sub">{{with .Split}}{{with .Action}}<span class="mono">{{.}}</span> · {{end}}{{end}}One example request, <time datetime="{{isoTime $r.At}}" title="{{datetime $r.At}}">{{timeago $r.At}}</time>.</p>
+  </div>
+</header>
+
+<dl class="card facts">
+  <div><dt>Duration</dt><dd>{{duration $r.DurationMs}}</dd></div>
+  <div><dt>Status</dt><dd><span class="badge {{if ge $r.Status 500}}badge-off{{else if ge $r.Status 400}}badge-warn{{else}}badge-ok{{end}}">{{$r.Status}}</span></dd></div>
+  <div><dt>Kept because</dt><dd>{{if eq $r.Kind "failed"}}It failed{{else if eq $r.Kind "slow"}}It was slow{{else}}Picked at random{{end}}</dd></div>
+  <div><dt>Project</dt><dd>{{.Project.Name}} <small>{{$r.Environment}}{{with $r.Release}} · {{.}}{{end}}</small></dd></div>
+  {{with $r.CorrelationID}}<div><dt>Correlation ID</dt><dd class="mono select-all">{{.}}</dd></div>{{end}}
+  {{if $r.IssueID}}<div><dt>Issue</dt><dd><a href="/issues/{{$r.IssueID}}">From the same request</a></dd></div>{{end}}
+</dl>
+
+{{template "time_split" (dict "Split" .Split "Noun" "request" "None" "The app didn't send one. Its Faultbox SDK may be too old: update it to see the queries, calls and code lines of new examples. It can also be turned off with FAULTBOX_BREAKDOWN_ENABLED, and an app where very many requests fail at once sends it for only some of them.")}}
+{{end}}
+{{end}}

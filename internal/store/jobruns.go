@@ -78,6 +78,7 @@ type NewJobRun struct {
 	CorrelationID string
 	BatchID       string // Laravel job batch
 	StartedAt     time.Time
+	Breakdown     *TimeBreakdown // nil without one; stored up to JobBreakdownCap
 }
 
 // jobAgg is one rollup key's totals within a telemetry batch.
@@ -132,8 +133,8 @@ func ingestJobRuns(ctx context.Context, tx *sql.Tx, projectID int64, runs []NewJ
 	insert, err := tx.PrepareContext(ctx,
 		`INSERT INTO queue_job_runs (project_id, uuid, job_uuid, job_id, attempt, max_tries, environment, release, job_name, kind,
 		                             queue_name, connection_name, outcome, duration_ms, wait_ms, correlation_id, batch_id,
-		                             started_at, finished_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		                             started_at, finished_at, breakdown)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -141,6 +142,7 @@ func ingestJobRuns(ctx context.Context, tx *sql.Tx, projectID int64, runs []NewJ
 
 	names := newNameCap(tx, projectID,
 		`SELECT DISTINCT job_name FROM queue_job_daily_counts WHERE day = ? AND project_id = ?`, JobNameCap, JobOtherName)
+	breakdowns := jobBreakdowns{tx: tx, projectID: projectID, days: map[int64]map[jobBreakdownKey]int{}}
 	aggs := map[jobAggKey]*jobAgg{}
 	var order []jobAggKey
 	for _, r := range runs {
@@ -150,10 +152,23 @@ func ingestJobRuns(ctx context.Context, tx *sql.Tx, projectID int64, runs []NewJ
 		if r.WaitMs != nil {
 			wait = *r.WaitMs
 		}
+		if r.Breakdown != nil {
+			ok, err := breakdowns.allow(ctx, finished/dayMs, r.JobName, r.Outcome == JobSucceeded)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				r.Breakdown = nil
+			}
+		}
+		breakdown, err := encodeBreakdown(r.Breakdown)
+		if err != nil {
+			return err
+		}
 		if _, err := insert.ExecContext(ctx,
 			projectID, r.UUID, nullString(r.JobUUID), nullString(r.JobID), r.Attempt, nullInt(r.MaxTries), r.Environment,
 			nullString(r.Release), r.JobName, r.Kind, r.Queue, r.Connection, r.Outcome, r.DurationMs, wait,
-			nullString(r.CorrelationID), nullString(r.BatchID), started, finished); err != nil {
+			nullString(r.CorrelationID), nullString(r.BatchID), started, finished, breakdown); err != nil {
 			return fmt.Errorf("insert job run %s: %w", r.UUID, err)
 		}
 
@@ -567,6 +582,7 @@ type JobRun struct {
 	// failed-job row and issue; 0 when Faultbox has no matching failure.
 	FailureEventID int64
 	IssueID        int64
+	HasBreakdown   bool // JobRun returns it
 }
 
 // JobRunPage is one page of runs.
@@ -615,11 +631,32 @@ func jobRunQuery(f JobRunFilter) (string, []any) {
 // idx_queue_failures_project_job_id.
 const jobRunColumns = `r.id, r.project_id, r.uuid, COALESCE(r.job_id, ''), r.attempt, COALESCE(r.max_tries, 0), r.environment,
 	r.job_name, r.kind, r.queue_name, r.connection_name, r.outcome, r.duration_ms, r.wait_ms, COALESCE(r.correlation_id, ''),
-	r.started_at, r.finished_at,
+	r.started_at, r.finished_at, r.breakdown IS NOT NULL,
 	(SELECT q.event_id || ' ' || q.issue_id FROM queue_failures q
 	  WHERE r.outcome != 'succeeded' AND r.job_id IS NOT NULL
 	    AND q.project_id = r.project_id AND q.job_id = r.job_id AND q.attempts = r.attempt
 	  ORDER BY q.failed_at DESC LIMIT 1)`
+
+// scanJobRun reads jobRunColumns, and any columns selected after them.
+func scanJobRun(row interface{ Scan(...any) error }, more ...any) (JobRun, error) {
+	var (
+		r                 JobRun
+		wait              sql.NullInt64
+		link              sql.NullString
+		started, finished int64
+	)
+	if err := row.Scan(append([]any{&r.ID, &r.ProjectID, &r.UUID, &r.JobID, &r.Attempt, &r.MaxTries, &r.Environment, &r.JobName, &r.Kind,
+		&r.Queue, &r.Connection, &r.Outcome, &r.DurationMs, &wait, &r.CorrelationID, &started, &finished, &r.HasBreakdown, &link}, more...)...); err != nil {
+		return r, err
+	}
+	r.WaitMs, r.HasWait = wait.Int64, wait.Valid
+	r.StartedAt, r.FinishedAt = fromMs(started), fromMs(finished)
+	if ev, is, ok := strings.Cut(link.String, " "); ok {
+		r.FailureEventID, _ = strconv.ParseInt(ev, 10, 64)
+		r.IssueID, _ = strconv.ParseInt(is, 10, 64)
+	}
+	return r, nil
+}
 
 // ListJobRuns returns one page of runs, newest first.
 func (s *Store) ListJobRuns(ctx context.Context, f JobRunFilter) (JobRunPage, error) {
@@ -633,21 +670,9 @@ func (s *Store) ListJobRuns(ctx context.Context, f JobRunFilter) (JobRunPage, er
 	defer func() { _ = rows.Close() }()
 	page := JobRunPage{Page: f.Page, PerPage: f.PerPage}
 	for rows.Next() {
-		var (
-			r                 JobRun
-			wait              sql.NullInt64
-			link              sql.NullString
-			started, finished int64
-		)
-		if err := rows.Scan(&r.ID, &r.ProjectID, &r.UUID, &r.JobID, &r.Attempt, &r.MaxTries, &r.Environment, &r.JobName, &r.Kind,
-			&r.Queue, &r.Connection, &r.Outcome, &r.DurationMs, &wait, &r.CorrelationID, &started, &finished, &link); err != nil {
+		r, err := scanJobRun(rows)
+		if err != nil {
 			return JobRunPage{}, err
-		}
-		r.WaitMs, r.HasWait = wait.Int64, wait.Valid
-		r.StartedAt, r.FinishedAt = fromMs(started), fromMs(finished)
-		if ev, is, ok := strings.Cut(link.String, " "); ok {
-			r.FailureEventID, _ = strconv.ParseInt(ev, 10, 64)
-			r.IssueID, _ = strconv.ParseInt(is, 10, 64)
 		}
 		page.Runs = append(page.Runs, r)
 	}

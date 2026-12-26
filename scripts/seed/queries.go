@@ -262,7 +262,8 @@ func addQueries(b *ingest.TelemetryBatch, pi int, rng *rand.Rand, hour, now time
 	}
 }
 
-// correlationFor is an ID for a request; jobs and commands have none.
+// correlationFor is an ID for a request; jobs get theirs in addBreakdowns and
+// commands have none.
 func correlationFor(kind string) string {
 	if kind == store.QueryInRequest {
 		return newUUID()

@@ -179,8 +179,9 @@ func (g *generator) outgoing(env string, at time.Time, hosts, samples int) inges
 // The SDK sends at most routesPerBatch routes a batch; a project with
 // requests has appServers servers that each report on their own.
 const (
-	routesPerBatch = 250
-	appServers     = 3
+	routesPerBatch   = 250
+	examplesPerBatch = 20
+	appServers       = 3
 )
 
 // requestRoute names the i-th route an app answers.
@@ -188,7 +189,8 @@ func requestRoute(i int) string { return fmt.Sprintf("/admin/section%d/{record}/
 
 // requests is what one app server that answered every one of its routes
 // since its last report sends: totals per route for the hour, the whole app's
-// for the minute, and up to 60 examples.
+// for the minute, and up to 60 examples, in batches of their own as their
+// breakdowns make them large.
 func (g *generator) requests(env string, at time.Time, routes int) []ingest.TelemetryBatch {
 	at = at.UTC()
 	hour, exact := at.Truncate(time.Hour).Format(time.RFC3339Nano), at.Format(time.RFC3339Nano)
@@ -220,18 +222,35 @@ func (g *generator) requests(env string, at time.Time, routes int) []ingest.Tele
 		batches = append(batches, b)
 	}
 	batches[0].RequestMinutes = []ingest.RequestMinute{minute}
-	for range min(60, routes) {
+	for i := range min(60, routes) {
+		if i%examplesPerBatch == 0 {
+			batches = append(batches, ingest.TelemetryBatch{BatchID: newUUID(), Environment: env, Release: "2026.12.4"})
+		}
+		b := &batches[len(batches)-1]
 		ms := 1000 + g.rng.Int64N(5000)
 		s := ingest.RequestSample{
 			Timestamp: exact, Method: "GET", Route: requestRoute(g.rng.IntN(routes)), Status: 500,
-			Kind: store.RequestFailed, DurationMs: &ms, CorrelationID: newUUID(),
+			Kind: store.RequestFailed, DurationMs: &ms, CorrelationID: newUUID(), Breakdown: exampleBreakdown(ms),
 		}
 		if g.rng.IntN(2) == 0 {
 			s.Status, s.Kind = 200, store.RequestSlow
 		}
-		batches[0].RequestSamples = append(batches[0].RequestSamples, s)
+		b.RequestSamples = append(b.RequestSamples, s)
 	}
 	return batches
+}
+
+// exampleBreakdown fills a request of ms with five queries and five calls,
+// the most the SDK lists.
+func exampleBreakdown(ms int64) *store.TimeBreakdown {
+	n, us := int64(40), ms*400 // two fifths each
+	b := &store.TimeBreakdown{Action: `App\Http\Controllers\OrderController@show`, Queries: &n, QueryUs: &us, Calls: &n, CallUs: &us}
+	for i := range 5 {
+		b.Parts = append(b.Parts,
+			store.BreakdownPart{Kind: store.PartQuery, Connection: "mysql", SQL: fmt.Sprintf("select * from `orders` inner join `customers` on `customers`.`id` = `orders`.`customer_id` where `orders`.`column_%c` = ? order by `orders`.`created_at` desc limit ?", 'a'+i), Times: 8, Us: us / 5, Origin: "app/Http/Controllers/OrderController.php:42"},
+			store.BreakdownPart{Kind: store.PartCall, Method: "GET", Host: fmt.Sprintf("service%d.example.com", i), Path: "/v1/orders/*", Times: 8, Us: us / 5, Origin: "app/Services/OrderService.php:88"})
+	}
+	return b
 }
 
 func mustJSON(v any) json.RawMessage {

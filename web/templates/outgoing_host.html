@@ -53,7 +53,8 @@
     {{range .Samples}}
       <tr>
         <td class="row-cell reason-cell"><div class="row-line"><span class="row-text row-name" title="{{.Method}} {{.Path}}">{{.Method}} {{.Path}}</span><span class="muted small">{{.ProjectName}} · {{.Environment}}{{with .Release}} · {{.}}{{end}}{{with .CorrelationID}}<span class="hide-sm"> · <span class="mono">{{.}}</span></span>{{end}}<span class="only-sm"> · {{timeago .At}}</span></span></div>
-          {{if .IssueID}}<div class="small"><a href="/issues/{{.IssueID}}">Issue from the same request</a></div>{{end}}</td>
+          {{with .Origin}}<div class="muted small mono">{{.}}</div>{{end}}
+          {{if or .RequestID .JobRunID .IssueID}}<div class="small">{{template "part_of" .PartOf}}{{if .IssueID}}{{if or .RequestID .JobRunID}} · {{end}}<a href="/issues/{{.IssueID}}">Issue from the same request</a>{{end}}</div>{{end}}</td>
         <td>{{template "outgoing_result" (dict "Outcome" .Outcome "Status" .Status)}}</td>
         <td class="num">{{duration .DurationMs}}</td>
         <td class="muted hide-sm"><time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time></td>

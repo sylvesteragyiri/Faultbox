@@ -1,0 +1,61 @@
+{{/* What one request or job run spent its time on. Dict: Split (nil when it
+     wasn't sent), Noun ("request" or "run"), None (why there may be none). */}}
+{{define "time_split"}}
+<section class="card table-wrap split" aria-label="Where the time went">
+  <div class="section-head table-title"><h2>Where the time went</h2></div>
+  {{with .Split}}
+  <svg class="split-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="split-own" width="100" height="8"></rect><rect class="split-query" width="{{.QueryW}}" height="8"></rect><rect class="split-call" x="{{.CallX}}" width="{{.CallW}}" height="8"></rect></svg>
+  <table class="split-table">
+    <thead class="sr-only"><tr><th>Part</th><th>Code</th><th>Time</th></tr></thead>
+    <tbody>
+      <tr class="split-head">
+        <th scope="row"><i class="swatch split-query"></i>Database{{with .Queries}}{{if ne (compactPtr .) "0"}}, {{compactPtr .}} quer{{if eq (compactPtr .) "1"}}y{{else}}ies{{end}}{{end}}{{end}}</th>
+        <td class="hide-sm"></td>
+        <td class="num">{{if .Queries}}{{if eq (compactPtr .Queries) "0"}}<span class="muted">none</span>{{else}}{{with .QueryUs}}{{micros .}}{{end}}{{end}}{{else}}<span class="muted">not monitored</span>{{end}}</td>
+      </tr>
+      {{range .QueryParts}}
+      <tr>
+        <td><span class="split-sql mono" title="{{.SQL}}">{{template "sql_text" .SQL}}</span><span class="muted small">{{if gt .Times 1}}{{compact .Times}} times · {{end}}{{.Connection}}</span>{{with .Origin}}<span class="split-origin mono only-sm">{{.}}</span>{{end}}</td>
+        <td class="mono hide-sm split-origin">{{.Origin}}</td>
+        <td class="num">{{micros .Us}}</td>
+      </tr>
+      {{end}}
+      {{if and .MoreQueries .QueryParts}}<tr><td class="muted">{{compact .MoreQueries}} more</td><td class="hide-sm"></td><td class="num">{{micros .MoreQueryUs}}</td></tr>{{end}}
+    </tbody>
+    <tbody>
+      <tr class="split-head">
+        <th scope="row"><i class="swatch split-call"></i>Calls to other services{{with .Calls}}{{if ne (compactPtr .) "0"}}, {{compactPtr .}}{{end}}{{end}}</th>
+        <td class="hide-sm"></td>
+        <td class="num">{{if .Calls}}{{if eq (compactPtr .Calls) "0"}}<span class="muted">none</span>{{else}}{{with .CallUs}}{{micros .}}{{end}}{{end}}{{else}}<span class="muted">not monitored</span>{{end}}</td>
+      </tr>
+      {{range .CallParts}}
+      <tr>
+        <td><a class="mono split-call-name" href="/outgoing/{{.Host}}">{{.Method}} {{.Host}}{{.Path}}</a>{{if .Failed}} <span class="badge badge-off">{{if eq .Times 1}}Failed{{else}}{{compact .Failed}} failed{{end}}</span>{{end}}{{if gt .Times 1}}<span class="muted small">{{compact .Times}} times</span>{{end}}{{with .Origin}}<span class="split-origin mono only-sm">{{.}}</span>{{end}}</td>
+        <td class="mono hide-sm split-origin">{{.Origin}}</td>
+        <td class="num">{{micros .Us}}</td>
+      </tr>
+      {{end}}
+      {{if and .MoreCalls .CallParts}}<tr><td class="muted">{{compact .MoreCalls}} more</td><td class="hide-sm"></td><td class="num"></td></tr>{{end}}
+    </tbody>
+    <tbody>
+      <tr class="split-head">
+        <th scope="row"><i class="swatch split-own"></i>{{if and .Queries .Calls}}The app's own code{{else}}Everything else{{end}}</th>
+        <td class="hide-sm mono split-origin">{{if .Action}}{{.ActionName}}{{end}}</td>
+        <td class="num">{{micros .Own}}</td>
+      </tr>
+    </tbody>
+    <tfoot><tr class="split-head"><th scope="row">Total</th><td class="hide-sm"></td><td class="num">{{micros .Total}}</td></tr></tfoot>
+  </table>
+  <p class="muted small split-note">{{if and .Queries .Calls}}The app's own code is what the queries and calls leave, so it also holds cache, Redis, files and Laravel itself.{{else}}Turn on both query and outgoing monitoring in the app to see what is left for its own code.{{end}}{{if .Overlap}} Some calls ran at the same time, so together they took less than their times add up to.{{end}} Lines are looked up for calls and for queries that took 5 ms or more.</p>
+  {{else}}
+  <div class="empty">
+    <h2>No breakdown for this {{.Noun}}</h2>
+    <p class="muted">{{.None}}</p>
+  </div>
+  {{end}}
+</section>
+{{end}}
+
+{{/* A link from a slow query or call to the request or run it was part of.
+     Takes a store.PartOf. */}}
+{{define "part_of"}}{{if .RequestID}}<a href="/requests/examples/{{.RequestID}}">The whole request</a>{{else if .JobRunID}}<a href="/jobs/runs/{{.JobRunID}}">The whole job run</a>{{end}}{{end}}

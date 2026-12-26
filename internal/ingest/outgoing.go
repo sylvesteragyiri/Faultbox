@@ -42,6 +42,7 @@ type OutgoingSample struct {
 	Status        *int   `json:"status"` // absent when the host didn't answer
 	Outcome       string `json:"outcome"`
 	DurationMs    *int64 `json:"duration_ms"`
+	Origin        string `json:"origin"` // app/Services/XeroService.php:88
 	CorrelationID string `json:"correlation_id"`
 }
 
@@ -121,16 +122,11 @@ func (v *telemetryValidator) buckets(field string, src, dst []int64, n int64, no
 
 func (v *telemetryValidator) outgoingSample(i int, it OutgoingSample, env, release string) store.NewOutgoingSample {
 	at := func(f string) string { return fmt.Sprintf("outgoing_samples[%d].%s", i, f) }
-	s := store.NewOutgoingSample{Environment: env, Release: release, Method: it.Method, Outcome: it.Outcome, Status: it.Status}
+	s := store.NewOutgoingSample{Environment: env, Release: release, Outcome: it.Outcome, Status: it.Status}
 	s.At = v.timestamp(at("timestamp"), it.Timestamp)
 	s.Host = v.host(at("host"), it.Host)
-	if !methodRe.MatchString(it.Method) {
-		v.fail(at("method"), "must be an HTTP method in capitals")
-	}
-	if len(it.Path) > maxOutgoingPath || !pathRe.MatchString(it.Path) {
-		v.fail(at("path"), "must be a path pattern such as /v1/customers/* (max %d characters), without a query string", maxOutgoingPath)
-	}
-	s.Path = maskPath(it.Path)
+	s.Method, s.Path = v.call(at, it.Method, it.Path)
+	s.Origin = v.origin(at("origin"), it.Origin)
 	switch {
 	case !slices.Contains(store.OutgoingOutcomes, it.Outcome):
 		v.fail(at("outcome"), "must be one of %s", strings.Join(store.OutgoingOutcomes, ", "))
@@ -151,6 +147,17 @@ func (v *telemetryValidator) outgoingSample(i int, it OutgoingSample, env, relea
 	}
 	s.CorrelationID = truncate(strings.TrimSpace(it.CorrelationID), 200)
 	return s
+}
+
+// call checks a call's method and path pattern, and masks the path.
+func (v *telemetryValidator) call(at func(string) string, method, path string) (string, string) {
+	if !methodRe.MatchString(method) {
+		v.fail(at("method"), "must be an HTTP method in capitals")
+	}
+	if len(path) > maxOutgoingPath || !pathRe.MatchString(path) {
+		v.fail(at("path"), "must be a path pattern such as /v1/customers/* (max %d characters), without a query string", maxOutgoingPath)
+	}
+	return method, maskPath(path)
 }
 
 func (v *telemetryValidator) host(field, host string) string {

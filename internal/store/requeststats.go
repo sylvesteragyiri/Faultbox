@@ -243,6 +243,13 @@ type RequestSamplePage struct {
 	HasNext bool
 }
 
+// requestSampleColumns end with the issue, a lookup per listed request.
+const requestSampleColumns = `s.id, s.project_id, s.environment, COALESCE(s.release, ''), s.method, s.route, s.status, s.kind, s.duration_ms,
+	COALESCE(s.correlation_id, ''), s.occurred_at,
+	(SELECT e.issue_id FROM events e
+	  WHERE e.correlation_id = s.correlation_id AND +e.project_id = s.project_id
+	  ORDER BY +e.occurred_at DESC LIMIT 1)`
+
 func (s *Store) requestSampleQuery(f RequestSampleFilter) (string, []any) {
 	// The unary pluses keep SQLite on the route's index, which is already in
 	// time order, and the issue lookup on idx_events_correlation.
@@ -257,12 +264,7 @@ func (s *Store) requestSampleQuery(f RequestSampleFilter) (string, []any) {
 	if f.Kind != "" {
 		add("+s.kind = ?", f.Kind)
 	}
-	return `SELECT s.id, s.project_id, s.environment, COALESCE(s.release, ''), s.method, s.route, s.status, s.kind, s.duration_ms,
-	               COALESCE(s.correlation_id, ''), s.occurred_at,
-	               (SELECT e.issue_id FROM events e
-	                 WHERE e.correlation_id = s.correlation_id AND +e.project_id = s.project_id
-	                 ORDER BY +e.occurred_at DESC LIMIT 1)
-	          FROM app_request_samples s` + where + ` ORDER BY s.occurred_at DESC, s.id DESC LIMIT ? OFFSET ?`,
+	return `SELECT ` + requestSampleColumns + ` FROM app_request_samples s` + where + ` ORDER BY s.occurred_at DESC, s.id DESC LIMIT ? OFFSET ?`,
 		append(args, f.PerPage+1, (f.Page-1)*f.PerPage)
 }
 

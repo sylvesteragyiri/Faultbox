@@ -56,7 +56,7 @@
           {{with .Origin}}<div class="muted small mono">{{.}}</div>{{end}}
           <div class="muted small truncate">{{.Environment}}{{with .Release}} · {{.}}{{end}}{{with .CorrelationID}} · <span class="mono">{{.}}</span>{{end}}</div>
           <div class="muted small only-sm">{{timeago .At}}</div>
-          {{if .IssueID}}<div class="small"><a href="/issues/{{.IssueID}}">Issue from the same request</a></div>{{end}}</td>
+          {{if or .RequestID .JobRunID .IssueID}}<div class="small">{{template "part_of" .PartOf}}{{if .IssueID}}{{if or .RequestID .JobRunID}} · {{end}}<a href="/issues/{{.IssueID}}">Issue from the same request</a>{{end}}</div>{{end}}</td>
         <td class="nowrap">{{if eq .Kind "repeated"}}<span class="badge badge-warn">Repeated ×{{.Times}}</span>{{else}}<span class="badge">Slow</span>{{end}}</td>
         <td class="num nowrap">{{micros .DurationUs}}</td>
       </tr>

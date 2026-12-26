@@ -94,6 +94,7 @@ type NewOutgoingSample struct {
 	Status        *int   // nil when the host didn't answer
 	Outcome       string
 	DurationMs    int64
+	Origin        string // app/Services/XeroService.php:88, or empty
 	CorrelationID string
 	At            time.Time
 }
@@ -231,10 +232,10 @@ func ingestOutgoingSamples(ctx context.Context, tx *sql.Tx, projectID int64, hos
 		if n < OutgoingSampleCap {
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO app_outgoing_samples (project_id, environment, release, method, host, path, status, outcome, failed,
-				                                   duration_ms, correlation_id, occurred_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				                                   duration_ms, correlation_id, occurred_at, origin)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				projectID, s.Environment, nullString(s.Release), s.Method, host, s.Path, nullInt(s.Status), s.Outcome, key.failed,
-				s.DurationMs, nullString(s.CorrelationID), at); err != nil {
+				s.DurationMs, nullString(s.CorrelationID), at, nullString(s.Origin)); err != nil {
 				return fmt.Errorf("insert outgoing sample: %w", err)
 			}
 			n++

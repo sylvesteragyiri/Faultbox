@@ -48,7 +48,7 @@
     {{range .Samples}}
       <tr>
         <td class="nowrap muted wide-col"><time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time></td>
-        <td class="issue-cell">{{if eq .Kind "failed"}}Failed{{else if eq .Kind "slow"}}Slow{{else}}Picked at random{{end}}
+        <td class="issue-cell"><a href="/requests/examples/{{.ID}}" title="Where its time went">{{if eq .Kind "failed"}}Failed{{else if eq .Kind "slow"}}Slow{{else}}Picked at random{{end}}</a>
           <div class="muted small truncate">{{.ProjectName}} · {{.Environment}}{{with .Release}} · {{.}}{{end}}{{with .CorrelationID}} · <span class="mono">{{.}}</span>{{end}}</div>
           <div class="muted small only-sm">{{timeago .At}}</div>
           {{if .IssueID}}<div class="small"><a href="/issues/{{.IssueID}}">Issue from the same request</a></div>{{end}}</td>

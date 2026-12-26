@@ -122,6 +122,7 @@ type NewRequestSample struct {
 	DurationMs    int64
 	CorrelationID string
 	At            time.Time
+	Breakdown     *TimeBreakdown // nil when it wasn't sent; only read by RequestExample
 }
 
 // requestUpsert adds one total to a table with the given primary key.
@@ -290,10 +291,14 @@ func ingestRequestSamples(ctx context.Context, tx *sql.Tx, projectID int64, rout
 		if n >= routeCap {
 			continue
 		}
+		breakdown, err := encodeBreakdown(s.Breakdown)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO app_request_samples (project_id, environment, release, method, route, status, kind, duration_ms, correlation_id, occurred_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			projectID, s.Environment, nullString(s.Release), method, route, s.Status, s.Kind, s.DurationMs, nullString(s.CorrelationID), at); err != nil {
+			`INSERT INTO app_request_samples (project_id, environment, release, method, route, status, kind, duration_ms, correlation_id, occurred_at, breakdown)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			projectID, s.Environment, nullString(s.Release), method, route, s.Status, s.Kind, s.DurationMs, nullString(s.CorrelationID), at, breakdown); err != nil {
 			return fmt.Errorf("insert example request: %w", err)
 		}
 		kept[ofProject]++

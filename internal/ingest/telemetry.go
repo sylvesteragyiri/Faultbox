@@ -166,6 +166,8 @@ type JobItem struct {
 	StartedAt     string `json:"started_at"`
 	CorrelationID string `json:"correlation_id"`
 	BatchID       string `json:"batch_id"` // Laravel job batch (Bus::batch)
+	// Breakdown is what it spent its time on, for some slow and unsuccessful runs.
+	Breakdown *store.TimeBreakdown `json:"breakdown"`
 }
 
 // ItemError says why something failed.
@@ -455,6 +457,7 @@ func (v *telemetryValidator) job(i int, it JobItem, env, release string) store.N
 	}
 	j.StartedAt = v.timestamp(at("started_at"), it.StartedAt)
 	j.CorrelationID = truncate(strings.TrimSpace(it.CorrelationID), 200)
+	j.Breakdown = v.breakdown(at("breakdown"), it.Breakdown)
 	return j
 }
 

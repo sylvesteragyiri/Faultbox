@@ -23,6 +23,12 @@ Attempts are sent once a minute, every 500 runs, and when the worker stops. Jobs
 
 Jobs dispatched by the scheduler are listed here like any other. Whether they were dispatched on time is under [Scheduled tasks](schedule.md).
 
+## Where a job's time went
+
+On the **Attempts** tab, some runs have a **Where the time went** link. It opens the same page as for [an example request](requests.md#where-the-time-went): the run's queries, its calls to other services, the lines of code that made them, and what is left for the job's own code.
+
+Failed, timed-out and retried runs have one, and so do successful runs over 1 second (`FAULTBOX_JOB_RUNS_SLOW_MS`). To save space, at most 20 successful and 20 other runs of each job keep it a day.
+
 ## Jobs that are waiting
 
 A job only counts as a run once a worker picks it up. To show what is still waiting, your app reports the size of every queue once a minute. The **Queues** tab lists them, the longest wait first:

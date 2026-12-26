@@ -8,7 +8,7 @@ The **Queries** page shows which database queries take the most time, and which 
 - **Duration:** the average and the p95.
 - **Every query:** its connection, number of calls, total time, average and p95. Select a column heading to sort by it, and again to reverse the order.
 - **Requests and jobs:** how many queries each route, job and command runs, and how long they take together.
-- **A page per query**, with recent examples: what ran it and the file and line in your app. An example links to an issue when the same request raised one.
+- **A page per query**, with recent examples: what ran it and the file and line in your app. An example links to [the whole request](requests.md#where-the-time-went) or job run it was part of, if that one was kept, and to an issue when the same request raised one.
 
 To see one database only, choose it from the connection menu at the top. The menu also shows how much time each connection took. The filter doesn't apply to **Requests and jobs**, which are counted across all connections.
 

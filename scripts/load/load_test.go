@@ -74,7 +74,7 @@ func TestOutgoingBatchesAreValidAtTheCap(t *testing.T) {
 func TestRequestBatchesAreValidAtTheCap(t *testing.T) {
 	now := time.Now()
 	batches := newGenerator(1).requests("production", now, store.RequestRouteCap)
-	if len(batches) != store.RequestRouteCap/routesPerBatch {
+	if len(batches) != store.RequestRouteCap/routesPerBatch+60/examplesPerBatch {
 		t.Fatalf("%d batches", len(batches))
 	}
 	var routes, minute int64

@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/ingest"
@@ -200,14 +201,15 @@ var telemetryFor = []projectTelemetry{
 
 // What seedTelemetry can be narrowed to.
 const (
-	onlyJobs     = "jobs"
-	onlyRequests = "requests"
-	onlyQueries  = "queries"
+	onlyJobs       = "jobs"
+	onlyRequests   = "requests"
+	onlyQueries    = "queries"
+	onlyBreakdowns = "breakdowns"
 )
 
 // seedTelemetry stores one batch per project and hour over the last `days`
 // days. scale multiplies every rate. only keeps one kind: onlyJobs,
-// onlyRequests or onlyQueries, or "" for all.
+// onlyRequests, onlyQueries or onlyBreakdowns, or "" for all.
 func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days int, scale float64, only string) (batches, items int, err error) {
 	now := time.Now().UTC()
 	period := time.Duration(days) * 24 * time.Hour
@@ -218,6 +220,7 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 		for hour := first; !hour.After(now); hour = hour.Add(time.Hour) {
 			b := spec.batch(rng, p, hour, now, period, scale)
 			addQueries(b, pi, rng, hour, now, diurnal(hour)*scale)
+			addBreakdowns(b, pi, rng)
 			switch only {
 			case onlyJobs:
 				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release, Jobs: b.Jobs}
@@ -227,6 +230,10 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 			case onlyQueries:
 				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release,
 					Queries: b.Queries, QueryMinutes: b.QueryMinutes, QuerySources: b.QuerySources, QuerySamples: b.QuerySamples}
+			case onlyBreakdowns:
+				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release,
+					RequestSamples: b.RequestSamples, QuerySamples: b.QuerySamples, OutgoingSamples: b.OutgoingSamples,
+					Jobs: slices.DeleteFunc(b.Jobs, func(j ingest.JobItem) bool { return j.Breakdown == nil })}
 			}
 			// The API takes at most 500 job runs a batch, as the SDK sends them.
 			list := []*ingest.TelemetryBatch{b}

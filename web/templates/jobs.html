@@ -260,7 +260,7 @@
     {{range .Data.Runs}}
       <tr>
         <td class="row-cell reason-cell"><div class="row-line"><span class="row-text row-name" title="{{.JobName}}">{{classShort .JobName}}</span>{{if .DeliveryURL}}<a class="badge" href="{{.DeliveryURL}}" title="Open {{if eq .Kind "mail"}}Mail{{else}}Notifications{{end}}">{{.Kind}}</a>{{else if ne .Kind "job"}}<span class="badge">{{.Kind}}</span>{{end}}<span class="muted small">{{.ProjectName}} · {{.Environment}}<span class="only-sm"> · {{timeago .FinishedAt}}{{if gt .Attempt 1}} · attempt {{.Attempt}}{{if .MaxTries}} of {{.MaxTries}}{{end}}{{end}}</span></span></div>
-          {{if .FailureEventID}}<div class="small"><a href="/queue-failures/{{.FailureEventID}}">Failed job</a> · <a href="/issues/{{.IssueID}}">Issue</a></div>{{end}}</td>
+          {{if or .HasBreakdown .FailureEventID}}<div class="small">{{if .HasBreakdown}}<a href="/jobs/runs/{{.ID}}">Where the time went</a>{{end}}{{if .FailureEventID}}{{if .HasBreakdown}} · {{end}}<a href="/queue-failures/{{.FailureEventID}}">Failed job</a> · <a href="/issues/{{.IssueID}}">Issue</a>{{end}}</div>{{end}}</td>
         <td>{{template "job_outcome" .Outcome}}</td>
         <td class="mono wide-col">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}</td>
         <td class="num wide-col">{{.Attempt}}{{if .MaxTries}}<span class="muted"> / {{.MaxTries}}</span>{{end}}</td>

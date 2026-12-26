@@ -320,6 +320,7 @@ type OutgoingSample struct {
 	// IssueID is the issue reported by the same request, job or command, or
 	// 0 when Faultbox has none.
 	IssueID int64
+	PartOf
 }
 
 // OutgoingSamplePage is one page of sampled calls.
@@ -337,7 +338,8 @@ const outgoingSampleColumns = `s.id, s.project_id, s.environment, COALESCE(s.rel
 	s.duration_ms, COALESCE(s.correlation_id, ''), s.occurred_at,
 	(SELECT e.issue_id FROM events e
 	  WHERE e.correlation_id = s.correlation_id AND +e.project_id = s.project_id
-	  ORDER BY +e.occurred_at DESC LIMIT 1)`
+	  ORDER BY +e.occurred_at DESC LIMIT 1),
+	COALESCE(s.origin, ''),` + partOfColumns
 
 func (s *Store) outgoingSampleQuery(f OutgoingSampleFilter) (string, []any) {
 	where, args := f.whereOn("s.", "occurred_at", f.Window.from(s.now()).UnixMilli())
@@ -375,7 +377,7 @@ func (s *Store) OutgoingSamples(ctx context.Context, f OutgoingSampleFilter) (Ou
 			at            int64
 		)
 		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Environment, &c.Release, &c.Method, &c.Host, &c.Path, &status, &c.Outcome,
-			&c.DurationMs, &c.CorrelationID, &at, &issue); err != nil {
+			&c.DurationMs, &c.CorrelationID, &at, &issue, &c.Origin, &c.RequestID, &c.JobRunID); err != nil {
 			return OutgoingSamplePage{}, err
 		}
 		if status.Valid {

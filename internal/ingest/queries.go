@@ -136,7 +136,7 @@ func (v *telemetryValidator) querySource(i int, it QuerySourceItem, env string) 
 
 func (v *telemetryValidator) querySample(i int, it QuerySample, env, release string) store.NewQuerySample {
 	at := func(f string) string { return fmt.Sprintf("query_samples[%d].%s", i, f) }
-	s := store.NewQuerySample{Environment: env, Release: release, Kind: it.Kind, Times: it.Times, Origin: it.Origin}
+	s := store.NewQuerySample{Environment: env, Release: release, Kind: it.Kind, Times: it.Times}
 	s.At = v.timestamp(at("timestamp"), it.Timestamp)
 	s.Connection = v.connection(at("connection"), it.Connection)
 	s.SQL = v.sql(at("sql"), it.SQL)
@@ -154,9 +154,7 @@ func (v *telemetryValidator) querySample(i int, it QuerySample, env, release str
 	default:
 		s.DurationUs = *it.DurationUs
 	}
-	if it.Origin != "" && (len(it.Origin) > maxOriginLen || !originRe.MatchString(it.Origin)) {
-		v.fail(at("origin"), "must be a file in the app such as app/Models/User.php:42 (max %d bytes)", maxOriginLen)
-	}
+	s.Origin = v.origin(at("origin"), it.Origin)
 	if it.SourceKind != "" || it.Source != "" {
 		s.Source = v.source(at("source_kind"), at("source"), it.SourceKind, it.Source)
 	}

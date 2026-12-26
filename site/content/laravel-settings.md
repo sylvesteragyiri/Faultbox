@@ -27,6 +27,7 @@ After a change, run `php artisan config:clear` and restart your queue workers an
 | `FAULTBOX_QUERIES_REPEATED_AFTER` | `10` | Runs in one request or job that count as repeated |
 | `FAULTBOX_OUTGOING_ENABLED` | `true` | [Outgoing calls](outgoing.md) per host |
 | `FAULTBOX_OUTGOING_SLOW_MS` | `1000` | Slower calls are kept as examples |
+| `FAULTBOX_BREAKDOWN_ENABLED` | `true` | [Where the time went](requests.md#where-the-time-went), for examples and job runs |
 | `FAULTBOX_CACHE_ENABLED` | `true` | [Cache](cache.md) totals |
 | `FAULTBOX_COMMANDS_ENABLED` | `true` | [Artisan commands](activity.md#commands) |
 | `FAULTBOX_SCHEDULE_ENABLED` | `true` | [Scheduled tasks](schedule.md) |
@@ -40,6 +41,7 @@ After a change, run `php artisan config:clear` and restart your queue workers an
 | `FAULTBOX_QUEUE_ENABLED` | `true` | Failed jobs, job runs, queue sizes and running workers |
 | `FAULTBOX_JOB_RUNS_ENABLED` | `true` | Every job attempt, including successful ones |
 | `FAULTBOX_JOB_RUNS_INTERVAL` | `60` | Seconds between sending job runs |
+| `FAULTBOX_JOB_RUNS_SLOW_MS` | `1000` | Slower job runs say [where their time went](queues.md#where-a-jobs-time-went) |
 | `FAULTBOX_QUEUE_SIZES_ENABLED` | `true` | How many jobs are [waiting](queues.md#jobs-that-are-waiting) in each queue |
 | `FAULTBOX_QUEUE_SIZES_QUEUES` | None | Queues to report besides the ones your workers listen to, separated by commas |
 | `FAULTBOX_QUEUE_SIZES_STORE` | Your default cache store | Cache store shared by the workers and the scheduler |

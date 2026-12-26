@@ -49,6 +49,8 @@ type RequestSample struct {
 	Kind          string `json:"kind"` // failed, slow or sampled
 	DurationMs    *int64 `json:"duration_ms"`
 	CorrelationID string `json:"correlation_id"`
+	// Breakdown is what it spent its time on; older SDKs don't send it.
+	Breakdown *store.TimeBreakdown `json:"breakdown"`
 }
 
 // An optional domain (with parameters and a port) and a path pattern. A "?"
@@ -118,6 +120,7 @@ func (v *telemetryValidator) requestSample(i int, it RequestSample, env, release
 		s.DurationMs = *it.DurationMs
 	}
 	s.CorrelationID = truncate(strings.TrimSpace(it.CorrelationID), 200)
+	s.Breakdown = v.breakdown(at("breakdown"), it.Breakdown)
 	return s
 }
 
