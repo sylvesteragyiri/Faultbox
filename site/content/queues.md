@@ -4,9 +4,9 @@ Faultbox records every job your workers run, and gives failed jobs a page of the
 
 ## Every job attempt
 
-The **Jobs** page has four tabs: **Jobs**, **Attempts**, **Queues** and **Queue workers**. If a queue has no worker, or your app stops reporting, a notice says so above all of them.
+The **Jobs** page charts runs, duration and queue wait per day. If a queue has no worker, or your app stops reporting, a notice says so above the charts.
 
-The first tab charts runs, duration and queue wait per day, and lists every job class and queue. Select a column heading to sort by it, and again to reverse the order. Select a job, or **Attempts**, to see recent attempts. Each attempt counts as one run:
+Below the charts are four tabs: **Jobs**, **Attempts**, **Queues** and **Queue workers**. Switching tabs changes only the table; the charts stay as they are. The first tab lists every job class and queue. Select a column heading to sort by it, and again to reverse the order. Select a job, or **Attempts**, to see recent attempts. Each attempt counts as one run:
 
 | Result | Meaning |
 |---|---|

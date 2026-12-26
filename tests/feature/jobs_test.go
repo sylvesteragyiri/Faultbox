@@ -86,13 +86,14 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 	}
 	a.LoginAdmin()
 
+	const swap = `hx-target="#job-tables" hx-select="#job-tables" hx-select-oob="#range-nav" hx-swap="outerHTML" hx-push-url="true"`
 	body := a.Get("/jobs").Body
 	for _, want := range []string{
 		`<strong class="metric-chart-value">6</strong>`, "66.7%", `title="1 failed, 0 timed out"`, // 4 of 6 succeeded, counted once despite the retry
 		"Succeeded: 4 · Retried: 1 · Failed: 1", "Queue wait", "Up to 250 ms", "Average: 250 ms · p95: 250 ms", "ProcessPodcast", "InvoicePaid", "notification", "Receipt",
 		// The per-class table is the default tab.
-		`<a href="/jobs#job-tables" aria-current="true">Jobs</a>`, `<a href="/jobs?view=runs#job-tables" >Attempts</a>`,
-		"</svg>3 jobs</h2>", `aria-sort="descending" title="Failed or timed out"><a id="sort-failing"`,
+		`<a id="tab-jobs" href="/jobs#job-tables" hx-get="/jobs" ` + swap + ` aria-current="true">Jobs</a>`, `<a id="tab-runs" href="/jobs?view=runs#job-tables" hx-get="/jobs?view=runs" ` + swap + `>Attempts</a>`,
+		">3 jobs</span>", `aria-sort="descending" title="Failed or timed out"><a id="sort-failing"`,
 	} {
 		if !contains(body, want) {
 			t.Errorf("Jobs page is missing %q", want)
@@ -112,7 +113,7 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 	// Links and the search keep the state they don't change; attempts have no order.
 	sorted := a.Get("/jobs?range=7d&q=mail&sort=p95&dir=asc").Body
 	for _, want := range []string{
-		"</svg>2 jobs</h2>", `aria-sort="ascending" title="Approximate"><a id="sort-p95"`,
+		">2 jobs</span>", `aria-sort="ascending" title="Approximate"><a id="sort-p95"`,
 		`href="/jobs?q=mail&amp;range=7d&amp;sort=p95"`, `href="/jobs?q=mail&amp;range=7d&amp;sort=job"`, `href="/jobs?dir=asc&amp;q=mail&amp;range=14d&amp;sort=p95"`,
 		`<input type="hidden" name="sort" value="p95">`, `<input type="hidden" name="dir" value="asc">`, `href="/jobs?range=7d&amp;view=runs#job-tables"`,
 	} {
@@ -120,13 +121,13 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 			t.Errorf("the sorted table is missing %q", want)
 		}
 	}
-	if none := a.Get("/jobs?q=%3Cb%3E").Body; !contains(none, "Nothing matches “&lt;b&gt;”") || !contains(none, "</svg>0 jobs</h2>") {
+	if none := a.Get("/jobs?q=%3Cb%3E").Body; !contains(none, "Nothing matches “&lt;b&gt;”") || !contains(none, ">0 jobs</span>") {
 		t.Error("a search without results should say so, escaped")
 	}
 
 	attempts := a.Get("/jobs?view=runs").Body
 	for _, want := range []string{
-		`<a href="/jobs?view=runs#job-tables" aria-current="true">Attempts</a>`, `<a href="/jobs#job-tables" >Jobs</a>`,
+		swap + ` aria-current="true">Attempts</a>`, swap + `>Jobs</a>`,
 		"Successful runs are kept for 48 hours", `<input type="hidden" name="view" value="runs">`,
 	} {
 		if !contains(attempts, want) {
@@ -136,12 +137,24 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 	if contains(attempts, `id="table-results"`) {
 		t.Error("the per-class table belongs to the By job tab only")
 	}
-	// The charts and their range belong to the Jobs tab; going back keeps the range.
-	if contains(attempts, "metric-chart-value") || contains(attempts, `id="range-nav"`) {
-		t.Error("the Attempts tab should be a list only")
-	}
-	if !contains(a.Get("/jobs?view=runs&range=7d").Body, `<a href="/jobs?range=7d#job-tables" >Jobs</a>`) {
-		t.Error("switching tabs should keep the range")
+	// The charts stay above every tab. Clicking a tab replaces only what is
+	// below them, and the range links, which then keep that tab.
+	for _, view := range []string{"jobs", "runs", "queues", "workers"} {
+		page := a.Get("/jobs?range=7d&view=" + view).Body
+		charts, tabs := strings.Index(page, `aria-label="Job metrics"`), strings.Index(page, `id="job-tables"`)
+		if charts < 0 || charts > tabs || !contains(page, "66.7%") || !contains(page, `id="tab-jobs" href="/jobs?range=7d#job-tables"`) {
+			t.Errorf("%s: the charts should be above the tabs, which keep the range", view)
+		}
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, a.Server.URL+"/jobs?range=7d&view="+view, nil)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", "job-tables")
+		part := testutil.Do(t, a.Client, req).Body
+		if contains(part, "metric-chart") || contains(part, "<html") || !contains(part, `id="job-tables"`) || !contains(part, `id="range-nav"`) {
+			t.Errorf("%s: a tab click should replace the tables, not the charts", view)
+		}
+		if view != "jobs" && !contains(part, `href="/jobs?range=14d&amp;view=`+view+`"`) {
+			t.Errorf("%s: the range links should keep the tab", view)
+		}
 	}
 	results := runResults(attempts)
 	if m := regexp.MustCompile(`href="/queue-failures/(\d+)">Failed job</a> · <a href="/issues/(\d+)">Issue</a>`).FindStringSubmatch(results); m == nil {

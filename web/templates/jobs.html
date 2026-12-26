@@ -6,22 +6,68 @@
     <h1>Jobs</h1>
     <p class="page-sub">Your queue jobs{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, successful ones included, and the queues and workers behind them. What the scheduler ran is under <a href="/schedule">Scheduled tasks</a>.</p>
   </div>
-  <div class="row"><a class="btn" href="{{.FailedURL}}">Failed jobs</a></div>
+  <div class="row">{{if or .Summary.Runs (ne $f.Days 30)}}{{template "range_nav" $f}}{{end}}<a class="btn" href="{{.FailedURL}}">Failed jobs</a></div>
 </header>
 
 {{template "queue_notice" $}}
 
+{{if .Summary.Runs}}
+<section class="request-charts query-charts job-charts" aria-label="Job metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Runs</span><strong class="metric-chart-value">{{compact .Summary.Runs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-success"></i>Succeeded</span><strong class="metric-chart-value">{{.Summary.SuccessPercent}}%</strong></div>
+      <div class="metric-chart-stat" title="Threw, and ran again"><span class="metric-chart-label"><i class="status-client"></i>Retried</span><strong class="metric-chart-value">{{compact .Summary.Released}}</strong></div>
+      <div class="metric-chart-stat" title="{{.Summary.Failed}} failed, {{.Summary.TimedOut}} timed out"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact (addInt .Summary.Failed .Summary.TimedOut)}}</strong></div>
+    </div>
+    {{template "bar_chart" .RunsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">Up to {{duration .Summary.MaxMs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95Ms}}</strong></div>
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head" title="From dispatch to start">
+      <div><span class="metric-chart-label">Queue wait</span>{{if .Summary.Waited}}<strong class="metric-chart-value">Up to {{duration .Summary.MaxWaitMs}}</strong>{{else}}<strong class="metric-chart-value muted">—</strong>{{end}}</div>
+      {{if .Summary.Waited}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgWaitMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95WaitMs}}</strong></div>{{end}}
+    </div>
+    {{if .Summary.Waited}}{{template "bar_chart" .WaitChart}}{{else}}<p class="muted small">Needs jobs dispatched by an app with the Faultbox package.</p>{{end}}
+  </article>
+</section>
+{{end}}
+
+{{template "job_tables" $}}
+{{end}}
+{{end}}
+
+{{/* job_view is what a tab swaps in: its table, and the time ranges, whose
+     links keep the tab. The charts above stay as they are. Arg: the page. */}}
+{{define "job_view"}}{{template "range_nav" .Data.Form}}{{template "job_tables" .}}{{end}}
+
+{{/* job_swap makes a link replace only the tabs and what's below them. */}}
+{{define "job_swap"}}hx-target="#job-tables" hx-select="#job-tables" hx-select-oob="#range-nav" hx-swap="outerHTML" hx-push-url="true"{{end}}
+
+{{/* job_tables is the tabs and the selected one's table. Arg: the page. */}}
+{{define "job_tables"}}
+{{with .Data}}
+{{$f := .Form}}
+<div id="job-tables" class="stack">
 {{if .Tabs}}
-<div class="table-bar page-tabs" id="job-tables">
+<div class="table-bar page-tabs">
   <nav id="runs-nav" class="seg" aria-label="Job views">
-    <a href="{{$f.TabURL "jobs"}}" {{if eq $f.View "jobs"}}aria-current="true"{{end}}>Jobs</a>
-    <a href="{{$f.TabURL "runs"}}" {{if $f.Attempts}}aria-current="true"{{end}}>Attempts</a>
-    <a href="{{$f.TabURL "queues"}}" {{if eq $f.View "queues"}}aria-current="true"{{end}}>Queues{{with .Queues.Totals.Queues}} <span class="tab-count">{{.}}</span>{{end}}</a>
-    <a href="{{$f.TabURL "workers"}}" {{if eq $f.View "workers"}}aria-current="true"{{end}}>Queue workers{{if .Workers.Known}} <span class="tab-count">{{.Workers.Totals.Running}}</span>{{end}}</a>
+    <a id="tab-jobs" href="{{$f.TabURL "jobs"}}#job-tables" hx-get="{{$f.TabURL "jobs"}}" {{template "job_swap"}}{{if eq $f.View "jobs"}} aria-current="true"{{end}}>Jobs</a>
+    <a id="tab-runs" href="{{$f.TabURL "runs"}}#job-tables" hx-get="{{$f.TabURL "runs"}}" {{template "job_swap"}}{{if $f.Attempts}} aria-current="true"{{end}}>Attempts</a>
+    <a id="tab-queues" href="{{$f.TabURL "queues"}}#job-tables" hx-get="{{$f.TabURL "queues"}}" {{template "job_swap"}}{{if eq $f.View "queues"}} aria-current="true"{{end}}>Queues{{with .Queues.Totals.Queues}} <span class="tab-count">{{.}}</span>{{end}}</a>
+    <a id="tab-workers" href="{{$f.TabURL "workers"}}#job-tables" hx-get="{{$f.TabURL "workers"}}" {{template "job_swap"}}{{if eq $f.View "workers"}} aria-current="true"{{end}}>Queue workers{{if .Workers.Known}} <span class="tab-count">{{.Workers.Totals.Running}}</span>{{end}}</a>
   </nav>
   {{if eq $f.View "queues"}}{{with .Queues.Totals}}{{if .Fresh}}<span class="muted small">{{compact .Pending}} {{if eq .Pending 1}}job{{else}}jobs{{end}} waiting now</span>{{end}}{{end}}
   {{else if eq $f.View "workers"}}{{with .Workers.Totals}}{{if .Running}}<span class="muted small">{{.Busy}} busy</span>{{end}}{{end}}
-  {{else if and (eq $f.View "jobs") (or .Summary.Runs (ne $f.Days 30))}}{{template "range_nav" $f}}{{end}}
+  {{else if and (eq $f.View "jobs") (or .Stats $f.Q)}}<div class="row"><span id="table-count" class="muted small">{{.Total}} {{if eq .Total 1}}job{{else}}jobs{{end}}</span><div id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search jobs or queues")}}</div></div>{{end}}
 </div>
 {{end}}
 
@@ -69,46 +115,13 @@
         <option value="30d" {{if eq $f.Since "30d"}}selected{{end}}>Last 30 days</option>
       </select>
     </label>
-    {{if $f.Filtered}}<a class="pill-clear" href="{{$f.ClearURL}}">Clear filters</a>{{end}}
+    {{if $f.Filtered}}<a class="pill-clear" href="{{$f.ClearURL}}#job-tables" hx-get="{{$f.ClearURL}}" {{template "job_swap"}}>Clear filters</a>{{end}}
     <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
   </div>
 </form>
 
 {{template "run_results" $}}
-{{else if .Summary.Runs}}
-<section class="request-charts query-charts job-charts" aria-label="Job metrics">
-  <article class="metric-chart-card">
-    <div class="metric-chart-head">
-      <div><span class="metric-chart-label">Runs</span><strong class="metric-chart-value">{{compact .Summary.Runs}}</strong></div>
-      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-success"></i>Succeeded</span><strong class="metric-chart-value">{{.Summary.SuccessPercent}}%</strong></div>
-      <div class="metric-chart-stat" title="Threw, and ran again"><span class="metric-chart-label"><i class="status-client"></i>Retried</span><strong class="metric-chart-value">{{compact .Summary.Released}}</strong></div>
-      <div class="metric-chart-stat" title="{{.Summary.Failed}} failed, {{.Summary.TimedOut}} timed out"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact (addInt .Summary.Failed .Summary.TimedOut)}}</strong></div>
-    </div>
-    {{template "bar_chart" .RunsChart}}
-  </article>
-  <article class="metric-chart-card">
-    <div class="metric-chart-head">
-      <div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">Up to {{duration .Summary.MaxMs}}</strong></div>
-      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgMs}}</strong></div>
-      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95Ms}}</strong></div>
-    </div>
-    {{template "bar_chart" .DurationChart}}
-  </article>
-  <article class="metric-chart-card wide-card">
-    <div class="metric-chart-head" title="From dispatch to start">
-      <div><span class="metric-chart-label">Queue wait</span>{{if .Summary.Waited}}<strong class="metric-chart-value">Up to {{duration .Summary.MaxWaitMs}}</strong>{{else}}<strong class="metric-chart-value muted">—</strong>{{end}}</div>
-      {{if .Summary.Waited}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgWaitMs}}</strong></div>
-      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95WaitMs}}</strong></div>{{end}}
-    </div>
-    {{if .Summary.Waited}}{{template "bar_chart" .WaitChart}}{{else}}<p class="muted small">Needs jobs dispatched by an app with the Faultbox package.</p>{{end}}
-  </article>
-</section>
-
-<div class="table-bar">
-  <h2 id="table-count">{{template "icon" "queue"}}{{.Total}} {{if eq .Total 1}}job{{else}}jobs{{end}}</h2>
-  <div class="row" id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search jobs or queues")}}</div>
-</div>
-
+{{else if or .Stats $f.Q}}
 <div id="table-results">
   {{if .Stats}}
   <table class="row-table">
@@ -116,7 +129,7 @@
     <tbody>
     {{range .Stats}}{{$other := eq .JobName $.Data.OtherName}}
       <tr>
-        <td class="row-cell"><div class="row-line">{{if $other}}<span class="row-text row-name" title="More than 1,000 job names in a day; the rest are counted here">{{.JobName}}</span>{{else}}<a class="row-text row-name" href="{{$f.JobURL .JobName .Queue}}" title="{{.JobName}}">{{classShort .JobName}}</a>{{end}}{{if ne .Kind "job"}}<span class="badge">{{.Kind}}</span>{{end}}{{with classNamespace .JobName}}<span class="muted small mono wide-col">{{.}}</span>{{end}}</div></td>
+        <td class="row-cell"><div class="row-line">{{if $other}}<span class="row-text row-name" title="More than 1,000 job names in a day; the rest are counted here">{{.JobName}}</span>{{else}}<a class="row-text row-name" href="{{$f.JobURL .JobName .Queue}}#job-tables" hx-get="{{$f.JobURL .JobName .Queue}}" {{template "job_swap"}} title="{{.JobName}}">{{classShort .JobName}}</a>{{end}}{{if ne .Kind "job"}}<span class="badge">{{.Kind}}</span>{{end}}{{with classNamespace .JobName}}<span class="muted small mono wide-col">{{.}}</span>{{end}}</div></td>
         <td class="mono wide-col">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}{{with .Connection}} <span class="muted" title="Connection">{{.}}</span>{{end}}</td>
         <td class="num">{{compact .Runs}}</td>
         <td class="num wide-col">{{if .Released}}{{compact .Released}}{{else}}<span class="muted">0</span>{{end}}</td>
@@ -142,6 +155,7 @@
   <p class="muted">Already updated? Check that <code>FAULTBOX_JOB_RUNS_ENABLED</code> isn't <code>false</code>, then run a job. Failures reported before then are under <a href="{{.FailedURL}}">Failed jobs</a>{{if .Failed.Failures}} ({{compact .Failed.Failures}} in the last 30 days){{end}}.</p>
 </section>
 {{end}}
+</div>
 {{end}}
 {{end}}
 
@@ -150,7 +164,7 @@
 {{define "queue_notice"}}{{$w := .Data.Workers}}{{$q := .Data.Queues.Totals}}{{$f := .Data.Form}}{{$stopped := and $q.Queues (not $q.Fresh)}}
 {{if or $w.Unattended $stopped}}
 <div class="alert alert-warn stack-sm" role="status">
-  {{if $w.Unattended}}<div><strong>{{if and (eq (len $w.Unattended) 1) (not $w.More)}}A queue has{{else}}Some queues have{{end}} no worker.</strong> Nothing picks up the jobs on {{range $i, $u := $w.Unattended}}{{if $i}}; {{end}}<span class="mono">{{$u.Queue}}</span> ({{$u.ProjectName}}, {{$u.Environment}}, last seen {{timeago $u.SeenAt}}){{end}}{{if $w.More}} and {{$w.More}} more{{end}}.{{if ne $f.View "queues"}} <a href="{{$f.TabURL "queues"}}">Show queues</a>{{end}}</div>{{end}}
+  {{if $w.Unattended}}<div><strong>{{if and (eq (len $w.Unattended) 1) (not $w.More)}}A queue has{{else}}Some queues have{{end}} no worker.</strong> Nothing picks up the jobs on {{range $i, $u := $w.Unattended}}{{if $i}}; {{end}}<span class="mono">{{$u.Queue}}</span> ({{$u.ProjectName}}, {{$u.Environment}}, last seen {{timeago $u.SeenAt}}){{end}}{{if $w.More}} and {{$w.More}} more{{end}}. <a href="{{$f.TabURL "queues"}}#job-tables" hx-get="{{$f.TabURL "queues"}}" {{template "job_swap"}}>Show queues</a></div>{{end}}
   {{if $stopped}}<div><strong>Queue sizes have stopped coming in.</strong> The last report came {{timeago $q.ReportedAt}}. Check that the Laravel scheduler, which runs <code>faultbox:flush</code> every minute, is running.</div>{{end}}
 </div>
 {{end}}{{end}}
@@ -164,7 +178,7 @@
   <tbody>
   {{range .Data.Queues.Rows}}
     <tr>
-      <td class="row-cell"><div class="row-line"><a class="row-text row-name mono" href="{{$.Data.Form.JobURL "" .Queue}}" title="Attempts of jobs on {{.Queue}}">{{.Queue}}</a><span class="muted small mono" title="Connection">{{.Connection}}</span></div>{{if $apps}}<div class="muted small only-sm">{{.ProjectName}} · {{.Environment}}</div>{{end}}</td>
+      <td class="row-cell"><div class="row-line"><a class="row-text row-name mono" href="{{$.Data.Form.JobURL "" .Queue}}#job-tables" hx-get="{{$.Data.Form.JobURL "" .Queue}}" {{template "job_swap"}} title="Attempts of jobs on {{.Queue}}">{{.Queue}}</a><span class="muted small mono" title="Connection">{{.Connection}}</span></div>{{if $apps}}<div class="muted small only-sm">{{.ProjectName}} · {{.Environment}}</div>{{end}}</td>
       {{if $apps}}<td class="muted hide-sm">{{.ProjectName}} · {{.Environment}}</td>{{end}}
       {{if .Fresh}}
       <td class="num">{{if .Pending}}<strong>{{compact .Pending}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
@@ -267,10 +281,10 @@
   <div class="card empty">
     {{if $f.Filtered}}
       <h2>No matching runs</h2>
-      <p class="muted">Nothing matches these filters. Successful runs older than {{.Data.ShortHours}} hours aren't kept, but the Jobs tab still counts them. <a href="{{$f.ClearURL}}">Clear filters</a></p>
+      <p class="muted">Nothing matches these filters. Successful runs older than {{.Data.ShortHours}} hours aren't kept, but the Jobs tab still counts them. <a href="{{$f.ClearURL}}#job-tables" hx-get="{{$f.ClearURL}}" {{template "job_swap"}}>Clear filters</a></p>
     {{else}}
       <h2>No runs stored</h2>
-      <p class="muted">Successful runs are kept for {{.Data.ShortHours}} hours and failed or retried ones as long as issues, so older runs only appear in the totals on the Jobs tab.</p>
+      <p class="muted">Successful runs are kept for {{.Data.ShortHours}} hours and failed or retried ones as long as issues, so older runs only appear in the charts and on the Jobs tab.</p>
     {{end}}
   </div>
   {{end}}

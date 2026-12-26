@@ -3,7 +3,6 @@ package feature
 import (
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -79,8 +78,8 @@ func TestQueueWorkersReachTheJobsPage(t *testing.T) {
 		if !contains(body, `Queue workers <span class="tab-count">0</span>`) || !contains(body, "Some queues have no worker.") || !contains(body, "last seen") {
 			t.Errorf("%s: every tab should say that no worker is left", view)
 		}
-		if strings.Contains(body, "Show queues</a>") != (view != "queues") {
-			t.Errorf("%s: the notice should lead to the queues from the other tabs", view)
+		if !contains(body, "Show queues</a>") {
+			t.Errorf("%s: the notice should lead to the queues", view)
 		}
 	}
 }

@@ -27,7 +27,7 @@ var runRanges = map[string]time.Duration{
 	"30d": 30 * 24 * time.Hour,
 }
 
-// The Jobs page's tabs: the per-class table with its charts, the attempts
+// The Jobs page's tabs, below its charts: the per-class table, the attempts
 // list, and what the queues and their workers look like now.
 const (
 	jobsViewClasses  = "jobs"
@@ -168,7 +168,7 @@ func (f jobRunForm) PageURL(page int) string { f.Page = page; return f.url() }
 // JobURL opens the attempts tab filtered to one job class and queue.
 func (f jobRunForm) JobURL(job, queue string) string {
 	f.View, f.Job, f.Queue, f.Page = jobsViewAttempts, job, queue, 1
-	return f.url() + "#job-tables"
+	return f.url()
 }
 
 // RangeURL changes the summary's window, keeping the tab and filters.
@@ -181,10 +181,10 @@ func (f jobRunForm) Attempts() bool { return f.View == jobsViewAttempts }
 // its filters; the others have none.
 func (f jobRunForm) TabURL(view string) string {
 	if view != jobsViewAttempts {
-		return jobRunForm{Days: f.Days, View: view}.url() + "#job-tables"
+		return jobRunForm{Days: f.Days, View: view}.url()
 	}
 	f.View, f.Page = jobsViewAttempts, 1
-	return f.url() + "#job-tables"
+	return f.url()
 }
 
 // Path is the page's address without its state.
@@ -214,7 +214,7 @@ func (f jobRunForm) Filtered() bool {
 
 // ClearURL drops the attempts list's filters, keeping its tab and the summary's window.
 func (f jobRunForm) ClearURL() string {
-	return jobRunForm{Days: f.Days, View: jobsViewAttempts}.url() + "#job-tables"
+	return jobRunForm{Days: f.Days, View: jobsViewAttempts}.url()
 }
 
 // jobRunRow is one recent run with what it links to.
@@ -314,6 +314,24 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	// Switching tabs leaves the charts alone, so they aren't queried again.
+	if isHTMX(r) && r.Header.Get("HX-Target") == "job-tables" {
+		data["Tabs"] = true
+		h.render(w, http.StatusOK, "jobs", "job_view", h.newPage(r, "Jobs", "jobs", data))
+		return
+	}
+	summary, trend, err := h.store.JobRunOverview(ctx, sc, days)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	if summary.Runs > 0 {
+		data["Tabs"] = true
+	}
+	title := fmt.Sprintf(" per day, last %d days", days)
+	data["Summary"] = summary
+	data["RunsChart"] = newJobRunsChart("Job runs"+title, trend)
+	data["DurationChart"], data["WaitChart"] = newJobTimeCharts("Job duration"+title, "Queue wait"+title, trend)
 	h.render(w, http.StatusOK, "jobs", "", h.newPage(r, "Jobs", "jobs", data))
 }
 
@@ -347,10 +365,6 @@ func (h *Handler) jobsTab(ctx context.Context, form jobRunForm, sc store.Telemet
 	default:
 		return nil
 	}
-	summary, trend, err := h.store.JobRunOverview(ctx, sc, days)
-	if err != nil {
-		return err
-	}
 	stats, total, err := h.store.JobRunStats(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
 	if err != nil {
 		return err
@@ -359,13 +373,7 @@ func (h *Handler) jobsTab(ctx context.Context, form jobRunForm, sc store.Telemet
 	if err != nil {
 		return err
 	}
-	if summary.Runs > 0 {
-		data["Tabs"] = true
-	}
-	title := fmt.Sprintf(" per day, last %d days", days)
-	data["Summary"], data["Failed"] = summary, failed
-	data["RunsChart"] = newJobRunsChart("Job runs"+title, trend)
-	data["DurationChart"], data["WaitChart"] = newJobTimeCharts("Job duration"+title, "Queue wait"+title, trend)
+	data["Failed"] = failed
 	data["Stats"], data["Total"] = stats, total
 	data["OtherName"] = store.JobOtherName
 	return nil

@@ -165,7 +165,7 @@ func scheduleTaskURL(kind, name string) string {
 	case "command":
 		return "/commands?" + url.Values{"q": {name}}.Encode()
 	case "job":
-		return jobRunForm{Days: 30}.JobURL(name, "")
+		return jobRunForm{Days: 30}.JobURL(name, "") + "#job-tables"
 	}
 	return ""
 }

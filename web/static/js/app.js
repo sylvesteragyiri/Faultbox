@@ -213,6 +213,11 @@
     if (master || (e.target.name === "id" && e.target.form && e.target.form.hasAttribute("data-bulk"))) syncBulk();
   });
   document.addEventListener("htmx:afterSettle", syncBulk);
+
+  // A row far down the Jobs page opens another tab: show its start.
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (e.target.id === "job-tables" && e.target.getBoundingClientRect().top < 0) e.target.scrollIntoView();
+  });
   window.addEventListener("pageshow", syncBulk); // Back can restore ticked boxes
   syncBulk();
 
