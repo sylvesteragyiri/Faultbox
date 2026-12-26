@@ -128,11 +128,19 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 	attempts := a.Get("/jobs?view=runs").Body
 	for _, want := range []string{
 		swap + ` aria-current="true">Attempts</a>`, swap + `>Jobs</a>`,
-		"Successful runs are kept for 48 hours", `<input type="hidden" name="view" value="runs">`,
+		"Successful runs are kept for 48 hours", `<option value="failed" >Failed</option>`, `<input type="hidden" name="view" value="runs">`,
 	} {
 		if !contains(attempts, want) {
 			t.Errorf("Attempts tab is missing %q", want)
 		}
+	}
+	// The filters sit in the tabs' row, and choosing one updates them too.
+	if nav, form, table := strings.Index(attempts, `id="runs-nav"`), strings.Index(attempts, `aria-label="Filter attempts" hx-get="/jobs" `+swap), strings.Index(attempts, `id="run-results"`); form < nav || form > table {
+		t.Error("the filters should be between the tabs and the attempts")
+	}
+	failedOnly := a.Get("/jobs?view=runs&outcome=failed").Body
+	if !contains(failedOnly, `<option value="failed" selected>Failed</option>`) || !contains(failedOnly, "Clear filters") || contains(attempts, "Clear filters") {
+		t.Error("a chosen result should show, and can be cleared")
 	}
 	if contains(attempts, `id="table-results"`) {
 		t.Error("the per-class table belongs to the By job tab only")

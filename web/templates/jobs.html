@@ -67,6 +67,7 @@
   </nav>
   {{if eq $f.View "queues"}}{{with .Queues.Totals}}{{if .Fresh}}<span class="muted small">{{compact .Pending}} {{if eq .Pending 1}}job{{else}}jobs{{end}} waiting now</span>{{end}}{{end}}
   {{else if eq $f.View "workers"}}{{with .Workers.Totals}}{{if .Running}}<span class="muted small">{{.Busy}} busy</span>{{end}}{{end}}
+  {{else if $f.Attempts}}{{template "run_filters" $}}
   {{else if and (eq $f.View "jobs") (or .Stats $f.Q)}}<div class="row"><span id="table-count" class="muted small">{{.Total}} {{if eq .Total 1}}job{{else}}jobs{{end}}</span><div id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search jobs or queues")}}</div></div>{{end}}
 </div>
 {{end}}
@@ -74,52 +75,6 @@
 {{if eq $f.View "queues"}}{{template "queue_sizes" $}}
 {{else if eq $f.View "workers"}}{{template "queue_workers" $}}
 {{else if $f.Attempts}}
-<form class="filter-bar" method="get" action="/jobs"
-      hx-get="/jobs" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit">
-  <input type="hidden" name="view" value="runs">
-  {{if ne $f.Days 30}}<input type="hidden" name="range" value="{{$f.Days}}d">{{end}}
-  <div class="filter-row">
-    <fieldset class="seg seg-radio">
-      <legend class="sr-only">Outcome</legend>
-      <label><input type="radio" name="outcome" value="" {{if eq $f.Outcome ""}}checked{{end}}><span>All</span></label>
-      {{range .Outcomes}}<label><input type="radio" name="outcome" value="{{.}}" {{if eq $f.Outcome .}}checked{{end}}><span>{{outcome .}}</span></label>{{end}}
-    </fieldset>
-  </div>
-  <div class="pill-row">
-    <label class="pill{{if $f.Job}} is-set{{end}}"><span class="sr-only">Job class</span>
-      <select name="job">
-        <option value="">Any job</option>
-        {{range .Facets.JobNames}}<option value="{{.}}" {{if eq $f.Job .}}selected{{end}}>{{classShort .}}</option>{{end}}
-        {{if and $f.Job (not (hasString .Facets.JobNames $f.Job))}}<option value="{{$f.Job}}" selected>{{classShort $f.Job}}</option>{{end}}
-      </select>
-    </label>
-    <label class="pill{{if $f.Queue}} is-set{{end}}"><span class="sr-only">Queue</span>
-      <select name="queue">
-        <option value="">Any queue</option>
-        {{range .Facets.Queues}}<option {{if eq $f.Queue .}}selected{{end}}>{{.}}</option>{{end}}
-        {{if and $f.Queue (not (hasString .Facets.Queues $f.Queue))}}<option selected>{{$f.Queue}}</option>{{end}}
-      </select>
-    </label>
-    <label class="pill{{if $f.Kind}} is-set{{end}}"><span class="sr-only">Kind</span>
-      <select name="kind">
-        <option value="">Any kind</option>
-        {{range .Kinds}}<option {{if eq $f.Kind .}}selected{{end}}>{{.}}</option>{{end}}
-      </select>
-    </label>
-    <label class="pill{{if $f.Since}} is-set{{end}}"><span class="sr-only">Finished</span>
-      <select name="since">
-        <option value="" {{if eq $f.Since ""}}selected{{end}}>Any time</option>
-        <option value="1h" {{if eq $f.Since "1h"}}selected{{end}}>Last hour</option>
-        <option value="24h" {{if eq $f.Since "24h"}}selected{{end}}>Last 24 hours</option>
-        <option value="7d" {{if eq $f.Since "7d"}}selected{{end}}>Last 7 days</option>
-        <option value="30d" {{if eq $f.Since "30d"}}selected{{end}}>Last 30 days</option>
-      </select>
-    </label>
-    {{if $f.Filtered}}<a class="pill-clear" href="{{$f.ClearURL}}#job-tables" hx-get="{{$f.ClearURL}}" {{template "job_swap"}}>Clear filters</a>{{end}}
-    <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
-  </div>
-</form>
-
 {{template "run_results" $}}
 {{else if or .Stats $f.Q}}
 <div id="table-results">
@@ -248,6 +203,52 @@
 {{end}}
 {{end}}
 {{end}}
+
+{{/* run_filters filters the attempts, beside the tabs. The ids keep the focus
+     when a choice swaps the form. Arg: the page. */}}
+{{define "run_filters"}}{{with .Data}}{{$f := .Form}}
+<form class="pill-row" method="get" action="/jobs" aria-label="Filter attempts" hx-get="/jobs" {{template "job_swap"}} hx-trigger="change, submit">
+  <input type="hidden" name="view" value="runs">
+  {{if ne $f.Days 30}}<input type="hidden" name="range" value="{{$f.Days}}d">{{end}}
+  <label class="pill{{if $f.Outcome}} is-set{{end}}"><span class="sr-only">Result</span>
+    <select id="filter-outcome" name="outcome">
+      <option value="">Any result</option>
+      {{range .Outcomes}}<option value="{{.}}" {{if eq $f.Outcome .}}selected{{end}}>{{outcome .}}</option>{{end}}
+    </select>
+  </label>
+  <label class="pill{{if $f.Job}} is-set{{end}}"><span class="sr-only">Job class</span>
+    <select id="filter-job" name="job">
+      <option value="">Any job</option>
+      {{range .Facets.JobNames}}<option value="{{.}}" {{if eq $f.Job .}}selected{{end}}>{{classShort .}}</option>{{end}}
+      {{if and $f.Job (not (hasString .Facets.JobNames $f.Job))}}<option value="{{$f.Job}}" selected>{{classShort $f.Job}}</option>{{end}}
+    </select>
+  </label>
+  <label class="pill{{if $f.Queue}} is-set{{end}}"><span class="sr-only">Queue</span>
+    <select id="filter-queue" name="queue">
+      <option value="">Any queue</option>
+      {{range .Facets.Queues}}<option {{if eq $f.Queue .}}selected{{end}}>{{.}}</option>{{end}}
+      {{if and $f.Queue (not (hasString .Facets.Queues $f.Queue))}}<option selected>{{$f.Queue}}</option>{{end}}
+    </select>
+  </label>
+  <label class="pill{{if $f.Kind}} is-set{{end}}"><span class="sr-only">Kind</span>
+    <select id="filter-kind" name="kind">
+      <option value="">Any kind</option>
+      {{range .Kinds}}<option {{if eq $f.Kind .}}selected{{end}}>{{.}}</option>{{end}}
+    </select>
+  </label>
+  <label class="pill{{if $f.Since}} is-set{{end}}"><span class="sr-only">Finished</span>
+    <select id="filter-since" name="since">
+      <option value="" {{if eq $f.Since ""}}selected{{end}}>Any time</option>
+      <option value="1h" {{if eq $f.Since "1h"}}selected{{end}}>Last hour</option>
+      <option value="24h" {{if eq $f.Since "24h"}}selected{{end}}>Last 24 hours</option>
+      <option value="7d" {{if eq $f.Since "7d"}}selected{{end}}>Last 7 days</option>
+      <option value="30d" {{if eq $f.Since "30d"}}selected{{end}}>Last 30 days</option>
+    </select>
+  </label>
+  {{if $f.Filtered}}<a class="pill-clear" href="{{$f.ClearURL}}#job-tables" hx-get="{{$f.ClearURL}}" {{template "job_swap"}}>Clear filters</a>{{end}}
+  <noscript><button class="btn btn-sm" type="submit">Apply</button></noscript>
+</form>
+{{end}}{{end}}
 
 {{define "run_results"}}
 {{$f := .Data.Form}}
