@@ -27,10 +27,13 @@ var runRanges = map[string]time.Duration{
 	"30d": 30 * 24 * time.Hour,
 }
 
-// The Jobs page's two tabs: the per-class table and the attempts list.
+// The Jobs page's tabs: the per-class table with its charts, the attempts
+// list, and what the queues and their workers look like now.
 const (
 	jobsViewClasses  = "jobs"
 	jobsViewAttempts = "runs"
+	jobsViewQueues   = "queues"
+	jobsViewWorkers  = "workers"
 )
 
 // queueLimit is how many queues the Jobs page lists.
@@ -54,7 +57,7 @@ var jobColumns = []sortColumn{
 // window, the selected tab, and the attempts list's filters.
 type jobRunForm struct {
 	Days    int    // the summary's window: 7, 14 or 30
-	View    string // jobsViewClasses or jobsViewAttempts
+	View    string // one of the jobsView constants
 	Job     string
 	Queue   string
 	Kind    string
@@ -97,11 +100,9 @@ func parseJobRunForm(r *http.Request, days int) jobRunForm {
 	f.Page = max(1, f.Page)
 	// Attempt filters only exist on the attempts tab, so a URL with one
 	// (an older link, or ?outcome=failed typed by hand) opens it.
-	switch q.Get("view") {
-	case jobsViewAttempts:
-		f.View = jobsViewAttempts
-	case jobsViewClasses:
-		f.View = jobsViewClasses
+	switch view := q.Get("view"); view {
+	case jobsViewClasses, jobsViewAttempts, jobsViewQueues, jobsViewWorkers:
+		f.View = view
 	default:
 		f.View = jobsViewClasses
 		if f.Filtered() || f.Page > 1 {
@@ -133,8 +134,8 @@ func (f jobRunForm) values() url.Values {
 	if f.Days != 30 && f.Days != 0 {
 		v.Set("range", strconv.Itoa(f.Days)+"d")
 	}
-	if f.View == jobsViewAttempts {
-		v.Set("view", jobsViewAttempts)
+	if f.View != jobsViewClasses && f.View != "" {
+		v.Set("view", f.View)
 	} else {
 		set("q", f.Q)
 		order := map[string]string{}
@@ -177,10 +178,10 @@ func (f jobRunForm) RangeURL(days int) string { f.Days, f.Page = days, 1; return
 func (f jobRunForm) Attempts() bool { return f.View == jobsViewAttempts }
 
 // TabURL switches tab, keeping the summary's window. The attempts tab keeps
-// its filters; the per-class table has none.
+// its filters; the others have none.
 func (f jobRunForm) TabURL(view string) string {
 	if view != jobsViewAttempts {
-		return jobRunForm{Days: f.Days, View: jobsViewClasses}.url() + "#job-tables"
+		return jobRunForm{Days: f.Days, View: view}.url() + "#job-tables"
 	}
 	f.View, f.Page = jobsViewAttempts, 1
 	return f.url() + "#job-tables"
@@ -233,19 +234,28 @@ type queueSizeRow struct {
 	Workers     *store.WorkerQueue // nil when the app's workers don't report
 }
 
-func (h *Handler) queueSizes(ctx context.Context, sc store.TelemetryScope, names map[int64]string, workers workerView) ([]queueSizeRow, store.QueueSizeTotals, error) {
-	queues, totals, err := h.store.QueueSizes(ctx, sc, queueLimit)
+// queueView is what the Jobs page tells about queues.
+type queueView struct {
+	Rows   []queueSizeRow
+	Totals store.QueueSizeTotals
+	Apps   bool // the rows are from several apps or environments
+}
+
+func (h *Handler) queueSizes(ctx context.Context, sc store.TelemetryScope, names map[int64]string, workers workerView, limit int) (queueView, error) {
+	queues, totals, err := h.store.QueueSizes(ctx, sc, limit)
 	if err != nil {
-		return nil, totals, err
+		return queueView{}, err
 	}
 	rows := make([]queueSizeRow, len(queues))
+	apps := false
 	for i, q := range queues {
+		apps = apps || q.ProjectID != queues[0].ProjectID || q.Environment != queues[0].Environment
 		rows[i] = queueSizeRow{QueueSize: q, ProjectName: names[q.ProjectID], Workers: workers.queueWorkers(q)}
 		if len(q.Trend) > 1 {
 			rows[i].Spark = sparkline(q.Trend)
 		}
 	}
-	return rows, totals, nil
+	return queueView{rows, totals, apps}, nil
 }
 
 func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
@@ -280,18 +290,19 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := map[string]any{
-		"Form":       form,
-		"Range":      days,
-		"Runs":       rows,
-		"Page":       page,
-		"First":      (page.Page-1)*page.PerPage + 1,
-		"Last":       (page.Page-1)*page.PerPage + len(page.Runs),
-		"ShortHours": policy.ShortHours,
-		"Kinds":      store.JobKinds,
-		"Outcomes":   store.JobOutcomes,
-		"ScopeName":  names[sc.ProjectID],
-		"Env":        sc.Environment,
-		"FailedURL":  queueForm{}.url(),
+		"Form":        form,
+		"Range":       days,
+		"Runs":        rows,
+		"Page":        page,
+		"First":       (page.Page-1)*page.PerPage + 1,
+		"Last":        (page.Page-1)*page.PerPage + len(page.Runs),
+		"ShortHours":  policy.ShortHours,
+		"Kinds":       store.JobKinds,
+		"Outcomes":    store.JobOutcomes,
+		"ScopeName":   names[sc.ProjectID],
+		"Env":         sc.Environment,
+		"FailedURL":   queueForm{}.url(),
+		"WorkerLimit": int64(workerLimit),
 	}
 	// Filter changes swap only the results; the browser URL follows (hx-push-url).
 	if isHTMX(r) && r.Header.Get("HX-Target") == "run-results" {
@@ -299,49 +310,65 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.jobsTab(ctx, form, sc, names, days, data); err != nil {
+		h.serverError(w, err)
+		return
+	}
+	h.render(w, http.StatusOK, "jobs", "", h.newPage(r, "Jobs", "jobs", data))
+}
+
+// jobsTab adds what the selected tab shows.
+func (h *Handler) jobsTab(ctx context.Context, form jobRunForm, sc store.TelemetryScope, names map[int64]string, days int, data map[string]any) error {
+	// Every tab tells how many queues and workers there are, and which queues
+	// need attention. Only their own tab lists more than the first.
+	queueRows, workerRows := 1, 1
+	switch form.View {
+	case jobsViewQueues:
+		queueRows = queueLimit
+	case jobsViewWorkers:
+		workerRows = workerLimit
+	}
+	workers, err := h.workers(ctx, sc, names, workerRows)
+	if err != nil {
+		return err
+	}
+	queues, err := h.queueSizes(ctx, sc, names, workers, queueRows)
+	if err != nil {
+		return err
+	}
+	data["Workers"], data["Queues"] = workers, queues
+	data["Tabs"] = form.View != jobsViewClasses || workers.Known || queues.Totals.Queues > 0
+
+	switch form.View {
+	case jobsViewAttempts:
+		data["Facets"], err = h.store.JobRunFacets(ctx, sc, days)
+		return err
+	case jobsViewClasses:
+	default:
+		return nil
+	}
 	summary, trend, err := h.store.JobRunOverview(ctx, sc, days)
 	if err != nil {
-		h.serverError(w, err)
-		return
+		return err
 	}
-	var (
-		stats  []store.JobRunStat
-		total  int
-		facets store.JobRunFacets
-	)
-	if form.Attempts() {
-		facets, err = h.store.JobRunFacets(ctx, sc, days)
-	} else {
-		stats, total, err = h.store.JobRunStats(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
-	}
+	stats, total, err := h.store.JobRunStats(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
 	if err != nil {
-		h.serverError(w, err)
-		return
+		return err
 	}
 	failed, err := h.store.QueueSummary(ctx, sc.ProjectID, queueDays)
 	if err != nil {
-		h.serverError(w, err)
-		return
+		return err
 	}
-	workers, err := h.workers(ctx, sc, names)
-	if err != nil {
-		h.serverError(w, err)
-		return
+	if summary.Runs > 0 {
+		data["Tabs"] = true
 	}
-	data["Workers"], data["WorkerLimit"] = workers, int64(workerLimit)
-	if data["Queues"], data["QueueTotals"], err = h.queueSizes(ctx, sc, names, workers); err != nil {
-		h.serverError(w, err)
-		return
-	}
-	data["Summary"] = summary
 	title := fmt.Sprintf(" per day, last %d days", days)
+	data["Summary"], data["Failed"] = summary, failed
 	data["RunsChart"] = newJobRunsChart("Job runs"+title, trend)
 	data["DurationChart"], data["WaitChart"] = newJobTimeCharts("Job duration"+title, "Queue wait"+title, trend)
 	data["Stats"], data["Total"] = stats, total
-	data["Facets"] = facets
-	data["Failed"] = failed
 	data["OtherName"] = store.JobOtherName
-	h.render(w, http.StatusOK, "jobs", "", h.newPage(r, "Jobs", "jobs", data))
+	return nil
 }
 
 // Three charts share the row, so they are narrower than a pair's.

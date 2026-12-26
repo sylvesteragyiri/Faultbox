@@ -18,6 +18,8 @@ Charts at the top show busy workers, stuck requests and crashes, and the most me
 
 Below them are the workers running now, busy ones first; select a column heading to sort by it. The last list has the stuck and crashed requests.
 
+The workers that run your queue jobs are a different kind, listed under [Jobs → Queue workers](queues.md#running-workers).
+
 RoadRunner and Swoole aren't supported on this page. Everything else in Faultbox works with them.
 
 ## Set it up

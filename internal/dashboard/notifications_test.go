@@ -34,11 +34,11 @@ func TestDeliveryRow(t *testing.T) {
 		},
 		"queue": {
 			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Queue mail has recovered", Payload: `{"queue":{"rule":"wait","recovered":true}}`},
-			"queue", "Queue mail has recovered", "", "/jobs#queues",
+			"queue", "Queue mail has recovered", "", "/jobs?view=queues",
 		},
 		"no worker": {
 			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Queue mail has no worker", Payload: `{"workers":{"queue":"mail"}}`},
-			"queue", "Queue mail has no worker", "", "/jobs#workers",
+			"queue", "Queue mail has no worker", "", "/jobs?view=workers",
 		},
 		"redis": {
 			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Redis is full", Payload: `{"redis_memory":{"server":"main"}}`},

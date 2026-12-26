@@ -490,9 +490,9 @@ func newDeliveryRow(n store.Notification) deliveryRow {
 	case m.Octane != nil:
 		row.Kind, row.URL = "Octane", octanePath
 	case m.Queue != nil:
-		row.Kind, row.URL = "queue", "/jobs#queues"
+		row.Kind, row.URL = "queue", "/jobs?view=queues"
 	case m.Workers != nil:
-		row.Kind, row.URL = "queue", "/jobs#workers"
+		row.Kind, row.URL = "queue", "/jobs?view=workers"
 	case m.RedisMemory != nil:
 		row.Kind, row.URL = "Redis", "/redis"
 	case m.Issue != nil && m.Title != "":

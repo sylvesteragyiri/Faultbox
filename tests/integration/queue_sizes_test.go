@@ -188,7 +188,7 @@ func TestQueueAlertsBySizeScopeAndSettings(t *testing.T) {
 	r.next("stays", sqs(1234), "[Faultbox] Jobs pile up on default in Shop (production): 1234 jobs waiting")
 
 	rows := r.history(store.NotificationFilter{Limit: 1})
-	for _, want := range []string{`"rule":"size"`, `"connection":"sqs"`, `"limit_jobs":100`, `"waiting_jobs":1234`, `"url":"https://errors.example.com/jobs#queues"`} {
+	for _, want := range []string{`"rule":"size"`, `"connection":"sqs"`, `"limit_jobs":100`, `"waiting_jobs":1234`, `"url":"https://errors.example.com/jobs?view=queues"`} {
 		if !strings.Contains(rows[0].Payload, want) {
 			t.Errorf("payload is missing %s: %s", want, rows[0].Payload)
 		}

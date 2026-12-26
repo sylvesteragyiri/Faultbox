@@ -3,6 +3,7 @@ package feature
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,15 +30,15 @@ func TestQueueWorkersReachTheJobsPage(t *testing.T) {
 	a := testutil.NewApp(t)
 	_, key := testutil.NewProjectKey(t, a.Store(), "Shop")
 	a.LoginAdmin()
-	if body := a.Get("/jobs").Body; contains(body, `id="workers"`) {
-		t.Error("without reports the page shouldn't mention workers")
+	if body := a.Get("/jobs?view=workers").Body; !contains(body, "No queue worker has reported yet") || !contains(body, `href="/octane"`) {
+		t.Error("the tab should say how to report workers, and where Octane's are")
 	}
 	sizes := queueSizesPayload(map[string]any{"connection": "redis", "queue": "default", "pending": 3}, map[string]any{"connection": "redis", "queue": "mail", "pending": 9})
 	if resp := a.Post(telemetryPath, key, testutil.MustJSON(t, sizes)); resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("sizes: %d %s", resp.StatusCode, resp.Body)
 	}
-	if body := a.Get("/jobs").Body; !contains(body, "Which workers are running isn't reported yet") || !contains(body, "workers don't report yet") {
-		t.Error("an app with an older package should be told how to report its workers")
+	if !contains(a.Get("/jobs?view=queues").Body, "workers don't report yet") {
+		t.Error("without a report the number of workers is unknown, not zero")
 	}
 
 	started := time.Now().Add(-25*time.Minute - 5*time.Second).UTC().Format(time.RFC3339Nano)
@@ -50,9 +51,14 @@ func TestQueueWorkersReachTheJobsPage(t *testing.T) {
 	if resp.StatusCode != http.StatusAccepted || !contains(resp.Body, `"count":3`) {
 		t.Fatalf("report: %d %s", resp.StatusCode, resp.Body)
 	}
-	body := a.Get("/jobs").Body
-	for _, want := range []string{"2 running workers", "1 busy", "3f9c2a71b0de", "ImportOrders", "for 25 min", "default, webhooks", "Idle", "48.0 MiB", "1.2K", "2 h", "Job timed out",
-		`<span title="1 busy">2</span>`, `<span class="badge badge-warn">None</span>`} {
+	queues := a.Get("/jobs?view=queues").Body
+	for _, want := range []string{`<span title="1 busy">2</span>`, `<span class="badge badge-warn">None</span>`, `Queue workers <span class="tab-count">2</span>`} {
+		if !contains(queues, want) {
+			t.Errorf("the Queues tab is missing %q", want)
+		}
+	}
+	body := a.Get("/jobs?view=workers").Body
+	for _, want := range []string{"1 busy", "3f9c2a71b0de", "ImportOrders", "for 25 min", "default, webhooks", "Idle", "48.0 MiB", "1.2K", "2 h", "Job timed out"} {
 		if !contains(body, want) {
 			t.Errorf("page is missing %q", want)
 		}
@@ -63,14 +69,19 @@ func TestQueueWorkersReachTheJobsPage(t *testing.T) {
 
 	// Later both are silent: one is gone, the other may still run its job.
 	a.Store().SetClock(func() time.Time { return time.Now().Add(20 * time.Minute) })
-	body = a.Get("/jobs").Body
-	if !contains(body, "1 running worker") || !contains(body, "Went silent") || contains(body, "has no worker") {
+	body = a.Get("/jobs?view=workers").Body
+	if !contains(body, `<span class="tab-count">1</span>`) || !contains(body, "Went silent") || contains(body, "has no worker") {
 		t.Error("a long job isn't a missing worker")
 	}
 	a.Store().SetClock(func() time.Time { return time.Now().Add(50 * time.Minute) })
-	body = a.Get("/jobs").Body
-	if !contains(body, "0 running workers") || !contains(body, "Some queues have no worker.") || !contains(body, "last seen") {
-		t.Error("the page should say that no worker is left")
+	for _, view := range []string{"jobs", "runs", "queues", "workers"} {
+		body = a.Get("/jobs?view=" + view).Body
+		if !contains(body, `Queue workers <span class="tab-count">0</span>`) || !contains(body, "Some queues have no worker.") || !contains(body, "last seen") {
+			t.Errorf("%s: every tab should say that no worker is left", view)
+		}
+		if strings.Contains(body, "Show queues</a>") != (view != "queues") {
+			t.Errorf("%s: the notice should lead to the queues from the other tabs", view)
+		}
 	}
 }
 

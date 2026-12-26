@@ -3,7 +3,7 @@
 <header class="page-head">
   <div>
     <h1>Octane</h1>
-    <p class="page-sub">The long-lived workers of your Laravel Octane app{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}: what keeps them busy, their memory and their crashes. FrankenPHP only.</p>
+    <p class="page-sub">The long-lived workers of your Laravel Octane app{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}: what keeps them busy, their memory and their crashes. FrankenPHP only. The workers that run queue jobs are under <a href="/jobs?view=workers">Jobs</a>.</p>
   </div>
   {{if .Seen}}{{template "outgoing_range" $f}}{{end}}
 </header>

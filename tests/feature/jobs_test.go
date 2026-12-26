@@ -127,7 +127,7 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 	attempts := a.Get("/jobs?view=runs").Body
 	for _, want := range []string{
 		`<a href="/jobs?view=runs#job-tables" aria-current="true">Attempts</a>`, `<a href="/jobs#job-tables" >Jobs</a>`,
-		"Recent attempts", "Successful runs are kept for 48 hours", `<input type="hidden" name="view" value="runs">`,
+		"Successful runs are kept for 48 hours", `<input type="hidden" name="view" value="runs">`,
 	} {
 		if !contains(attempts, want) {
 			t.Errorf("Attempts tab is missing %q", want)
@@ -136,9 +136,12 @@ func TestJobRunsAppearOnTheJobsPage(t *testing.T) {
 	if contains(attempts, `id="table-results"`) {
 		t.Error("the per-class table belongs to the By job tab only")
 	}
-	// The summary stays on both tabs, and changing its range keeps the tab.
-	if !contains(attempts, "66.7%") || !contains(attempts, `href="/jobs?range=7d&amp;view=runs"`) {
-		t.Error("the summary and its range links should stay on the Attempts tab")
+	// The charts and their range belong to the Jobs tab; going back keeps the range.
+	if contains(attempts, "metric-chart-value") || contains(attempts, `id="range-nav"`) {
+		t.Error("the Attempts tab should be a list only")
+	}
+	if !contains(a.Get("/jobs?view=runs&range=7d").Body, `<a href="/jobs?range=7d#job-tables" >Jobs</a>`) {
+		t.Error("switching tabs should keep the range")
 	}
 	results := runResults(attempts)
 	if m := regexp.MustCompile(`href="/queue-failures/(\d+)">Failed job</a> · <a href="/issues/(\d+)">Issue</a>`).FindStringSubmatch(results); m == nil {

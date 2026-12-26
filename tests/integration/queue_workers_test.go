@@ -223,7 +223,7 @@ func TestAQueueWithoutWorkersAlertsUntilOneIsBack(t *testing.T) {
 	r.minutes(1)
 	r.expect("five minutes", noWorker+"5 min")
 	payload := r.history(store.NotificationFilter{Limit: 1})[0].Payload
-	for _, want := range []string{`"queue":"long"`, `"connection":"redis"`, `"recovered":false`, `"running_workers":0`, `"absent_ms":300000`, `"limit_minutes":5`, `"url":"https://errors.example.com/jobs#workers"`} {
+	for _, want := range []string{`"queue":"long"`, `"connection":"redis"`, `"recovered":false`, `"running_workers":0`, `"absent_ms":300000`, `"limit_minutes":5`, `"url":"https://errors.example.com/jobs?view=workers"`} {
 		if !strings.Contains(payload, want) {
 			t.Errorf("payload is missing %s: %s", want, payload)
 		}

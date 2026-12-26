@@ -4,7 +4,9 @@ Faultbox records every job your workers run, and gives failed jobs a page of the
 
 ## Every job attempt
 
-The **Jobs** page charts runs, duration and queue wait per day, and lists every job class and queue. Select a column heading to sort by it, and again to reverse the order. Select a job, or **Attempts**, to see recent attempts. Each attempt counts as one run:
+The **Jobs** page has four tabs: **Jobs**, **Attempts**, **Queues** and **Queue workers**. If a queue has no worker, or your app stops reporting, a notice says so above all of them.
+
+The first tab charts runs, duration and queue wait per day, and lists every job class and queue. Select a column heading to sort by it, and again to reverse the order. Select a job, or **Attempts**, to see recent attempts. Each attempt counts as one run:
 
 | Result | Meaning |
 |---|---|
@@ -23,14 +25,13 @@ Jobs dispatched by the scheduler are listed here like any other. Whether they we
 
 ## Jobs that are waiting
 
-A job only counts as a run once a worker picks it up. To show what is still waiting, your app reports the size of every queue once a minute. The Jobs page lists them, the longest wait first:
+A job only counts as a run once a worker picks it up. To show what is still waiting, your app reports the size of every queue once a minute. The **Queues** tab lists them, the longest wait first:
 
 | Column | Meaning |
 |---|---|
 | Waiting | Jobs that are ready to run, waiting for a worker |
 | Oldest wait | How long the oldest of them has been ready. A delay you set, or the pause before a retry, isn't counted |
 | Delayed | Jobs that aren't due yet, retries included |
-| Running | Jobs a worker is busy with |
 | Workers | How many workers listen to the queue, or **None** |
 
 A wait that keeps growing means that no worker is running for that queue, or that there are too few. The [running workers](#running-workers) tell which. Set an [alert](alerts.md#queues) to hear about it.
@@ -63,7 +64,9 @@ Up to 50 queues are reported by one app, and 100 are kept per project.
 
 ## Running workers
 
-Below the queues, the Jobs page lists each worker that is running, with its queues, the job it's busy with and for how long, its memory and how long it has been up. It works for `queue:work` and Horizon, with any queue driver.
+The **Queue workers** tab lists each worker that is running, with its queues, the job it's busy with and for how long, its memory and how long it has been up. It works for `queue:work` and Horizon, with any queue driver.
+
+> **These aren't Octane's workers.** A queue worker is a `queue:work` or Horizon process that runs jobs in the background. An Octane worker answers web requests, and is on the [Octane](octane.md) page. They are separate processes, so adding one kind doesn't help the other.
 
 You don't need to set anything up. Restart your workers after you update the package, and they report by themselves: when they start and stop, about once a minute in between, and before a job that may take long.
 

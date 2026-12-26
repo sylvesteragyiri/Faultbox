@@ -132,6 +132,8 @@ func TestDashboardPerformance(t *testing.T) {
 		"/jobs?sort=slowest&q=job1",
 		"/jobs?sort=p95_wait",
 		"/jobs?view=runs",
+		"/jobs?view=queues",
+		"/jobs?view=workers",
 		"/schedule",
 		"/schedule?sort=next&q=task",
 		"/schedule?sort=p95",

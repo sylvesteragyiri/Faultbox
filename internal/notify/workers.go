@@ -132,7 +132,7 @@ func workersMessage(c store.Channel, queue store.WorkerQueue, recovered bool, no
 		LastSeenAt: queue.SeenAt, LimitMinutes: c.QueueNoWorkerMinutes,
 	}
 	if publicURL != "" {
-		w.URL = strings.TrimRight(publicURL, "/") + "/jobs#workers"
+		w.URL = strings.TrimRight(publicURL, "/") + "/jobs?view=workers"
 	}
 	title, detail := "Queue "+w.Queue+" has a worker again", plural(w.Running, "worker")+" running"
 	if !recovered {

@@ -18,7 +18,7 @@ func TestQueueAlertText(t *testing.T) {
 	}{
 		"wait": {store.QueueRuleWait, false, []string{
 			"Jobs on the queue webhooks wait too long in Shop (production).", "Connection:  redis", "Waiting:     1200 jobs", "Oldest wait: 1 d 1 h",
-			"Limit:       a wait of 10 min", "Check that a worker", "https://errors.example.com/jobs#queues", "when the queue has recovered", `"Ops" channel`,
+			"Limit:       a wait of 10 min", "Check that a worker", "https://errors.example.com/jobs?view=queues", "when the queue has recovered", `"Ops" channel`,
 		}},
 		"size":      {store.QueueRuleSize, false, []string{"Jobs pile up on the queue webhooks in Shop (production).", "Limit:       500 jobs waiting"}},
 		"recovered": {store.QueueRuleWait, true, []string{"The queue webhooks is back under its limit in Shop (production)."}},

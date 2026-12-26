@@ -249,6 +249,7 @@ func (h *Handler) parseTemplates() error {
 		"asset":   assetURL(),
 		"year":    func() int { return time.Now().UTC().Year() },
 		"timeago": timeAgo,
+		"ago":     func(t time.Time) string { return strings.TrimSuffix(timeAgo(t), " ago") },
 		"datetime": func(t time.Time) string {
 			if t.IsZero() {
 				return "—"

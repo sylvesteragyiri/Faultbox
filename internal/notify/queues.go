@@ -160,7 +160,7 @@ func queueMessage(c store.Channel, rule store.QueueRule, level store.QueueLevel,
 		Waiting: level.Pending, OldestWaitMs: level.WaitMs,
 	}
 	if publicURL != "" {
-		q.URL = strings.TrimRight(publicURL, "/") + "/jobs#queues"
+		q.URL = strings.TrimRight(publicURL, "/") + "/jobs?view=queues"
 	}
 	var title, detail string
 	if rule == store.QueueRuleWait {

@@ -33,11 +33,15 @@ type workerRow struct {
 	End, EndTip string
 }
 
+// Total is how many workers can be listed.
+func (v workerView) Total() int64 { return v.Totals.Running + v.Totals.Ended }
+
 // workerView is what the Jobs page tells about workers.
 type workerView struct {
 	Rows       []workerRow
 	Totals     store.QueueWorkerTotals
 	Known      bool          // some worker has ever reported
+	Apps       bool          // the rows are from several apps or environments
 	Unattended []workerQueue // the first few queues without a worker
 	More       int           // how many further ones
 	byQueue    map[workerQueueKey]store.WorkerQueue
@@ -64,7 +68,7 @@ func (v workerView) queueWorkers(q store.QueueSize) *store.WorkerQueue {
 	return &w
 }
 
-func (h *Handler) workers(ctx context.Context, sc store.TelemetryScope, names map[int64]string) (workerView, error) {
+func (h *Handler) workers(ctx context.Context, sc store.TelemetryScope, names map[int64]string, limit int) (workerView, error) {
 	v := workerView{byQueue: map[workerQueueKey]store.WorkerQueue{}, reporting: map[workerQueueKey]bool{}}
 	queues, err := h.store.WorkerQueues(ctx, sc)
 	if err != nil || len(queues) == 0 {
@@ -83,12 +87,13 @@ func (h *Handler) workers(ctx context.Context, sc store.TelemetryScope, names ma
 			}
 		}
 	}
-	workers, totals, err := h.store.QueueWorkers(ctx, sc, workerLimit)
+	workers, totals, err := h.store.QueueWorkers(ctx, sc, limit)
 	if err != nil {
 		return v, err
 	}
 	v.Totals = totals
 	for _, w := range workers {
+		v.Apps = v.Apps || w.ProjectID != workers[0].ProjectID || w.Environment != workers[0].Environment
 		row := workerRow{QueueWorker: w, ProjectName: names[w.ProjectID]}
 		switch {
 		case w.Running():

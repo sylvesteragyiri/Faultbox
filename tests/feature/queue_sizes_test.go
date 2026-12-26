@@ -22,8 +22,11 @@ func TestQueueSizesReachTheJobsPage(t *testing.T) {
 	a := testutil.NewApp(t)
 	_, key := testutil.NewProjectKey(t, a.Store(), "Shop")
 	a.LoginAdmin()
-	if body := a.Get("/jobs").Body; contains(body, `id="queues"`) || !contains(body, "Nothing yet") {
-		t.Error("without reports the page shouldn't mention queue sizes")
+	if body := a.Get("/jobs").Body; contains(body, `id="runs-nav"`) || !contains(body, "Nothing yet") {
+		t.Error("with nothing to show there should be no tabs")
+	}
+	if !contains(a.Get("/jobs?view=queues").Body, "No queue has been reported yet") {
+		t.Error("the Queues tab should say how to report queue sizes")
 	}
 
 	// No job has run: with its workers stopped, the app has nothing else to tell.
@@ -34,24 +37,30 @@ func TestQueueSizesReachTheJobsPage(t *testing.T) {
 	if resp.StatusCode != http.StatusAccepted || !contains(resp.Body, `"count":2`) {
 		t.Fatalf("report: %d %s", resp.StatusCode, resp.Body)
 	}
-	body := a.Get("/jobs").Body
-	for _, want := range []string{"2 queues", "1.2K", "12 min 34 s", "jobs waiting now", "webhooks", `title="Connection">redis<`, "Shop · production", "driver or Laravel version", "Nothing yet",
+	if body := a.Get("/jobs").Body; !contains(body, `Queues <span class="tab-count">2</span>`) || !contains(body, "Nothing yet") || contains(body, "webhooks") {
+		t.Error("the Jobs tab should only count the queues")
+	}
+	body := a.Get("/jobs?view=queues").Body
+	for _, want := range []string{"1.2K", "12 min 34 s", "jobs waiting now", "webhooks", `title="Connection">redis<`, "driver or Laravel version",
 		`href="/jobs?queue=webhooks&amp;view=runs#job-tables"`} {
 		if !contains(body, want) {
 			t.Errorf("page is missing %q", want)
 		}
 	}
+	if contains(body, "Shop · production") {
+		t.Error("with a single app there's no need to name it on every row")
+	}
 	if contains(body, "stopped coming in") {
 		t.Error("a fresh report isn't a stopped one")
-	}
-	if !contains(a.Get("/jobs?range=7d").Body, "webhooks") {
-		t.Error("the queues should show for every range")
 	}
 
 	// The scheduler stops: the last numbers must not pass for the present.
 	a.Store().SetClock(func() time.Time { return time.Now().Add(2 * time.Hour) })
-	body = a.Get("/jobs").Body
-	if !contains(body, "Queue sizes have stopped coming in.") || !contains(body, "No recent report") || contains(body, "12 min 34 s") {
+	if !contains(a.Get("/jobs").Body, "Queue sizes have stopped coming in.") {
+		t.Error("every tab should say that reports have stopped")
+	}
+	body = a.Get("/jobs?view=queues").Body
+	if !contains(body, "Queue sizes have stopped coming in.") || !contains(body, "No report for") || contains(body, "12 min 34 s") {
 		t.Error("the page should say that no report has come lately")
 	}
 }
@@ -67,7 +76,7 @@ func TestJobsPageAsksForQueueSizes(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.LoginAdmin()
-	if !contains(a.Get("/jobs").Body, "How many jobs are waiting isn't reported yet") {
+	if body := a.Get("/jobs?view=queues").Body; !contains(body, "No queue has been reported yet") || !contains(body, "composer update faultbox/laravel") {
 		t.Error("an app with an older package should be told how to report queue sizes")
 	}
 }
@@ -136,11 +145,12 @@ func TestJobsPageWithManyQueuesIsFast(t *testing.T) {
 			t.Errorf("%s took %v", what, each)
 		}
 	}
-	measure("jobs page", func() {
-		if !contains(a.Get("/jobs").Body, "The first 50 of 100 queues") {
+	measure("jobs tab", func() { a.Get("/jobs") })
+	measure("queues and workers tabs", func() {
+		if !contains(a.Get("/jobs?view=queues").Body, "The first 50 of 100 queues") {
 			t.Fatal("the queues are missing")
 		}
-		if !contains(a.Get("/jobs").Body, "The first 50 of 200 workers") {
+		if !contains(a.Get("/jobs?view=workers").Body, "The first 50 of 200 workers") {
 			t.Fatal("the workers are missing")
 		}
 	})

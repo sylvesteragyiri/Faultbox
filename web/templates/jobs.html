@@ -4,79 +4,30 @@
 <header class="page-head">
   <div>
     <h1>Jobs</h1>
-    <p class="page-sub">Every queue job your app ran{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, successful ones included. Each attempt counts as a run. What the scheduler ran is under <a href="/schedule">Scheduled tasks</a>.</p>
+    <p class="page-sub">Your queue jobs{{with .ScopeName}} in {{.}}{{end}}{{with .Env}} ({{.}}){{end}}, successful ones included, and the queues and workers behind them. What the scheduler ran is under <a href="/schedule">Scheduled tasks</a>.</p>
   </div>
-  <div class="row">{{if or .Summary.Runs (ne $f.Days 30)}}{{template "range_nav" $f}}{{end}}<a class="btn" href="{{.FailedURL}}">Failed jobs</a></div>
+  <div class="row"><a class="btn" href="{{.FailedURL}}">Failed jobs</a></div>
 </header>
 
-{{if .Summary.Runs}}
-<section class="request-charts query-charts job-charts" aria-label="Job metrics">
-  <article class="metric-chart-card">
-    <div class="metric-chart-head">
-      <div><span class="metric-chart-label">Runs</span><strong class="metric-chart-value">{{compact .Summary.Runs}}</strong></div>
-      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-success"></i>Succeeded</span><strong class="metric-chart-value">{{.Summary.SuccessPercent}}%</strong></div>
-      <div class="metric-chart-stat" title="Threw, and ran again"><span class="metric-chart-label"><i class="status-client"></i>Retried</span><strong class="metric-chart-value">{{compact .Summary.Released}}</strong></div>
-      <div class="metric-chart-stat" title="{{.Summary.Failed}} failed, {{.Summary.TimedOut}} timed out"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact (addInt .Summary.Failed .Summary.TimedOut)}}</strong></div>
-    </div>
-    {{template "bar_chart" .RunsChart}}
-  </article>
-  <article class="metric-chart-card">
-    <div class="metric-chart-head">
-      <div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">Up to {{duration .Summary.MaxMs}}</strong></div>
-      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgMs}}</strong></div>
-      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95Ms}}</strong></div>
-    </div>
-    {{template "bar_chart" .DurationChart}}
-  </article>
-  <article class="metric-chart-card wide-card">
-    <div class="metric-chart-head" title="From dispatch to start">
-      <div><span class="metric-chart-label">Queue wait</span>{{if .Summary.Waited}}<strong class="metric-chart-value">Up to {{duration .Summary.MaxWaitMs}}</strong>{{else}}<strong class="metric-chart-value muted">—</strong>{{end}}</div>
-      {{if .Summary.Waited}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgWaitMs}}</strong></div>
-      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95WaitMs}}</strong></div>{{end}}
-    </div>
-    {{if .Summary.Waited}}{{template "bar_chart" .WaitChart}}{{else}}<p class="muted small">Needs jobs dispatched by an app with the Faultbox package.</p>{{end}}
-  </article>
-</section>
+{{template "queue_notice" $}}
 
-{{template "queue_sizes" $}}{{template "queue_workers" $}}
-
-<div class="table-bar" id="job-tables">
-  <h2 id="table-count">{{if $f.Attempts}}{{template "icon" "clock"}}Recent attempts{{else}}{{template "icon" "queue"}}{{.Total}} {{if eq .Total 1}}job{{else}}jobs{{end}}{{end}}</h2>
-  <div class="row" id="table-tools">
-    <nav id="runs-nav" class="seg" aria-label="Job tables">
-      <a href="{{$f.TabURL "jobs"}}" {{if not $f.Attempts}}aria-current="true"{{end}}>Jobs</a>
-      <a href="{{$f.TabURL "runs"}}" {{if $f.Attempts}}aria-current="true"{{end}}>Attempts</a>
-    </nav>
-    {{if not $f.Attempts}}{{template "row_search" (dict "Form" $f "Search" "Search jobs or queues")}}{{end}}
-  </div>
+{{if .Tabs}}
+<div class="table-bar page-tabs" id="job-tables">
+  <nav id="runs-nav" class="seg" aria-label="Job views">
+    <a href="{{$f.TabURL "jobs"}}" {{if eq $f.View "jobs"}}aria-current="true"{{end}}>Jobs</a>
+    <a href="{{$f.TabURL "runs"}}" {{if $f.Attempts}}aria-current="true"{{end}}>Attempts</a>
+    <a href="{{$f.TabURL "queues"}}" {{if eq $f.View "queues"}}aria-current="true"{{end}}>Queues{{with .Queues.Totals.Queues}} <span class="tab-count">{{.}}</span>{{end}}</a>
+    <a href="{{$f.TabURL "workers"}}" {{if eq $f.View "workers"}}aria-current="true"{{end}}>Queue workers{{if .Workers.Known}} <span class="tab-count">{{.Workers.Totals.Running}}</span>{{end}}</a>
+  </nav>
+  {{if eq $f.View "queues"}}{{with .Queues.Totals}}{{if .Fresh}}<span class="muted small">{{compact .Pending}} {{if eq .Pending 1}}job{{else}}jobs{{end}} waiting now</span>{{end}}{{end}}
+  {{else if eq $f.View "workers"}}{{with .Workers.Totals}}{{if .Running}}<span class="muted small">{{.Busy}} busy</span>{{end}}{{end}}
+  {{else if and (eq $f.View "jobs") (or .Summary.Runs (ne $f.Days 30))}}{{template "range_nav" $f}}{{end}}
 </div>
+{{end}}
 
-{{if not $f.Attempts}}
-<div id="table-results">
-  {{if .Stats}}
-  <table class="row-table">
-    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
-    <tbody>
-    {{range .Stats}}{{$other := eq .JobName $.Data.OtherName}}
-      <tr>
-        <td class="row-cell"><div class="row-line">{{if $other}}<span class="row-text row-name" title="More than 1,000 job names in a day; the rest are counted here">{{.JobName}}</span>{{else}}<a class="row-text row-name" href="{{$f.JobURL .JobName .Queue}}" title="{{.JobName}}">{{classShort .JobName}}</a>{{end}}{{if ne .Kind "job"}}<span class="badge">{{.Kind}}</span>{{end}}{{with classNamespace .JobName}}<span class="muted small mono wide-col">{{.}}</span>{{end}}</div></td>
-        <td class="mono wide-col">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}{{with .Connection}} <span class="muted" title="Connection">{{.}}</span>{{end}}</td>
-        <td class="num">{{compact .Runs}}</td>
-        <td class="num wide-col">{{if .Released}}{{compact .Released}}{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num">{{if or .Failed .TimedOut}}<strong class="error-text" title="{{.Failed}} failed, {{.TimedOut}} timed out">{{compact (addInt .Failed .TimedOut)}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
-        <td class="num hide-sm">{{duration .AvgMs}}</td>
-        <td class="num">{{duration .P95Ms}}</td>
-        <td class="num hide-sm">{{if .Waited}}{{duration .P95WaitMs}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td class="wide-col"><span class="last-run"><time class="muted" datetime="{{isoTime .LastRunAt}}" title="{{datetime .LastRunAt}}">{{timeago .LastRunAt}}</time>{{if ne .LastOutcome "succeeded"}}{{template "job_outcome" .LastOutcome}}{{end}}</span></td>
-        <td class="open-col">{{if not $other}}<span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span>{{end}}</td>
-      </tr>
-    {{end}}
-    </tbody>
-  </table>
-  {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Stats)}}The first {{len .Stats}} of {{.Total}} jobs; search to find others. {{end}}One row per job and queue. Select one to see its attempts. p95 figures are approximate.</p>
-</div>
-{{else}}
+{{if eq $f.View "queues"}}{{template "queue_sizes" $}}
+{{else if eq $f.View "workers"}}{{template "queue_workers" $}}
+{{else if $f.Attempts}}
 <form class="filter-bar" method="get" action="/jobs"
       hx-get="/jobs" hx-target="#run-results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit">
   <input type="hidden" name="view" value="runs">
@@ -124,10 +75,66 @@
 </form>
 
 {{template "run_results" $}}
-{{end}}
-{{else if ne $f.Days 30}}{{template "queue_sizes" $}}{{template "queue_workers" $}}{{template "range_empty" $f}}
+{{else if .Summary.Runs}}
+<section class="request-charts query-charts job-charts" aria-label="Job metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Runs</span><strong class="metric-chart-value">{{compact .Summary.Runs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="status-success"></i>Succeeded</span><strong class="metric-chart-value">{{.Summary.SuccessPercent}}%</strong></div>
+      <div class="metric-chart-stat" title="Threw, and ran again"><span class="metric-chart-label"><i class="status-client"></i>Retried</span><strong class="metric-chart-value">{{compact .Summary.Released}}</strong></div>
+      <div class="metric-chart-stat" title="{{.Summary.Failed}} failed, {{.Summary.TimedOut}} timed out"><span class="metric-chart-label"><i class="status-failure"></i>Failed</span><strong class="metric-chart-value">{{compact (addInt .Summary.Failed .Summary.TimedOut)}}</strong></div>
+    </div>
+    {{template "bar_chart" .RunsChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div><span class="metric-chart-label">Duration</span><strong class="metric-chart-value">Up to {{duration .Summary.MaxMs}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95Ms}}</strong></div>
+    </div>
+    {{template "bar_chart" .DurationChart}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head" title="From dispatch to start">
+      <div><span class="metric-chart-label">Queue wait</span>{{if .Summary.Waited}}<strong class="metric-chart-value">Up to {{duration .Summary.MaxWaitMs}}</strong>{{else}}<strong class="metric-chart-value muted">—</strong>{{end}}</div>
+      {{if .Summary.Waited}}<div class="metric-chart-stat"><span class="metric-chart-label"><i class="series-1"></i>Avg</span><strong class="metric-chart-value">{{duration .Summary.AvgWaitMs}}</strong></div>
+      <div class="metric-chart-stat" title="Approximate"><span class="metric-chart-label"><i class="series-2"></i>p95</span><strong class="metric-chart-value">{{duration .Summary.P95WaitMs}}</strong></div>{{end}}
+    </div>
+    {{if .Summary.Waited}}{{template "bar_chart" .WaitChart}}{{else}}<p class="muted small">Needs jobs dispatched by an app with the Faultbox package.</p>{{end}}
+  </article>
+</section>
+
+<div class="table-bar">
+  <h2 id="table-count">{{template "icon" "queue"}}{{.Total}} {{if eq .Total 1}}job{{else}}jobs{{end}}</h2>
+  <div class="row" id="table-tools">{{template "row_search" (dict "Form" $f "Search" "Search jobs or queues")}}</div>
+</div>
+
+<div id="table-results">
+  {{if .Stats}}
+  <table class="row-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
+    <tbody>
+    {{range .Stats}}{{$other := eq .JobName $.Data.OtherName}}
+      <tr>
+        <td class="row-cell"><div class="row-line">{{if $other}}<span class="row-text row-name" title="More than 1,000 job names in a day; the rest are counted here">{{.JobName}}</span>{{else}}<a class="row-text row-name" href="{{$f.JobURL .JobName .Queue}}" title="{{.JobName}}">{{classShort .JobName}}</a>{{end}}{{if ne .Kind "job"}}<span class="badge">{{.Kind}}</span>{{end}}{{with classNamespace .JobName}}<span class="muted small mono wide-col">{{.}}</span>{{end}}</div></td>
+        <td class="mono wide-col">{{if .Queue}}{{.Queue}}{{else}}<span class="muted">—</span>{{end}}{{with .Connection}} <span class="muted" title="Connection">{{.}}</span>{{end}}</td>
+        <td class="num">{{compact .Runs}}</td>
+        <td class="num wide-col">{{if .Released}}{{compact .Released}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num">{{if or .Failed .TimedOut}}<strong class="error-text" title="{{.Failed}} failed, {{.TimedOut}} timed out">{{compact (addInt .Failed .TimedOut)}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num hide-sm">{{duration .AvgMs}}</td>
+        <td class="num">{{duration .P95Ms}}</td>
+        <td class="num hide-sm">{{if .Waited}}{{duration .P95WaitMs}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="wide-col"><span class="last-run"><time class="muted" datetime="{{isoTime .LastRunAt}}" title="{{datetime .LastRunAt}}">{{timeago .LastRunAt}}</time>{{if ne .LastOutcome "succeeded"}}{{template "job_outcome" .LastOutcome}}{{end}}</span></td>
+        <td class="open-col">{{if not $other}}<span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
+  <p class="muted small table-foot">{{if gt .Total (len .Stats)}}The first {{len .Stats}} of {{.Total}} jobs; search to find others. {{end}}Select a job to see its attempts. p95 figures are approximate.</p>
+</div>
+{{else if ne $f.Days 30}}{{template "range_empty" $f}}
 {{else}}
-{{template "queue_sizes" $}}{{template "queue_workers" $}}
 <section class="card empty">
   <span class="badge">Nothing yet</span>
   <h2>See every queue job your app runs</h2>
@@ -138,73 +145,67 @@
 {{end}}
 {{end}}
 
-{{/* queue_sizes shows how many jobs wait per queue. Arg: the page. Queues also
-     show without a single job run: stopped workers are what it's for. */}}
-{{define "queue_sizes"}}
-{{$t := .Data.QueueTotals}}
-{{if .Data.Queues}}
-<div class="table-bar" id="queues">
-  <h2>{{template "icon" "queue"}}{{$t.Queues}} {{if eq $t.Queues 1}}queue{{else}}queues{{end}}</h2>
-  {{if $t.Fresh}}<span class="muted small">{{compact $t.Pending}} {{if eq $t.Pending 1}}job{{else}}jobs{{end}} waiting now</span>{{end}}
+{{/* queue_notice is one box for whatever is wrong with the queues right now,
+     on every tab. Arg: the page. */}}
+{{define "queue_notice"}}{{$w := .Data.Workers}}{{$q := .Data.Queues.Totals}}{{$f := .Data.Form}}{{$stopped := and $q.Queues (not $q.Fresh)}}
+{{if or $w.Unattended $stopped}}
+<div class="alert alert-warn stack-sm" role="status">
+  {{if $w.Unattended}}<div><strong>{{if and (eq (len $w.Unattended) 1) (not $w.More)}}A queue has{{else}}Some queues have{{end}} no worker.</strong> Nothing picks up the jobs on {{range $i, $u := $w.Unattended}}{{if $i}}; {{end}}<span class="mono">{{$u.Queue}}</span> ({{$u.ProjectName}}, {{$u.Environment}}, last seen {{timeago $u.SeenAt}}){{end}}{{if $w.More}} and {{$w.More}} more{{end}}.{{if ne $f.View "queues"}} <a href="{{$f.TabURL "queues"}}">Show queues</a>{{end}}</div>{{end}}
+  {{if $stopped}}<div><strong>Queue sizes have stopped coming in.</strong> The last report came {{timeago $q.ReportedAt}}. Check that the Laravel scheduler, which runs <code>faultbox:flush</code> every minute, is running.</div>{{end}}
 </div>
-{{if not $t.Fresh}}<div class="alert alert-warn" role="status"><strong>Queue sizes have stopped coming in.</strong> The last report came {{timeago $t.ReportedAt}}. Check that the Laravel scheduler, which runs <code>faultbox:flush</code> every minute, is running.</div>{{end}}
+{{end}}{{end}}
+
+{{/* queue_sizes shows what each queue holds now. Arg: the page. */}}
+{{define "queue_sizes"}}{{$apps := .Data.Queues.Apps}}{{$t := .Data.Queues.Totals}}
+{{if .Data.Queues.Rows}}
 <div>
 <table class="row-table">
-  <thead><tr><th>Queue</th><th class="hide-sm">App</th><th class="num" title="Ready to run, waiting for a worker">Waiting</th><th class="num" title="How long the oldest one has been ready to run">Oldest wait</th><th class="num hide-sm" title="Not due yet">Delayed</th><th class="num hide-sm" title="Being worked on">Running</th><th class="num" title="Workers listening to it">Workers</th><th class="wide-col" title="Jobs waiting">Last hour</th><th class="hide-sm">Reported</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
+  <thead><tr><th>Queue</th>{{if $apps}}<th class="hide-sm">App</th>{{end}}<th class="num" title="Ready to run, waiting for a worker">Waiting</th><th class="num" title="How long the oldest one has been ready to run">Oldest wait</th><th class="num hide-sm" title="Not due yet">Delayed</th><th class="num" title="Workers listening to it">Workers</th><th class="wide-col" title="Jobs waiting">Last hour</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
   <tbody>
-  {{range .Data.Queues}}
+  {{range .Data.Queues.Rows}}
     <tr>
-      <td class="row-cell"><div class="row-line"><a class="row-text row-name mono" href="{{$.Data.Form.JobURL "" .Queue}}" title="Attempts of jobs on {{.Queue}}">{{.Queue}}</a><span class="muted small mono" title="Connection">{{.Connection}}</span></div><div class="muted small only-sm">{{.ProjectName}} · {{.Environment}}</div></td>
-      <td class="muted hide-sm">{{.ProjectName}} · {{.Environment}}</td>
+      <td class="row-cell"><div class="row-line"><a class="row-text row-name mono" href="{{$.Data.Form.JobURL "" .Queue}}" title="Attempts of jobs on {{.Queue}}">{{.Queue}}</a><span class="muted small mono" title="Connection">{{.Connection}}</span></div>{{if $apps}}<div class="muted small only-sm">{{.ProjectName}} · {{.Environment}}</div>{{end}}</td>
+      {{if $apps}}<td class="muted hide-sm">{{.ProjectName}} · {{.Environment}}</td>{{end}}
       {{if .Fresh}}
       <td class="num">{{if .Pending}}<strong>{{compact .Pending}}</strong>{{else}}<span class="muted">0</span>{{end}}</td>
       <td class="num">{{if .OldestWaitMs}}{{waitText .OldestWaitMs}}{{else}}<span class="muted"{{if .Pending}} title="This queue driver or Laravel version doesn't tell"{{end}}>—</span>{{end}}</td>
-      <td class="num hide-sm">{{template "queue_count" .Delayed}}</td>
-      <td class="num hide-sm">{{template "queue_count" .Reserved}}</td>
+      <td class="num hide-sm">{{if .Delayed}}{{if eq (compactPtr .Delayed) "0"}}<span class="muted">0</span>{{else}}{{compactPtr .Delayed}}{{end}}{{else}}<span class="muted" title="This queue driver or Laravel version doesn't tell">—</span>{{end}}</td>
       {{else}}
-      <td class="num" colspan="2"><span class="badge badge-warn" title="Last heard of {{datetime .ReportedAt}}">No recent report</span></td>
-      <td class="num hide-sm muted">—</td>
+      <td class="num" colspan="2"><span class="badge badge-warn" title="Last heard of {{datetime .ReportedAt}}">No report for {{ago .ReportedAt}}</span></td>
       <td class="num hide-sm muted">—</td>
       {{end}}
-      <td class="num">{{template "queue_worker_count" .Workers}}</td>
+      <td class="num">{{template "queue_worker_count" .}}</td>
       <td class="wide-col">{{if .Spark}}{{template "sparkline" .Spark}}{{else}}<span class="muted">—</span>{{end}}</td>
-      <td class="muted hide-sm"><time datetime="{{isoTime .ReportedAt}}" title="{{datetime .ReportedAt}}">{{timeago .ReportedAt}}</time></td>
       <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
     </tr>
   {{end}}
   </tbody>
 </table>
-<p class="muted small table-foot">{{if gt $t.Queues (len .Data.Queues)}}The first {{len .Data.Queues}} of {{$t.Queues}} queues. {{end}}Reported once a minute, the longest wait first. To hear about a queue that falls behind, set a limit on an <a href="/notifications">alert channel</a>.</p>
+<p class="muted small table-foot">{{if gt $t.Queues (len .Data.Queues.Rows)}}The first {{len .Data.Queues.Rows}} of {{$t.Queues}} queues. {{end}}Reported once a minute, the longest wait first. Select a queue to see its attempts, or set a limit on an <a href="/notifications">alert channel</a> to hear when one falls behind.</p>
 </div>
-{{else if .Data.Summary.Runs}}
-<p class="muted small" id="queues">How many jobs are waiting isn't reported yet. Update the Laravel package (<code>composer update faultbox/laravel</code>) and make sure the Laravel scheduler is running: it reports every queue once a minute.</p>
+{{else}}
+<section class="card empty">
+  <h2>No queue has been reported yet</h2>
+  <p class="muted">See how many jobs wait in each queue, and for how long. Update the Laravel package (<code>composer update faultbox/laravel</code>) and make sure the Laravel scheduler is running: it reports every queue once a minute.</p>
+</section>
 {{end}}
 {{end}}
 
-{{/* queue_count is a count that the app may not be able to tell. Arg: *int64. */}}
-{{define "queue_count"}}{{if .}}{{compactPtr .}}{{else}}<span class="muted" title="This queue driver or Laravel version doesn't tell">—</span>{{end}}{{end}}
+{{/* queue_worker_count is who works on a queue. Arg: a queueSizeRow. */}}
+{{define "queue_worker_count"}}{{if not .Workers}}<span class="muted" title="The app's workers don't report yet">—</span>{{else if .Workers.Workers}}<span title="{{.Workers.Busy}} busy">{{.Workers.Workers}}</span>{{else if .Workers.OnDemand}}<span class="muted" title="Its workers stop when the queue is empty">0</span>{{else}}<span class="badge badge-warn"{{if not .Workers.SeenAt.IsZero}} title="Last seen {{datetime .Workers.SeenAt}}"{{end}}>None</span>{{end}}{{end}}
 
-{{/* queue_worker_count is how many workers a queue has. Arg: *store.WorkerQueue. */}}
-{{define "queue_worker_count"}}{{if not .}}<span class="muted" title="The app's workers don't report yet">—</span>{{else if .Workers}}<span title="{{.Busy}} busy">{{.Workers}}</span>{{else if .OnDemand}}<span class="muted" title="Its workers stop when the queue is empty">0</span>{{else}}<span class="badge badge-warn"{{if not .SeenAt.IsZero}} title="Last seen {{datetime .SeenAt}}"{{end}}>None</span>{{end}}{{end}}
-
-{{/* queue_workers lists the running workers. Arg: the page. */}}
+{{/* queue_workers lists the running queue workers. Arg: the page. */}}
 {{define "queue_workers"}}
-{{with .Data.Workers}}
-{{if .Known}}
-<div class="table-bar" id="workers">
-  <h2>{{template "icon" "activity"}}{{.Totals.Running}} running {{if eq .Totals.Running 1}}worker{{else}}workers{{end}}</h2>
-  {{if .Totals.Running}}<span class="muted small">{{.Totals.Busy}} busy</span>{{end}}
-</div>
-{{if .Unattended}}<div class="alert alert-warn" role="status"><strong>{{if and (eq (len .Unattended) 1) (not .More)}}A queue has{{else}}Some queues have{{end}} no worker.</strong> Nothing picks up the jobs on {{range $i, $q := .Unattended}}{{if $i}}; {{end}}<span class="mono">{{$q.Queue}}</span> ({{$q.ProjectName}}, {{$q.Environment}}, last seen {{timeago $q.SeenAt}}){{end}}{{if .More}} and {{.More}} more{{end}}.</div>{{end}}
+{{with .Data.Workers}}{{$apps := .Apps}}
 {{if .Rows}}
 <div>
 <table class="row-table">
-  <thead><tr><th>Worker</th><th class="hide-sm">App</th><th class="wide-col">Queues</th><th>State</th><th class="num hide-sm">Memory</th><th class="num wide-col" title="Finished since it started">Jobs</th><th class="hide-sm">Up for</th></tr></thead>
+  <thead><tr><th>Worker</th>{{if $apps}}<th class="hide-sm">App</th>{{end}}<th class="wide-col">Queues</th><th>State</th><th class="num hide-sm">Memory</th><th class="num wide-col" title="Finished since it started">Jobs</th><th class="hide-sm">Up for</th></tr></thead>
   <tbody>
   {{range .Rows}}
     <tr>
-      <td class="row-cell"><div class="row-line"><span class="row-text row-name mono" title="{{.Host}}{{if .PID}}, process {{.PID}}{{end}}">{{.Host}}</span>{{if gt .PID 1}}<span class="muted small mono" title="Process ID">{{.PID}}</span>{{end}}</div><div class="muted small only-sm">{{.ProjectName}} · {{range $i, $q := .Queues}}{{if $i}}, {{end}}{{$q}}{{end}}</div></td>
-      <td class="muted hide-sm">{{.ProjectName}} · {{.Environment}}</td>
+      <td class="row-cell"><div class="row-line"><span class="row-text row-name mono" title="{{.Host}}{{if .PID}}, process {{.PID}}{{end}}">{{.Host}}</span>{{if gt .PID 1}}<span class="muted small mono" title="Process ID">{{.PID}}</span>{{end}}</div><div class="muted small only-sm">{{if $apps}}{{.ProjectName}} · {{end}}{{range $i, $q := .Queues}}{{if $i}}, {{end}}{{$q}}{{end}}</div></td>
+      {{if $apps}}<td class="muted hide-sm">{{.ProjectName}} · {{.Environment}}</td>{{end}}
       <td class="mono wide-col">{{range $i, $q := .Queues}}{{if $i}}, {{end}}{{$q}}{{end}} <span class="muted" title="Connection">{{.Connection}}</span></td>
       {{if .Running}}
       <td>{{if .Job}}<span class="badge badge-ok">Busy</span> <span title="{{.Job}}">{{classShort .Job}}</span> <span class="muted small">for {{.JobFor}}</span>{{else}}<span class="badge">Idle</span>{{end}}</td>
@@ -218,11 +219,18 @@
   {{end}}
   </tbody>
 </table>
-<p class="muted small table-foot">{{if gt (addInt .Totals.Running .Totals.Ended) $.Data.WorkerLimit}}The first {{len .Rows}} of {{addInt .Totals.Running .Totals.Ended}} workers. {{end}}Workers report about once a minute; one with a long job stays busy until its timeout. Workers that stopped normally aren't listed, the others for an hour.</p>
+<p class="muted small table-foot">{{if gt .Total $.Data.WorkerLimit}}The first {{len .Rows}} of {{.Total}} workers. {{end}}These run your queue jobs (<code>queue:work</code> or Horizon). The workers that answer web requests are under <a href="/octane">Octane</a>. One that ended badly stays listed for an hour.</p>
 </div>
-{{end}}
-{{else if $.Data.Queues}}
-<p class="muted small" id="workers">Which workers are running isn't reported yet. Update the Laravel package (<code>composer update faultbox/laravel</code>) and restart your workers.</p>
+{{else if .Known}}
+<section class="card empty">
+  <h2>No queue worker is running</h2>
+  <p class="muted">Start one with <code>php artisan queue:work</code> or Horizon, and it shows up here within a minute.</p>
+</section>
+{{else}}
+<section class="card empty">
+  <h2>No queue worker has reported yet</h2>
+  <p class="muted">See which workers run your queue jobs, and what each one is doing. Update the Laravel package (<code>composer update faultbox/laravel</code>) and restart your workers (<code>php artisan queue:restart</code>). The workers that answer web requests are under <a href="/octane">Octane</a>.</p>
+</section>
 {{end}}
 {{end}}
 {{end}}
@@ -259,10 +267,10 @@
   <div class="card empty">
     {{if $f.Filtered}}
       <h2>No matching runs</h2>
-      <p class="muted">Nothing matches these filters. Successful runs older than {{.Data.ShortHours}} hours aren't kept, but they're still counted above. <a href="{{$f.ClearURL}}">Clear filters</a></p>
+      <p class="muted">Nothing matches these filters. Successful runs older than {{.Data.ShortHours}} hours aren't kept, but the Jobs tab still counts them. <a href="{{$f.ClearURL}}">Clear filters</a></p>
     {{else}}
       <h2>No runs stored</h2>
-      <p class="muted">Successful runs are kept for {{.Data.ShortHours}} hours and failed or retried ones as long as issues, so older runs only appear in the totals above.</p>
+      <p class="muted">Successful runs are kept for {{.Data.ShortHours}} hours and failed or retried ones as long as issues, so older runs only appear in the totals on the Jobs tab.</p>
     {{end}}
   </div>
   {{end}}

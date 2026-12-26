@@ -20,7 +20,7 @@ func TestWorkerAlertText(t *testing.T) {
 	}
 	for _, want := range []string{
 		"No worker is running for the queue long in Shop (production)", "Connection:  redis-long", "Running:     0 workers", "Last seen:   2026-12-26 11:53 UTC (7 min ago)",
-		"Limit:       5 min without a worker", "maintenance mode", "https://errors.example.com/jobs#workers", "when a worker is back", `"Ops" channel`,
+		"Limit:       5 min without a worker", "maintenance mode", "https://errors.example.com/jobs?view=workers", "when a worker is back", `"Ops" channel`,
 	} {
 		if !strings.Contains(raised.text(), want) {
 			t.Errorf("missing %q in\n%s", want, raised.text())

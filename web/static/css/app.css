@@ -1416,6 +1416,9 @@ tfoot td { border-top: 1px solid var(--border); border-bottom: 0; background: va
 .menu-note { display: inline-flex; align-items: center; gap: .4rem; flex: none; color: var(--muted); font-size: .72rem; font-weight: 450; font-variant-numeric: tabular-nums; }
 .menu-none { margin: 0; padding: .4rem .55rem; color: var(--muted); font-size: .8rem; }
 .table-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin: .6rem 0 -.4rem; }
+.row-cell > .only-sm { white-space: normal; overflow-wrap: anywhere; } /* wraps instead of running into the next column */
+.page-tabs { margin: .2rem 0; }
+.tab-count { margin-left: .15rem; color: var(--muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
 .table-bar h2 { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: 1rem; font-weight: 600; }
 .table-bar h2 .icon { width: 15px; height: 15px; color: var(--muted); }
 .table-bar .search-field { width: 230px; }
