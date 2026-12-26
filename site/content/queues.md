@@ -31,8 +31,9 @@ A job only counts as a run once a worker picks it up. To show what is still wait
 | Oldest wait | How long the oldest of them has been ready. A delay you set, or the pause before a retry, isn't counted |
 | Delayed | Jobs that aren't due yet, retries included |
 | Running | Jobs a worker is busy with |
+| Workers | How many workers listen to the queue, or **None** |
 
-A wait that keeps growing means that no worker is running for that queue, or that there are too few. Set an [alert](alerts.md#queues) to hear about it.
+A wait that keeps growing means that no worker is running for that queue, or that there are too few. The [running workers](#running-workers) tell which. Set an [alert](alerts.md#queues) to hear about it.
 
 ### Set it up
 
@@ -59,6 +60,21 @@ FAULTBOX_QUEUE_SIZES_QUEUES=default,webhooks,redis-long:long
 This needs Laravel 12.19 or later. Before that, Redis queues still work, but other drivers only tell how many jobs they hold in all.
 
 Up to 50 queues are reported by one app, and 100 are kept per project.
+
+## Running workers
+
+Below the queues, the Jobs page lists each worker that is running, with its queues, the job it's busy with and for how long, its memory and how long it has been up. It works for `queue:work` and Horizon, with any queue driver.
+
+You don't need to set anything up. Restart your workers after you update the package, and they report by themselves: when they start and stop, about once a minute in between, and before a job that may take long.
+
+- **A long job isn't a missing worker.** A worker can't report while it runs a job, so it counts as busy until the job's timeout has passed. Without a timeout, that's a day.
+- **A worker that was killed** disappears after 3 minutes without a report, or once the timeout of its job has passed. When its container restarts, the new worker replaces it at once.
+- **Workers that ended badly** stay on the list for an hour, with the reason: out of memory, a job that timed out, a lost connection, a crash, or **Went silent** for one that said nothing. Those that stopped normally, such as after `--max-time` or a deployment, aren't listed.
+- **In maintenance mode** workers take no jobs and don't report, unless they run with `--force`. They count as gone until the app is back up.
+
+`queue:listen` and `queue:work --once` aren't listed. Up to 200 workers and 100 of their queues are kept per project.
+
+Only the class of the current job is sent, never its contents. To turn this off, set `FAULTBOX_QUEUE_WORKERS_ENABLED=false` in your app, and turn off the alert for queues without a worker.
 
 ## Failed jobs
 

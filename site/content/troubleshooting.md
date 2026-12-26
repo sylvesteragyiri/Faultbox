@@ -77,6 +77,13 @@ Run `php artisan faultbox:flush` in the container or on the server **where your 
 
 If only some queues are listed, the scheduler can't see which ones your workers listen to. Use a [cache store they share, or list the queues](queues.md#set-it-up).
 
+## A queue shows no worker, but one is running
+
+- The worker still runs the old package. [Restart it](connect-laravel.md#5-restart-long-running-processes) after an update.
+- It runs `queue:listen` or `queue:work --once`, which [aren't listed](queues.md#running-workers).
+- The app is in maintenance mode, so the worker takes no jobs.
+- It can't reach Faultbox. Run `php artisan faultbox:test` in the worker's container.
+
 ## Alerts don't arrive
 
 - Send a test from the channel's page. The delivery history shows the error.

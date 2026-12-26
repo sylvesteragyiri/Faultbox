@@ -69,7 +69,9 @@ type TelemetryBatch struct {
 	QuerySamples []QuerySample `json:"query_samples"`
 	// QueueSizes say how many jobs wait in the app's queues, once a minute.
 	QueueSizes []QueueSizeItem `json:"queue_sizes"`
-	Octane     *OctaneReport   `json:"octane"`
+	// QueueWorkers are the queue workers' reports about themselves.
+	QueueWorkers []QueueWorkerItem `json:"queue_workers"`
+	Octane       *OctaneReport     `json:"octane"`
 }
 
 // lists gives the size of every list in the batch.
@@ -80,7 +82,7 @@ func (b *TelemetryBatch) lists() map[string]int {
 		"scheduled_tasks": len(b.ScheduledTasks), "scheduled_runs": len(b.ScheduledRuns),
 		"requests": len(b.Requests), "request_minutes": len(b.RequestMinutes), "request_samples": len(b.RequestSamples),
 		"queries": len(b.Queries), "query_minutes": len(b.QueryMinutes), "query_sources": len(b.QuerySources), "query_samples": len(b.QuerySamples),
-		"queue_sizes": len(b.QueueSizes),
+		"queue_sizes": len(b.QueueSizes), "queue_workers": len(b.QueueWorkers),
 	}
 	if o := b.Octane; o != nil {
 		lists["octane.workers"], lists["octane.samples"] = len(o.Workers), len(o.Samples)
@@ -377,6 +379,12 @@ func ValidateTelemetry(b *TelemetryBatch, allowedEnvs []string, now time.Time) (
 			break
 		}
 		out.QueueSizes = append(out.QueueSizes, v.queueSize(i, it, env))
+	}
+	for i, it := range b.QueueWorkers {
+		if v.full() {
+			break
+		}
+		out.QueueWorkers = append(out.QueueWorkers, v.queueWorker(i, it, env))
 	}
 	out.Octane = v.octane(b.Octane, env)
 	if len(v.errs) > 0 {

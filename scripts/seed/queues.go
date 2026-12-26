@@ -133,7 +133,7 @@ func seedQueueSizes(ctx context.Context, st *store.Store, rng *rand.Rand, days i
 // live reports once a minute, as faultbox:flush does, until the program is
 // stopped. Without it, the pages say after 3 minutes that reports have
 // stopped.
-func live(ctx context.Context, st *store.Store, octane *octaneSim, queues *queueSim) error {
+func live(ctx context.Context, st *store.Store, octane *octaneSim, queues *queueSim, workers *workerSim) error {
 	defer st.SetClock(time.Now)
 	fmt.Fprintln(os.Stderr, "Reporting every minute. Press Ctrl+C to stop.")
 	tick := time.NewTicker(time.Minute)
@@ -150,6 +150,11 @@ func live(ctx context.Context, st *store.Store, octane *octaneSim, queues *queue
 				}
 			}
 			for project := range projects {
+				if workers != nil {
+					if _, err := workers.send(ctx, st, project, now, false); err != nil {
+						return err
+					}
+				}
 				if queues == nil || project == silentProject {
 					continue
 				}

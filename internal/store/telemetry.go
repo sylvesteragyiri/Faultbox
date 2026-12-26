@@ -94,6 +94,7 @@ type TelemetryBatch struct {
 	QuerySources []NewQuerySource
 	QuerySamples []NewQuerySample
 	QueueSizes   []NewQueueSize
+	QueueWorkers []NewQueueWorker
 	Octane       *NewOctaneReport // nil without Octane
 }
 
@@ -178,6 +179,9 @@ func (s *Store) IngestTelemetry(ctx context.Context, projectID int64, b Telemetr
 			return err
 		}
 		if err := ingestQueueSizes(ctx, tx, projectID, now, b.QueueSizes); err != nil {
+			return err
+		}
+		if err := ingestQueueWorkers(ctx, tx, projectID, now, b.QueueWorkers); err != nil {
 			return err
 		}
 		return ingestOctane(ctx, tx, projectID, now, b.Octane)

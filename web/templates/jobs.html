@@ -38,7 +38,7 @@
   </article>
 </section>
 
-{{template "queue_sizes" $}}
+{{template "queue_sizes" $}}{{template "queue_workers" $}}
 
 <div class="table-bar" id="job-tables">
   <h2 id="table-count">{{if $f.Attempts}}{{template "icon" "clock"}}Recent attempts{{else}}{{template "icon" "queue"}}{{.Total}} {{if eq .Total 1}}job{{else}}jobs{{end}}{{end}}</h2>
@@ -125,9 +125,9 @@
 
 {{template "run_results" $}}
 {{end}}
-{{else if ne $f.Days 30}}{{template "queue_sizes" $}}{{template "range_empty" $f}}
+{{else if ne $f.Days 30}}{{template "queue_sizes" $}}{{template "queue_workers" $}}{{template "range_empty" $f}}
 {{else}}
-{{template "queue_sizes" $}}
+{{template "queue_sizes" $}}{{template "queue_workers" $}}
 <section class="card empty">
   <span class="badge">Nothing yet</span>
   <h2>See every queue job your app runs</h2>
@@ -150,7 +150,7 @@
 {{if not $t.Fresh}}<div class="alert alert-warn" role="status"><strong>Queue sizes have stopped coming in.</strong> The last report came {{timeago $t.ReportedAt}}. Check that the Laravel scheduler, which runs <code>faultbox:flush</code> every minute, is running.</div>{{end}}
 <div>
 <table class="row-table">
-  <thead><tr><th>Queue</th><th class="hide-sm">App</th><th class="num" title="Ready to run, waiting for a worker">Waiting</th><th class="num" title="How long the oldest one has been ready to run">Oldest wait</th><th class="num hide-sm" title="Not due yet">Delayed</th><th class="num hide-sm" title="Being worked on">Running</th><th class="wide-col" title="Jobs waiting">Last hour</th><th class="hide-sm">Reported</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
+  <thead><tr><th>Queue</th><th class="hide-sm">App</th><th class="num" title="Ready to run, waiting for a worker">Waiting</th><th class="num" title="How long the oldest one has been ready to run">Oldest wait</th><th class="num hide-sm" title="Not due yet">Delayed</th><th class="num hide-sm" title="Being worked on">Running</th><th class="num" title="Workers listening to it">Workers</th><th class="wide-col" title="Jobs waiting">Last hour</th><th class="hide-sm">Reported</th><th class="open-col"><span class="sr-only">Open</span></th></tr></thead>
   <tbody>
   {{range .Data.Queues}}
     <tr>
@@ -166,6 +166,7 @@
       <td class="num hide-sm muted">—</td>
       <td class="num hide-sm muted">—</td>
       {{end}}
+      <td class="num">{{template "queue_worker_count" .Workers}}</td>
       <td class="wide-col">{{if .Spark}}{{template "sparkline" .Spark}}{{else}}<span class="muted">—</span>{{end}}</td>
       <td class="muted hide-sm"><time datetime="{{isoTime .ReportedAt}}" title="{{datetime .ReportedAt}}">{{timeago .ReportedAt}}</time></td>
       <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
@@ -182,6 +183,49 @@
 
 {{/* queue_count is a count that the app may not be able to tell. Arg: *int64. */}}
 {{define "queue_count"}}{{if .}}{{compactPtr .}}{{else}}<span class="muted" title="This queue driver or Laravel version doesn't tell">—</span>{{end}}{{end}}
+
+{{/* queue_worker_count is how many workers a queue has. Arg: *store.WorkerQueue. */}}
+{{define "queue_worker_count"}}{{if not .}}<span class="muted" title="The app's workers don't report yet">—</span>{{else if .Workers}}<span title="{{.Busy}} busy">{{.Workers}}</span>{{else if .OnDemand}}<span class="muted" title="Its workers stop when the queue is empty">0</span>{{else}}<span class="badge badge-warn"{{if not .SeenAt.IsZero}} title="Last seen {{datetime .SeenAt}}"{{end}}>None</span>{{end}}{{end}}
+
+{{/* queue_workers lists the running workers. Arg: the page. */}}
+{{define "queue_workers"}}
+{{with .Data.Workers}}
+{{if .Known}}
+<div class="table-bar" id="workers">
+  <h2>{{template "icon" "activity"}}{{.Totals.Running}} running {{if eq .Totals.Running 1}}worker{{else}}workers{{end}}</h2>
+  {{if .Totals.Running}}<span class="muted small">{{.Totals.Busy}} busy</span>{{end}}
+</div>
+{{if .Unattended}}<div class="alert alert-warn" role="status"><strong>{{if and (eq (len .Unattended) 1) (not .More)}}A queue has{{else}}Some queues have{{end}} no worker.</strong> Nothing picks up the jobs on {{range $i, $q := .Unattended}}{{if $i}}; {{end}}<span class="mono">{{$q.Queue}}</span> ({{$q.ProjectName}}, {{$q.Environment}}, last seen {{timeago $q.SeenAt}}){{end}}{{if .More}} and {{.More}} more{{end}}.</div>{{end}}
+{{if .Rows}}
+<div>
+<table class="row-table">
+  <thead><tr><th>Worker</th><th class="hide-sm">App</th><th class="wide-col">Queues</th><th>State</th><th class="num hide-sm">Memory</th><th class="num wide-col" title="Finished since it started">Jobs</th><th class="hide-sm">Up for</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td class="row-cell"><div class="row-line"><span class="row-text row-name mono" title="{{.Host}}{{if .PID}}, process {{.PID}}{{end}}">{{.Host}}</span>{{if gt .PID 1}}<span class="muted small mono" title="Process ID">{{.PID}}</span>{{end}}</div><div class="muted small only-sm">{{.ProjectName}} · {{range $i, $q := .Queues}}{{if $i}}, {{end}}{{$q}}{{end}}</div></td>
+      <td class="muted hide-sm">{{.ProjectName}} · {{.Environment}}</td>
+      <td class="mono wide-col">{{range $i, $q := .Queues}}{{if $i}}, {{end}}{{$q}}{{end}} <span class="muted" title="Connection">{{.Connection}}</span></td>
+      {{if .Running}}
+      <td>{{if .Job}}<span class="badge badge-ok">Busy</span> <span title="{{.Job}}">{{classShort .Job}}</span> <span class="muted small">for {{.JobFor}}</span>{{else}}<span class="badge">Idle</span>{{end}}</td>
+      {{else}}
+      <td><span class="badge badge-warn" title="{{.EndTip}}">{{.End}}</span>{{if .Job}} <span class="muted" title="It was running {{.Job}}">{{classShort .Job}}</span>{{end}} <time class="muted small" datetime="{{isoTime .EndedAt}}" title="{{datetime .EndedAt}}">{{timeago .EndedAt}}</time></td>
+      {{end}}
+      <td class="num hide-sm">{{bytes .Memory}}</td>
+      <td class="num wide-col">{{compact .Jobs}}</td>
+      <td class="hide-sm">{{if .Running}}<time datetime="{{isoTime .StartedAt}}" title="Since {{datetime .StartedAt}}">{{.Up}}</time>{{else}}<span class="muted">—</span>{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="muted small table-foot">{{if gt (addInt .Totals.Running .Totals.Ended) $.Data.WorkerLimit}}The first {{len .Rows}} of {{addInt .Totals.Running .Totals.Ended}} workers. {{end}}Workers report about once a minute; one with a long job stays busy until its timeout. Workers that stopped normally aren't listed, the others for an hour.</p>
+</div>
+{{end}}
+{{else if $.Data.Queues}}
+<p class="muted small" id="workers">Which workers are running isn't reported yet. Update the Laravel package (<code>composer update faultbox/laravel</code>) and restart your workers.</p>
+{{end}}
+{{end}}
+{{end}}
 
 {{define "run_results"}}
 {{$f := .Data.Form}}

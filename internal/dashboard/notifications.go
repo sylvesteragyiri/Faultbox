@@ -41,6 +41,7 @@ type channelForm struct {
 	OctaneCrashes   string
 	QueueWait       string // minutes; "0" is off
 	QueueJobs       string
+	QueueNoWorker   string // minutes; "0" is off
 	Cooldown        string
 	// Email
 	Provider string
@@ -78,7 +79,7 @@ func newChannelForm(kind string) channelForm {
 		ThresholdCount: "0", ThresholdWindow: "60", Cooldown: "30",
 		OutgoingPercent: "0", OutgoingP95: "0", OutgoingCalls: strconv.Itoa(store.DefaultOutgoingMinCalls),
 		OctaneStuck: true, OctaneSaturated: true, OctaneLeak: true, OctaneCrashes: strconv.Itoa(store.DefaultOctaneCrashes),
-		QueueWait: strconv.Itoa(store.DefaultQueueWaitMinutes), QueueJobs: "0",
+		QueueWait: strconv.Itoa(store.DefaultQueueWaitMinutes), QueueJobs: "0", QueueNoWorker: strconv.Itoa(store.DefaultQueueNoWorkerMinutes),
 	}
 	if kind == store.ChannelEmail {
 		f.Provider, f.Port, f.Security = store.ProviderSMTP, "587", store.SMTPStartTLS
@@ -96,8 +97,9 @@ func formFromChannel(c store.Channel) channelForm {
 		OutgoingCalls: strconv.Itoa(c.OutgoingMinCalls),
 		OctaneStuck:   c.OctaneStuck, OctaneSaturated: c.OctaneSaturated, OctaneLeak: c.OctaneLeak, OctaneCrashes: strconv.Itoa(c.OctaneCrashes),
 		QueueWait: strconv.Itoa(c.QueueWaitMinutes), QueueJobs: strconv.Itoa(c.QueueWaitingJobs),
-		Cooldown: strconv.Itoa(c.Cooldown),
-		Host:     c.Config.Host, Security: c.Config.Security, Username: c.Config.Username,
+		QueueNoWorker: strconv.Itoa(c.QueueNoWorkerMinutes),
+		Cooldown:      strconv.Itoa(c.Cooldown),
+		Host:          c.Config.Host, Security: c.Config.Security, Username: c.Config.Username,
 		From: c.Config.From, To: strings.Join(c.Config.To, ", "), URL: c.Config.URL,
 		SecretOf: secretOf(c),
 	}
@@ -129,8 +131,9 @@ func parseChannelForm(r *http.Request, kind string) channelForm {
 		OctaneStuck:   v("octane_stuck") == "1", OctaneSaturated: v("octane_saturated") == "1", OctaneLeak: v("octane_leak") == "1",
 		OctaneCrashes: strings.TrimSpace(v("octane_crashes")),
 		QueueWait:     strings.TrimSpace(v("queue_wait_minutes")), QueueJobs: strings.TrimSpace(v("queue_waiting_jobs")),
-		Cooldown: strings.TrimSpace(v("cooldown")),
-		Host:     v("host"), Port: strings.TrimSpace(v("port")), Security: v("security"), Username: v("username"),
+		QueueNoWorker: strings.TrimSpace(v("queue_no_worker_minutes")),
+		Cooldown:      strings.TrimSpace(v("cooldown")),
+		Host:          v("host"), Port: strings.TrimSpace(v("port")), Security: v("security"), Username: v("username"),
 		From: v("from"), To: v("to"), URL: v("url"),
 	}
 	if kind == store.ChannelEmail {
@@ -210,6 +213,9 @@ func (f channelForm) channel() (store.Channel, error) {
 		return c, err
 	}
 	if c.QueueWaitingJobs, err = num(f.QueueJobs, "The number of waiting jobs"); err != nil {
+		return c, err
+	}
+	if c.QueueNoWorkerMinutes, err = num(f.QueueNoWorker, "The time without a worker"); err != nil {
 		return c, err
 	}
 	if c.Cooldown, err = num(f.Cooldown, "The cooldown"); err != nil {
@@ -406,6 +412,7 @@ func channelAlerts(c store.Channel) string {
 	add(c.WatchesOctane(), "Octane")
 	add(c.QueueWaitMinutes > 0, "jobs waiting "+durationText(int64(c.QueueWaitMinutes)*60_000))
 	add(c.QueueWaitingJobs > 0, compact(int64(c.QueueWaitingJobs))+"+ jobs waiting")
+	add(c.QueueNoWorkerMinutes > 0, "queue without a worker "+durationText(int64(c.QueueNoWorkerMinutes)*60_000))
 	text := strings.Join(on, ", ")
 	if text == "" {
 		return "Redis memory only" // set on each Redis server, for every channel that's on
@@ -484,6 +491,8 @@ func newDeliveryRow(n store.Notification) deliveryRow {
 		row.Kind, row.URL = "Octane", octanePath
 	case m.Queue != nil:
 		row.Kind, row.URL = "queue", "/jobs#queues"
+	case m.Workers != nil:
+		row.Kind, row.URL = "queue", "/jobs#workers"
 	case m.RedisMemory != nil:
 		row.Kind, row.URL = "Redis", "/redis"
 	case m.Issue != nil && m.Title != "":

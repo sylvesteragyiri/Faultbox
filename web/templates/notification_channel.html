@@ -163,7 +163,7 @@
     </fieldset>
 
     <fieldset>
-      <legend>A queue falls behind</legend>
+      <legend>A queue falls behind or stops</legend>
       <div class="form-grid">
         <label>Oldest job waits (minutes)
           <input type="number" name="queue_wait_minutes" value="{{$f.QueueWait}}" min="0" max="10080">
@@ -173,8 +173,12 @@
           <input type="number" name="queue_waiting_jobs" value="{{$f.QueueJobs}}" min="0" max="100000000">
           <span class="hint">Alert from this many. The one to use for SQS, which doesn't tell how long jobs wait. 0 turns it off.</span>
         </label>
+        <label>No worker for (minutes)
+          <input type="number" name="queue_no_worker_minutes" value="{{$f.QueueNoWorker}}" min="0" max="1440">
+          <span class="hint">Alert when a queue that had a worker has none for this long. A restarted worker or a long job doesn't count. 0 turns it off.</span>
+        </label>
       </div>
-      <span class="hint">Checked every minute, per queue, using the reports on the <a href="/jobs#queues">Jobs</a> page. Two reports in a row have to be over the limit. You also hear when the queue has recovered.</span>
+      <span class="hint">Checked every minute, per queue, using the reports on the <a href="/jobs#queues">Jobs</a> page. For the first two, two reports in a row have to be over the limit. You also hear when the queue has recovered.</span>
     </fieldset>
 
     </section>

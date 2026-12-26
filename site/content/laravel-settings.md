@@ -37,12 +37,13 @@ After a change, run `php artisan config:clear` and restart your queue workers an
 
 | Setting | Default | What it does |
 |---|---|---|
-| `FAULTBOX_QUEUE_ENABLED` | `true` | Failed jobs, job runs and queue sizes |
+| `FAULTBOX_QUEUE_ENABLED` | `true` | Failed jobs, job runs, queue sizes and running workers |
 | `FAULTBOX_JOB_RUNS_ENABLED` | `true` | Every job attempt, including successful ones |
 | `FAULTBOX_JOB_RUNS_INTERVAL` | `60` | Seconds between sending job runs |
 | `FAULTBOX_QUEUE_SIZES_ENABLED` | `true` | How many jobs are [waiting](queues.md#jobs-that-are-waiting) in each queue |
 | `FAULTBOX_QUEUE_SIZES_QUEUES` | None | Queues to report besides the ones your workers listen to, separated by commas |
 | `FAULTBOX_QUEUE_SIZES_STORE` | Your default cache store | Cache store shared by the workers and the scheduler |
+| `FAULTBOX_QUEUE_WORKERS_ENABLED` | `true` | Which [workers are running](queues.md#running-workers) |
 | `FAULTBOX_QUEUE_REPORT_ATTEMPTS` | `false` | Also reports failures that will be retried |
 | `FAULTBOX_QUEUE_REPORT_JOB_EXCEPTIONS` | `false` | Also reports a job's exception as an ordinary one |
 

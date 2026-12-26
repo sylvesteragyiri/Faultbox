@@ -171,6 +171,9 @@ func (s *Store) Close() error {
 // Path returns the database file path.
 func (s *Store) Path() string { return s.path }
 
+// Now is the time by the store's clock.
+func (s *Store) Now() time.Time { return s.now() }
+
 // SetClock replaces the time source. For tests.
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
 

@@ -55,7 +55,13 @@ For the jobs [waiting in your queues](queues.md#jobs-that-are-waiting):
 
 A queue has to be over the limit in two reports in a row, so a short burst doesn't alert. You also get a message when the queue has recovered. If its reports stop, you get neither: Faultbox can't know.
 
-Both are off on channels you made before this was added.
+For the [workers](queues.md#running-workers) of your queues:
+
+- A queue that had a worker has had none for a number of minutes you choose
+
+This is about the queue, not about single workers, so restarts, deployments and long jobs don't alert. You get a message when a worker is back. Queues whose workers stop when there is nothing to do (`--stop-when-empty`) never alert.
+
+All three are off on channels you made before they were added.
 
 ### Redis memory
 

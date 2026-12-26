@@ -46,6 +46,9 @@ func (n *Notifier) watchOutgoing() {
 			if err := n.CheckQueues(n.ctx); err != nil && !errors.Is(err, context.Canceled) {
 				n.logger.Error("check queue sizes for alerts", "error", err)
 			}
+			if err := n.CheckWorkers(n.ctx); err != nil && !errors.Is(err, context.Canceled) {
+				n.logger.Error("check queue workers for alerts", "error", err)
+			}
 		}
 	}
 }

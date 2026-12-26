@@ -169,6 +169,7 @@ var prunedSets = []pruned{
 	{"Slow and repeated queries", "app_query_samples", true, `occurred_at < ?`, "id", 0},
 	{"Queue sizes per minute", "app_queue_samples", true, `minute < ?`, "queue_id, minute", 0},
 	{"Queues without reports", "app_queues", true, `reported_at < ?`, "id", 0},
+	{"Queue workers", "app_queue_workers", true, `expires_at < ?`, "id", 0},
 	{"Octane memory samples", "octane_samples", true, `sampled_at < ?`, "worker_id, sampled_at", 0},
 	{"Octane workers", "octane_workers", true, `reported_at < ?`, "id", 0},
 	{"Octane hosts", "octane_hosts", true, `reported_at < ?`, "project_id, environment, host", 0},
@@ -184,6 +185,7 @@ var prunedSets = []pruned{
 	{"Command runs", "app_command_runs", false, `started_at < ?`, "id", 0},
 	{"Redis samples", "redis_samples", false, `sampled_at < ?`, "id", 0},
 	{"Audit log", "audit_log", false, `created_at < ?`, "id", AuditRetentionDays},
+	{"Queues without workers", "app_worker_queues", false, `seen_at < ?`, "id", workerQueueDays},
 	{"Job run rollup", "queue_job_daily_counts", false, `day < ?`, "", 0},
 	{"Scheduled task rollup", "schedule_daily_counts", false, `day < ?`, "", 0},
 	{"Old scheduled tasks", "scheduled_tasks", false, `seen_at < ?`, "id", 0}, // after their runs, which go with them

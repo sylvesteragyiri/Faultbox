@@ -120,6 +120,9 @@ func TestJobsPageWithManyQueuesIsFast(t *testing.T) {
 	if err := testutil.SeedQueueSizes(t.Context(), a.Store(), p.ID, store.MaxQueues, 48*time.Hour); err != nil {
 		t.Fatal(err)
 	}
+	if err := testutil.SeedQueueWorkers(t.Context(), a.Store(), p.ID, store.MaxQueueWorkers, store.MaxQueues); err != nil {
+		t.Fatal(err)
+	}
 	a.LoginAdmin()
 	const n = 20
 	measure := func(what string, run func()) {
@@ -136,6 +139,14 @@ func TestJobsPageWithManyQueuesIsFast(t *testing.T) {
 	measure("jobs page", func() {
 		if !contains(a.Get("/jobs").Body, "The first 50 of 100 queues") {
 			t.Fatal("the queues are missing")
+		}
+		if !contains(a.Get("/jobs").Body, "The first 50 of 200 workers") {
+			t.Fatal("the workers are missing")
+		}
+	})
+	measure("worker check", func() {
+		if queues, err := a.Store().WorkerQueues(t.Context(), store.TelemetryScope{}); err != nil || len(queues) != store.MaxQueues {
+			t.Fatalf("%d queues, %v", len(queues), err)
 		}
 	})
 	measure("alert check", func() {

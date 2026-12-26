@@ -16,6 +16,7 @@
 //	go run ./scripts/seed -schedule-only     # scheduled tasks only, likewise
 //	go run ./scripts/seed -octane-only       # Octane workers only, likewise
 //	go run ./scripts/seed -queues-only       # queue sizes only, likewise
+//	go run ./scripts/seed -workers-only      # queue workers only, likewise
 //	go run ./scripts/seed -octane-only -live # and keep reporting every minute, until Ctrl+C
 //	go run ./scripts/seed -redis-only        # demo Redis servers, never added otherwise (redis.go)
 //
@@ -26,7 +27,7 @@
 // queries they ran (queries.go), one batch per project and hour, with a short incident in each of the first two projects
 // (telemetry.go). -telemetry-scale multiplies its volume. Each project also
 // has a schedule (schedule.go) and reports how many jobs wait in its queues
-// (queues.go), and the Shop API reports its Octane workers (octane.go).
+// (queues.go) and which workers run (workers.go), and the Shop API reports its Octane workers (octane.go).
 //
 // It is safe to run while the server is up (SQLite WAL). Running it again
 // reuses the demo projects and adds more events.
@@ -163,7 +164,7 @@ func main() {
 	total := flag.Int("events", 1500, "number of events to add")
 	days := flag.Int("days", 28, "spread events over this many days (keep under the retention period)")
 	fixtures := flag.String("fixtures", "tests/fixtures/laravel", "directory of Laravel event fixtures")
-	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache, job runs, outgoing calls, requests, database queries, scheduled tasks, queue sizes and Octane workers")
+	telemetry := flag.Bool("telemetry", true, "also seed notifications, mail, commands, cache, job runs, outgoing calls, requests, database queries, scheduled tasks, queue sizes, queue workers and Octane workers")
 	scale := flag.Float64("telemetry-scale", 1, "multiply the telemetry volume")
 	jobsOnly := flag.Bool("jobs-only", false, "seed only queue job runs: no events and no other telemetry")
 	requestsOnly := flag.Bool("requests-only", false, "seed only requests: no events and no other telemetry")
@@ -171,13 +172,14 @@ func main() {
 	scheduleOnly := flag.Bool("schedule-only", false, "seed only scheduled tasks: no events and no other telemetry")
 	octaneOnly := flag.Bool("octane-only", false, "seed only Octane workers: no events and no other telemetry")
 	queuesOnly := flag.Bool("queues-only", false, "seed only queue sizes: no events and no other telemetry")
+	workersOnly := flag.Bool("workers-only", false, "seed only queue workers: no events and no other telemetry")
 	redisOnly := flag.Bool("redis-only", false, "seed only demo Redis servers. A running Faultbox can't reach them, so they show as failing from its next check on")
-	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers and queue sizes every minute until Ctrl+C")
+	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers, queue sizes and queue workers every minute until Ctrl+C")
 	flag.Parse()
 
 	o := options{events: *total, days: *days, scale: *scale, telemetry: *telemetry, live: *live}
 	o.octane = *telemetry && !*jobsOnly && !*requestsOnly && !*queriesOnly
-	o.schedule, o.queues = o.octane, o.octane
+	o.schedule, o.queues, o.workers = o.octane, o.octane, o.octane
 	if *jobsOnly {
 		o.events, o.telemetry, o.only = 0, true, onlyJobs
 	}
@@ -188,16 +190,19 @@ func main() {
 		o.events, o.telemetry, o.only = 0, true, onlyQueries
 	}
 	if *octaneOnly {
-		o.events, o.telemetry, o.schedule, o.queues, o.octane = 0, false, false, false, true
+		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane = 0, false, false, false, false, true
 	}
 	if *scheduleOnly {
-		o.events, o.telemetry, o.schedule, o.queues, o.octane = 0, false, true, false, false
+		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane = 0, false, true, false, false, false
 	}
 	if *queuesOnly {
-		o.events, o.telemetry, o.schedule, o.queues, o.octane = 0, false, false, true, false
+		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane = 0, false, false, true, false, false
+	}
+	if *workersOnly {
+		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane = 0, false, false, false, true, false
 	}
 	if *redisOnly {
-		o.events, o.telemetry, o.schedule, o.queues, o.octane, o.redis = 0, false, false, false, false, true
+		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane, o.redis = 0, false, false, false, false, false, true
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -215,6 +220,7 @@ type options struct {
 	only         string // onlyJobs, onlyRequests or onlyQueries; "" for all telemetry
 	schedule     bool
 	queues       bool
+	workers      bool
 	octane, live bool
 	redis        bool
 }
@@ -411,6 +417,14 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 		}
 		fmt.Printf("Seeded %d queue size reports\n", reports)
 	}
+	var workers *workerSim
+	if o.workers {
+		var reports int
+		if workers, reports, err = seedWorkers(ctx, st, rng); err != nil {
+			return fmt.Errorf("seed queue workers: %w", err)
+		}
+		fmt.Printf("Seeded %d queue workers\n", reports)
+	}
 	if o.redis {
 		servers, checks, err := seedRedis(ctx, st, rng, time.Now(), days)
 		if err != nil {
@@ -426,8 +440,8 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 			fmt.Printf("  New project %-15s API key %s\n", p.name, k)
 		}
 	}
-	if o.live && (sim != nil || queues != nil) {
-		return live(ctx, st, sim, queues)
+	if o.live && (sim != nil || queues != nil || workers != nil) {
+		return live(ctx, st, sim, queues, workers)
 	}
 	return nil
 }

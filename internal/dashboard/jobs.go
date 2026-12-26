@@ -230,16 +230,17 @@ type queueSizeRow struct {
 	store.QueueSize
 	ProjectName string
 	Spark       string
+	Workers     *store.WorkerQueue // nil when the app's workers don't report
 }
 
-func (h *Handler) queueSizes(ctx context.Context, sc store.TelemetryScope, names map[int64]string) ([]queueSizeRow, store.QueueSizeTotals, error) {
+func (h *Handler) queueSizes(ctx context.Context, sc store.TelemetryScope, names map[int64]string, workers workerView) ([]queueSizeRow, store.QueueSizeTotals, error) {
 	queues, totals, err := h.store.QueueSizes(ctx, sc, queueLimit)
 	if err != nil {
 		return nil, totals, err
 	}
 	rows := make([]queueSizeRow, len(queues))
 	for i, q := range queues {
-		rows[i] = queueSizeRow{QueueSize: q, ProjectName: names[q.ProjectID]}
+		rows[i] = queueSizeRow{QueueSize: q, ProjectName: names[q.ProjectID], Workers: workers.queueWorkers(q)}
 		if len(q.Trend) > 1 {
 			rows[i].Spark = sparkline(q.Trend)
 		}
@@ -322,7 +323,13 @@ func (h *Handler) jobsPage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
-	if data["Queues"], data["QueueTotals"], err = h.queueSizes(ctx, sc, names); err != nil {
+	workers, err := h.workers(ctx, sc, names)
+	if err != nil {
+		h.serverError(w, err)
+		return
+	}
+	data["Workers"], data["WorkerLimit"] = workers, int64(workerLimit)
+	if data["Queues"], data["QueueTotals"], err = h.queueSizes(ctx, sc, names, workers); err != nil {
 		h.serverError(w, err)
 		return
 	}

@@ -12,7 +12,7 @@
 //     checked for hosts that fail too often or are too slow (outgoing.go),
 //     and the state of Octane workers for stuck requests, saturation, leaks
 //     and crashes (octane.go), and that of the queues for jobs that wait too
-//     long (queues.go).
+//     long (queues.go) or that no worker takes (workers.go).
 //   - Worker goroutines deliver alerts and retry failures with exponential
 //     backoff. The history table is the durable queue: a sweeper picks up
 //     anything due, so alerts survive a full in-memory queue and restarts.
@@ -93,6 +93,8 @@ type Notifier struct {
 	outgoingChecked time.Time
 	octaneMu        sync.Mutex
 	queuesMu        sync.Mutex
+	workersMu       sync.Mutex
+	startedAt       time.Time // see CheckWorkers
 
 	// Owned by the evaluator goroutine.
 	lastAlert    map[store.AlertKey]time.Time
@@ -152,6 +154,7 @@ func New(opts Options) *Notifier {
 // Start seeds the cooldowns from recent history and starts the goroutines.
 func (n *Notifier) Start() error {
 	n.ctx, n.cancel = context.WithCancel(context.Background())
+	n.startedAt = n.now()
 	recent, err := n.store.RecentAlerts(n.ctx, n.now().Add(-store.MaxCooldownMinutes*time.Minute))
 	if err != nil {
 		return fmt.Errorf("load recent alerts: %w", err)

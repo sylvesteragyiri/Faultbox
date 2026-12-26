@@ -104,6 +104,8 @@ type Channel struct {
 	// or this many jobs are waiting. 0 = off.
 	QueueWaitMinutes int
 	QueueWaitingJobs int
+	// A queue that had a worker has had none for this many minutes. 0 = off.
+	QueueNoWorkerMinutes int
 	// Cooldown is the minimum gap, in minutes, between alerts for the same
 	// issue and trigger, or the same host, route or queue and rule, on this channel.
 	Cooldown  int
@@ -121,6 +123,9 @@ func (c Channel) WatchesOctane() bool {
 
 // WatchesQueues reports whether the channel alerts about queue sizes at all.
 func (c Channel) WatchesQueues() bool { return c.QueueWaitMinutes > 0 || c.QueueWaitingJobs > 0 }
+
+// WatchesWorkers reports whether the channel alerts about queues without workers.
+func (c Channel) WatchesWorkers() bool { return c.QueueNoWorkerMinutes > 0 }
 
 // OutgoingP95Limits are the p95 durations a channel can alert on, in
 // milliseconds. Each is a bound of JobBucketBounds: durations are stored in
@@ -175,6 +180,9 @@ const (
 	DefaultQueueWaitMinutes = 15
 	MaxQueueWaitMinutes     = 7 * 24 * 60
 	MaxQueueWaitingJobs     = 100_000_000
+
+	DefaultQueueNoWorkerMinutes = 5
+	MaxQueueNoWorkerMinutes     = 24 * 60
 )
 
 // NormalizeChannel trims and checks a channel's settings. It doesn't look
@@ -271,7 +279,10 @@ func NormalizeChannel(c *Channel) error {
 	if c.QueueWaitingJobs < 0 || c.QueueWaitingJobs > MaxQueueWaitingJobs {
 		return invalid("The number of waiting jobs must be between 0 (off) and %d.", MaxQueueWaitingJobs)
 	}
-	if !c.OnNewIssue && !c.OnRegression && !c.OnQueueFailure && c.ThresholdCount == 0 && !c.WatchesOutgoing() && !c.WatchesOctane() && !c.WatchesQueues() {
+	if c.QueueNoWorkerMinutes < 0 || c.QueueNoWorkerMinutes > MaxQueueNoWorkerMinutes {
+		return invalid("The time without a worker must be between 0 (off) and %d minutes (a day).", MaxQueueNoWorkerMinutes)
+	}
+	if !c.OnNewIssue && !c.OnRegression && !c.OnQueueFailure && c.ThresholdCount == 0 && !c.WatchesOutgoing() && !c.WatchesOctane() && !c.WatchesQueues() && !c.WatchesWorkers() {
 		return invalid("Turn on at least one trigger.")
 	}
 	return nil
@@ -296,7 +307,7 @@ func normalizeSMTP(cfg *ChannelConfig) error {
 const channelColumns = `id, name, kind, enabled, config, secret, COALESCE(project_id, 0), environments,
 	on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes,
 	outgoing_failure_percent, outgoing_p95_ms, outgoing_min_calls, octane_stuck, octane_saturated, octane_leak, octane_crashes,
-	queue_wait_minutes, queue_waiting_jobs, cooldown_minutes, created_at, updated_at`
+	queue_wait_minutes, queue_waiting_jobs, queue_no_worker_minutes, cooldown_minutes, created_at, updated_at`
 
 func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	var (
@@ -308,7 +319,7 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 		&c.OnNewIssue, &c.OnRegression, &c.OnQueueFailure, &c.ThresholdCount, &c.ThresholdWindow,
 		&c.OutgoingFailurePercent, &c.OutgoingP95Ms, &c.OutgoingMinCalls,
 		&c.OctaneStuck, &c.OctaneSaturated, &c.OctaneLeak, &c.OctaneCrashes,
-		&c.QueueWaitMinutes, &c.QueueWaitingJobs, &c.Cooldown, &created, &updated)
+		&c.QueueWaitMinutes, &c.QueueWaitingJobs, &c.QueueNoWorkerMinutes, &c.Cooldown, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Channel{}, ErrNotFound
 	}
@@ -347,13 +358,13 @@ func (s *Store) CreateChannel(ctx context.Context, c Channel) (int64, error) {
 		`INSERT INTO notification_channels (name, kind, enabled, config, secret, project_id, environments,
 		   on_new_issue, on_regression, on_queue_failure, threshold_count, threshold_window_minutes,
 		   outgoing_failure_percent, outgoing_p95_ms, outgoing_min_calls, octane_stuck, octane_saturated, octane_leak, octane_crashes,
-		   queue_wait_minutes, queue_waiting_jobs, cooldown_minutes, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		   queue_wait_minutes, queue_waiting_jobs, queue_no_worker_minutes, cooldown_minutes, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.Name, c.Kind, c.Enabled, config, c.Secret, project, envs,
 		c.OnNewIssue, c.OnRegression, c.OnQueueFailure, c.ThresholdCount, c.ThresholdWindow,
 		c.OutgoingFailurePercent, c.OutgoingP95Ms, c.OutgoingMinCalls,
 		c.OctaneStuck, c.OctaneSaturated, c.OctaneLeak, c.OctaneCrashes,
-		c.QueueWaitMinutes, c.QueueWaitingJobs, c.Cooldown, now, now)
+		c.QueueWaitMinutes, c.QueueWaitingJobs, c.QueueNoWorkerMinutes, c.Cooldown, now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -371,11 +382,11 @@ func (s *Store) UpdateChannel(ctx context.Context, c Channel, replaceSecret bool
 	            on_new_issue = ?, on_regression = ?, on_queue_failure = ?, threshold_count = ?,
 	            threshold_window_minutes = ?, outgoing_failure_percent = ?, outgoing_p95_ms = ?, outgoing_min_calls = ?,
 	            octane_stuck = ?, octane_saturated = ?, octane_leak = ?, octane_crashes = ?,
-	            queue_wait_minutes = ?, queue_waiting_jobs = ?, cooldown_minutes = ?, updated_at = ?`
+	            queue_wait_minutes = ?, queue_waiting_jobs = ?, queue_no_worker_minutes = ?, cooldown_minutes = ?, updated_at = ?`
 	args := []any{c.Name, c.Enabled, config, project, envs, c.OnNewIssue, c.OnRegression, c.OnQueueFailure,
 		c.ThresholdCount, c.ThresholdWindow, c.OutgoingFailurePercent, c.OutgoingP95Ms, c.OutgoingMinCalls,
 		c.OctaneStuck, c.OctaneSaturated, c.OctaneLeak, c.OctaneCrashes,
-		c.QueueWaitMinutes, c.QueueWaitingJobs, c.Cooldown, s.nowMs()}
+		c.QueueWaitMinutes, c.QueueWaitingJobs, c.QueueNoWorkerMinutes, c.Cooldown, s.nowMs()}
 	if replaceSecret {
 		query += `, secret = ?`
 		args = append(args, c.Secret)
