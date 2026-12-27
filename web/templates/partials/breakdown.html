@@ -4,49 +4,34 @@
 <section class="card table-wrap split" aria-label="Where the time went">
   <div class="section-head table-title"><h2>Where the time went</h2></div>
   {{with .Split}}
-  <svg class="split-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="split-own" width="100" height="8"></rect><rect class="split-query" width="{{.QueryW}}" height="8"></rect><rect class="split-call" x="{{.CallX}}" width="{{.CallW}}" height="8"></rect></svg>
-  <table class="split-table">
-    <thead class="sr-only"><tr><th>Part</th><th>Code</th><th>Time</th></tr></thead>
-    <tbody>
-      <tr class="split-head">
-        <th scope="row"><i class="swatch split-query"></i>Database{{with .Queries}}{{if ne (compactPtr .) "0"}}, {{compactPtr .}} quer{{if eq (compactPtr .) "1"}}y{{else}}ies{{end}}{{end}}{{end}}</th>
-        <td class="hide-sm"></td>
-        <td class="num">{{if .Queries}}{{if eq (compactPtr .Queries) "0"}}<span class="muted">none</span>{{else}}{{with .QueryUs}}{{micros .}}{{end}}{{end}}{{else}}<span class="muted">not monitored</span>{{end}}</td>
-      </tr>
-      {{range .QueryParts}}
-      <tr>
-        <td><span class="split-sql mono" title="{{.SQL}}">{{template "sql_text" .SQL}}</span><span class="muted small">{{if gt .Times 1}}{{compact .Times}} times · {{end}}{{.Connection}}</span>{{with .Origin}}<span class="split-origin mono only-sm">{{.}}</span>{{end}}</td>
-        <td class="mono hide-sm split-origin">{{.Origin}}</td>
-        <td class="num">{{micros .Us}}</td>
-      </tr>
+  <dl class="split-sums">
+    <div><dt><i class="swatch split-query"></i>Database</dt><dd>{{if .Queries}}{{if eq (compactPtr .Queries) "0"}}<span class="muted">none</span>{{else}}{{with .QueryUs}}{{micros .}}{{end}} <small>{{compactPtr .Queries}} quer{{if eq (compactPtr .Queries) "1"}}y{{else}}ies{{end}}</small>{{end}}{{else}}<span class="muted">not monitored</span>{{end}}</dd></div>
+    <div><dt><i class="swatch split-call"></i>Calls to other services</dt><dd>{{if .Calls}}{{if eq (compactPtr .Calls) "0"}}<span class="muted">none</span>{{else}}{{with .CallUs}}{{micros .}}{{end}} <small>{{compactPtr .Calls}} call{{if ne (compactPtr .Calls) "1"}}s{{end}}</small>{{end}}{{else}}<span class="muted">not monitored</span>{{end}}</dd></div>
+    <div><dt><i class="swatch split-own"></i>{{template "split_own" .}}</dt><dd>{{micros .Own}}</dd></div>
+    <div><dt>Total</dt><dd>{{micros .Total}}</dd></div>
+  </dl>
+  <div class="timeline">
+    {{if .Ticks}}<div class="timeline-row timeline-ruler" aria-hidden="true">
+      <span class="timeline-name muted small">Step</span>
+      <span class="timeline-track"><svg><line class="timeline-axis" x1="0" x2="100%" y1="100%" y2="100%"></line>{{range .Ticks}}<line class="timeline-axis" x1="{{.X}}%" x2="{{.X}}%" y1="70%" y2="100%"></line><text x="{{.X}}%" y="50%"{{if .X}} text-anchor="middle"{{end}}>{{if .Us}}{{micros .Us}}{{else}}0{{end}}</text>{{end}}<line class="timeline-axis" x1="100%" x2="100%" y1="70%" y2="100%"></line><text class="timeline-end" x="100%" y="50%" text-anchor="end">{{micros .End}}</text></svg></span>
+      <span class="timeline-time muted small">Took</span>
+    </div>{{end}}
+    <ol>
+      {{range .Steps}}
+      <li class="timeline-row">
+        <div class="timeline-name">
+          {{if .More}}<span class="muted">{{compact .More}} more {{if eq .Kind "query"}}quer{{if eq .More 1}}y{{else}}ies{{end}}{{else}}call{{if ne .More 1}}s{{end}}{{end}}</span>
+          {{else if eq .Kind "query"}}<span class="split-sql mono" title="{{.SQL}}">{{template "sql_text" .SQL}}</span><span class="muted small">{{if gt .Times 1}}{{compact .Times}} times · {{end}}{{.Connection}}{{with .Origin}} · <span class="split-origin mono">{{.}}</span>{{end}}</span>
+          {{else if eq .Kind "call"}}<span><a class="mono split-call-name" href="/outgoing/{{.Host}}">{{.Method}} {{.Host}}{{.Path}}</a>{{if .Failed}} <span class="badge badge-off">{{if eq .Times 1}}Failed{{else}}{{compact .Failed}} failed{{end}}</span>{{end}}</span>{{if or (gt .Times 1) .Origin}}<span class="muted small">{{if gt .Times 1}}{{compact .Times}} times{{if .Origin}} · {{end}}{{end}}<span class="split-origin mono">{{.Origin}}</span></span>{{end}}
+          {{else}}<span>{{template "split_own" $.Split}}</span>{{if $.Split.Action}}<span class="split-origin mono">{{$.Split.ActionName}}</span>{{end}}{{end}}
+        </div>
+        <span class="timeline-track" aria-hidden="true"><svg>{{range $.Split.Ticks}}<line class="timeline-grid" x1="{{.X}}%" x2="{{.X}}%" y1="0" y2="100%"></line>{{end}}<line class="timeline-grid" x1="100%" x2="100%" y1="0" y2="100%"></line>{{if .W}}{{if .X}}<line class="timeline-break" x1="{{.X}}%" x2="{{.X}}%" y1="0" y2="50%"></line>{{end}}{{if and .EndX (lt .EndX 100.0)}}<line class="timeline-break" x1="{{.EndX}}%" x2="{{.EndX}}%" y1="50%" y2="100%"></line>{{end}}<rect class="split-{{.Kind}}" x="{{.X}}%" y="50%" width="{{.W}}%" height="26" rx="5"></rect>{{end}}</svg></span>
+        <span class="timeline-time">{{if not .Unknown}}{{micros .Us}}{{end}}</span>
+      </li>
       {{end}}
-      {{if and .MoreQueries .QueryParts}}<tr><td class="muted">{{compact .MoreQueries}} more</td><td class="hide-sm"></td><td class="num">{{micros .MoreQueryUs}}</td></tr>{{end}}
-    </tbody>
-    <tbody>
-      <tr class="split-head">
-        <th scope="row"><i class="swatch split-call"></i>Calls to other services{{with .Calls}}{{if ne (compactPtr .) "0"}}, {{compactPtr .}}{{end}}{{end}}</th>
-        <td class="hide-sm"></td>
-        <td class="num">{{if .Calls}}{{if eq (compactPtr .Calls) "0"}}<span class="muted">none</span>{{else}}{{with .CallUs}}{{micros .}}{{end}}{{end}}{{else}}<span class="muted">not monitored</span>{{end}}</td>
-      </tr>
-      {{range .CallParts}}
-      <tr>
-        <td><a class="mono split-call-name" href="/outgoing/{{.Host}}">{{.Method}} {{.Host}}{{.Path}}</a>{{if .Failed}} <span class="badge badge-off">{{if eq .Times 1}}Failed{{else}}{{compact .Failed}} failed{{end}}</span>{{end}}{{if gt .Times 1}}<span class="muted small">{{compact .Times}} times</span>{{end}}{{with .Origin}}<span class="split-origin mono only-sm">{{.}}</span>{{end}}</td>
-        <td class="mono hide-sm split-origin">{{.Origin}}</td>
-        <td class="num">{{micros .Us}}</td>
-      </tr>
-      {{end}}
-      {{if and .MoreCalls .CallParts}}<tr><td class="muted">{{compact .MoreCalls}} more</td><td class="hide-sm"></td><td class="num"></td></tr>{{end}}
-    </tbody>
-    <tbody>
-      <tr class="split-head">
-        <th scope="row"><i class="swatch split-own"></i>{{if and .Queries .Calls}}The app's own code{{else}}Everything else{{end}}</th>
-        <td class="hide-sm mono split-origin">{{if .Action}}{{.ActionName}}{{end}}</td>
-        <td class="num">{{micros .Own}}</td>
-      </tr>
-    </tbody>
-    <tfoot><tr class="split-head"><th scope="row">Total</th><td class="hide-sm"></td><td class="num">{{micros .Total}}</td></tr></tfoot>
-  </table>
-  <p class="muted small split-note">{{if and .Queries .Calls}}The app's own code is what the queries and calls leave, so it also holds cache, Redis, files and Laravel itself.{{else}}Turn on both query and outgoing monitoring in the app to see what is left for its own code.{{end}}{{if .Overlap}} Some calls ran at the same time, so together they took less than their times add up to.{{end}} Lines are looked up for calls and for queries that took 5 ms or more.</p>
+    </ol>
+  </div>
+  <p class="muted small split-note">Each block is as long as its step took and starts where the one before it ended. That isn't the order they ran in: the app sends how long each step took, not when it started. {{if and .Queries .Calls}}The app's own code is what the queries and calls leave, so it also holds cache, Redis, files and Laravel itself.{{else}}Turn on both query and outgoing monitoring in the app to see what is left for its own code.{{end}}{{if .Overlap}} Some calls ran at the same time, so their blocks overlap.{{end}} Lines are looked up for calls and for queries that took 5 ms or more.</p>
   {{else}}
   <div class="empty">
     <h2>No breakdown for this {{.Noun}}</h2>
@@ -55,6 +40,8 @@
   {{end}}
 </section>
 {{end}}
+
+{{define "split_own"}}{{if and .Queries .Calls}}The app's own code{{else}}Everything else{{end}}{{end}}
 
 {{/* A link from a slow query or call to the request or run it was part of.
      Takes a store.PartOf. */}}

@@ -1584,25 +1584,44 @@ a.row-text:focus-visible::after, .issue-name:focus-visible::after, .row-button:f
 
 /* ---- where a request's or job run's time went ---- */
 .split { margin-top: 1rem; }
-.split-bar { display: block; width: calc(100% - 2.2rem); height: 10px; margin: 1rem 1.1rem .4rem; border-radius: 999px; }
 rect.split-query { fill: var(--series-1); }
 rect.split-call { fill: var(--series-2); }
-rect.split-own { fill: var(--axis); }
+rect.split-own { fill: var(--muted); }
 .swatch.split-query { background: var(--series-1); }
 .swatch.split-call { background: var(--series-2); }
-.swatch.split-own { background: var(--axis); }
-.split-table { width: 100%; font-size: .8rem; }
-.split .split-table tr > * { padding: .45rem 1.1rem; border: 0; border-top: 1px solid var(--border); background: none; vertical-align: top; text-align: left; }
-.split .split-table tbody:first-of-type tr:first-child > * { border-top: 0; }
-.split .split-table tr > .num { width: 1%; text-align: right; white-space: nowrap; }
-.split .split-table tr > td.split-origin { width: 32%; }
-.split .split-table .split-head > * { color: var(--text); font-size: .82rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
-.split .split-table .split-head > .split-origin { color: var(--text-2); font-size: .75rem; font-weight: 400; }
-.split-head .swatch { margin-right: .55rem; }
-.split .split-table td:first-child { padding-left: 2.35rem; overflow-wrap: anywhere; }
-.split-table td:first-child > .small { display: block; }
+.swatch.split-own { background: var(--muted); }
+.split-sums { display: flex; flex-wrap: wrap; gap: .8rem 2.4rem; margin: 0; padding: .9rem 1.1rem; }
+.split-sums dt { color: var(--muted); font-size: .75rem; }
+.split-sums .swatch { margin-right: .45rem; }
+.split-sums dd { margin: .15rem 0 0; font-weight: 600; }
+.split-sums dd small, .split-sums dd .muted { color: var(--muted); font-weight: 400; }
+/* One row a step, like the tracks of a video editor: the name, then its block
+   on a ruler that all rows share. The blocks' places are SVG percentages. */
+.timeline { border-top: 1px solid var(--border); font-size: .8rem; }
+.timeline ol { list-style: none; margin: 0; padding: 0; }
+.timeline-row { display: grid; grid-template-columns: minmax(0, 36%) minmax(0, 1fr) 4.6rem; border-bottom: 1px solid var(--border); }
+.timeline-name { display: grid; gap: .15rem; align-content: center; min-height: 3.1rem; padding: .5rem 1.1rem; border-right: 1px solid var(--border); overflow-wrap: anywhere; }
+.timeline-track { position: relative; margin: 0 .8rem; }
+.timeline-track svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.timeline-track rect { transform: translateY(-13px); }
+.timeline-time { align-self: center; padding-right: 1.1rem; font-weight: 500; text-align: right; white-space: nowrap; }
+.timeline-ruler { background: var(--surface-2); }
+.timeline-ruler .timeline-name { min-height: 2.3rem; }
+.timeline-ruler text { fill: var(--muted); font-size: .7rem; }
+.timeline-ruler .timeline-end { fill: var(--text); font-weight: 600; }
+.timeline-ruler .timeline-time { font-weight: 400; }
+.timeline-axis { stroke: var(--axis); }
+.timeline-grid { stroke: var(--border); }
+.timeline-break { stroke: var(--text-2); stroke-dasharray: 3 3; }
 .split-sql { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: .75rem; font-variant-ligatures: none; }
 .split-call-name { font-size: .75rem; }
-.split-origin { color: var(--text-2); font-size: .75rem; overflow-wrap: anywhere; }
-@media (max-width: 640px) { .split-origin.only-sm { display: block; margin-top: .15rem; } }
+.split-origin { color: var(--text-2); font-size: .72rem; }
+@media (max-width: 760px) {
+  .timeline-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .timeline-name { min-height: 0; padding-bottom: .1rem; border-right: 0; }
+  .timeline-track { grid-row: 2; grid-column: 1 / -1; height: 38px; margin: 0 1.1rem; }
+  .timeline-time { align-self: start; padding-top: .5rem; }
+  .timeline-ruler .timeline-name, .timeline-ruler .timeline-time { display: none; }
+  .timeline-ruler .timeline-track { grid-row: 1; }
+}
 .split-note { margin: 0; padding: .7rem 1.1rem .9rem; }

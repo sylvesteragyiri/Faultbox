@@ -64,15 +64,15 @@ func TestWhereTheTimeWent(t *testing.T) {
 		}
 		return resp.Body
 	}
-	has("/requests/examples/1", "GET /invoices/{id}", "InvoiceController::show", "Database, 14 queries", "200 ms", "app/Http/Controllers/InvoiceController.php:42",
-		"12 times", "2 more", "Calls to other services, 1", "api.xero.com/v1/invoices/*", "app/Services/XeroService.php:88", "1.9 s", "The app's own code", "900 ms", "3 s",
-		`href="/outgoing/api.xero.com"`)
+	has("/requests/examples/1", "GET /invoices/{id}", "InvoiceController::show", "Database</dt>", "14 queries", "200 ms", "app/Http/Controllers/InvoiceController.php:42",
+		"12 times", "2 more queries", "Calls to other services</dt>", "1 call<", "api.xero.com/v1/invoices/*", "app/Services/XeroService.php:88", "1.9 s", "The app's own code", "900 ms", "3 s",
+		`href="/outgoing/api.xero.com"`, `<rect class="split-call" x="6.7%"`, `<rect class="split-own" x="70%"`, "not when it started")
 	// An older SDK: said, instead of zeros.
 	if old := has("/requests/examples/2", "GET /old-sdk", "No breakdown for this request", "SDK may be too old"); contains(old, "Database") {
 		t.Error("zeros for a request without a breakdown")
 	}
 	// Queries aren't monitored there: said too.
-	if run := has("/jobs/runs/1", "SyncInvoice", "Failed", "2 of 3", "not monitored", ">none<", "Everything else", "2 s"); contains(run, "own code</th>") {
+	if run := has("/jobs/runs/1", "SyncInvoice", "Failed", "2 of 3", "not monitored", ">none<", "Everything else", "2 s"); contains(run, "own code</dt>") {
 		t.Error("what is left isn't only the app's own code")
 	}
 
