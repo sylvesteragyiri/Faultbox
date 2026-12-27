@@ -344,8 +344,8 @@ func fullBreakdown() *store.TimeBreakdown {
 	b := &store.TimeBreakdown{Action: `App\Http\Controllers\RecordController@edit`, Queries: &n, QueryUs: &us, Calls: &n, CallUs: &us}
 	for i := range 5 {
 		b.Parts = append(b.Parts,
-			store.BreakdownPart{Kind: store.PartQuery, Connection: "mysql", SQL: strings.Repeat("select `a_column` ", 55), Times: 8, Us: us / 5, Origin: "app/Models/Record.php:42"},
-			store.BreakdownPart{Kind: store.PartCall, Method: "GET", Host: fmt.Sprintf("host%d.example.com", i), Path: "/v1/*", Times: 8, Us: us / 5, Origin: "app/Services/Api.php:88"})
+			store.BreakdownPart{Kind: store.PartQuery, Connection: "mysql", SQL: strings.Repeat("select `a_column` ", 55), Times: 8, Us: us / 5, StartUs: &us, Origin: "app/Models/Record.php:42"},
+			store.BreakdownPart{Kind: store.PartCall, Method: "GET", Host: fmt.Sprintf("host%d.example.com", i), Path: "/v1/*", Times: 8, Us: us / 5, StartUs: &us, Origin: "app/Services/Api.php:88"})
 	}
 	return b
 }

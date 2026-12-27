@@ -46,6 +46,11 @@ func TestSeededBreakdownsAreValid(t *testing.T) {
 				if ids[id] = true; *d.QueryUs+*d.CallUs > ms*1000 {
 					t.Fatalf("%s: parts of %d and %d µs in %d ms", p.name, *d.QueryUs, *d.CallUs, ms)
 				}
+				for _, part := range d.Parts {
+					if part.StartUs == nil || *part.StartUs+part.Us > ms*1000 {
+						t.Fatalf("%s: a part outside its %d ms: %+v", p.name, ms, part)
+					}
+				}
 			}
 			for _, s := range b.RequestSamples {
 				check(s.CorrelationID, *s.DurationMs, s.Breakdown)

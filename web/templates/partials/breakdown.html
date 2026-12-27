@@ -31,7 +31,7 @@
       {{end}}
     </ol>
   </div>
-  <p class="muted small split-note">Each block is as long as its step took and starts where the one before it ended. That isn't the order they ran in: the app sends how long each step took, not when it started. {{if and .Queries .Calls}}The app's own code is what the queries and calls leave, so it also holds cache, Redis, files and Laravel itself.{{else}}Turn on both query and outgoing monitoring in the app to see what is left for its own code.{{end}}{{if .Overlap}} Some calls ran at the same time, so their blocks overlap.{{end}} Lines are looked up for calls and for queries that took 5 ms or more.</p>
+  <p class="muted small split-note">Each block is as long as its step took and starts where the one before it ended{{if .Ordered}}, in the order they first ran. Repeats are one block, and the app's own code, which runs between the steps, comes last{{else if .Parts}}. That isn't the order they ran in: the app's Faultbox package is too old to send when each step started{{end}}. {{if and .Queries .Calls}}The app's own code is what the queries and calls leave, so it also holds cache, Redis, files and Laravel itself.{{else}}Turn on both query and outgoing monitoring in the app to see what is left for its own code.{{end}}{{if .Overlap}} Some calls ran at the same time, so their blocks overlap.{{end}} Lines are looked up for calls and for queries that took 5 ms or more.</p>
   {{else}}
   <div class="empty">
     <h2>No breakdown for this {{.Noun}}</h2>

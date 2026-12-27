@@ -19,6 +19,10 @@ func TestNewTimeSplit(t *testing.T) {
 	}, func(times, us int64) store.BreakdownPart {
 		return store.BreakdownPart{Kind: store.PartCall, Times: times, Us: us}
 	}
+	at := func(start int64, p store.BreakdownPart) store.BreakdownPart {
+		p.StartUs = &start
+		return p
+	}
 	// blocks gives each step's kind, how many it stands for, and its place.
 	blocks := func(s *timeSplit) string {
 		var out []string
@@ -42,6 +46,17 @@ func TestNewTimeSplit(t *testing.T) {
 		"calls at the same time overlap": {store.TimeBreakdown{Queries: n(0), QueryUs: n(0), Calls: n(5), CallUs: n(500_000),
 			Parts: []store.BreakdownPart{call(1, 400_000), call(1, 300_000), call(2, 700_000)}}, 1000,
 			"call+0 0-40, call+0 20-50, call+0 0-50, call+1 0-0, own+0 50-100", 500_000},
+		"in the order they started": {store.TimeBreakdown{Queries: n(4), QueryUs: n(300_000), Calls: n(2), CallUs: n(500_000),
+			Parts: []store.BreakdownPart{at(600_000, query(2, 200_000)), at(0, query(1, 50_000)), at(60_000, call(1, 400_000)), at(500_000, call(1, 100_000))}}, 1000,
+			"query+0 0-5, call+0 5-45, call+0 45-55, query+0 55-75, query+1 75-80, own+0 80-100", 200_000},
+		"calls of a pool start together and overlap": {store.TimeBreakdown{Queries: n(1), QueryUs: n(100_000), Calls: n(3), CallUs: n(400_000),
+			Parts: []store.BreakdownPart{at(0, query(1, 100_000)), at(150_000, call(1, 400_000)), at(150_000, call(1, 300_000)), at(200_000, call(1, 200_000))}}, 1000,
+			"query+0 0-10, call+0 10-50, call+0 10-40, call+0 15-35, own+0 50-100", 500_000},
+		"repeats at the same time overlap": {store.TimeBreakdown{Queries: n(1), QueryUs: n(100_000), Calls: n(5), CallUs: n(400_000),
+			Parts: []store.BreakdownPart{at(0, query(1, 100_000)), at(150_000, call(1, 300_000)), at(150_000, call(4, 900_000))}}, 1000,
+			"query+0 0-10, call+0 10-40, call+0 10-50, own+0 50-100", 500_000},
+		"one start missing": {store.TimeBreakdown{Queries: n(2), QueryUs: n(300_000), Parts: []store.BreakdownPart{at(500_000, query(1, 200_000)), query(1, 100_000)}}, 1000,
+			"query+0 0-20, query+0 20-30, own+0 30-100", 700_000},
 		"the shortest steps stay visible": {store.TimeBreakdown{Queries: n(1), QueryUs: n(10), Parts: []store.BreakdownPart{query(1, 10)}}, 1000,
 			"query+0 0-0, own+0 0-100", 999_990},
 		// The duration is rounded down, so the parts can add up to more.
@@ -50,7 +65,7 @@ func TestNewTimeSplit(t *testing.T) {
 		"0 ms": {store.TimeBreakdown{}, 0, "own+0 0-0", 0},
 	} {
 		s := newTimeSplit(&c.b, c.ms)
-		if got := blocks(s); got != c.want || s.Own != c.own || s.Overlap != strings.Contains(name, "overlap") {
+		if got := blocks(s); got != c.want || s.Own != c.own || s.Overlap != strings.Contains(name, "overlap") || s.Ordered != (len(c.b.Parts) > 0 && c.b.Parts[len(c.b.Parts)-1].StartUs != nil) {
 			t.Errorf("%s: %s, own %d, overlap %v", name, got, s.Own, s.Overlap)
 		}
 	}

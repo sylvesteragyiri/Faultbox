@@ -29,7 +29,7 @@ Open an example to see what that one request spent its time on:
 - **Calls to other services:** the same, for calls made with Laravel's HTTP client. Calls made at the same time count once.
 - **The app's own code:** what is left. It also holds cache, Redis, files and Laravel itself.
 
-A timeline from 0 to the total time shows each step as a block, as long as the step took. Each block starts where the one before it ended, so together they fill the whole time. They are not in the order they ran: the app sends how long each step took, not when it started.
+A timeline from 0 to the total time shows each step as a block, as long as the step took. Each block starts where the one before it ended, so together they fill the whole time. They are in the order they first ran. Repeats are one block, and the app's own code, which really runs between the steps, comes last. An older version of the app's Faultbox package doesn't send when each step started: then the slowest queries come first, and the page says so.
 
 The slowest five queries and calls are listed with how often they ran and the file and line in your app that made them. A query's line is shown when it took 5 ms or more. The page also names the controller, and links to an issue when the same request raised one.
 

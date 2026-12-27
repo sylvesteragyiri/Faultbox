@@ -33,12 +33,15 @@ func (v *telemetryValidator) breakdown(field string, b *store.TimeBreakdown) *st
 	out.Parts = make([]store.BreakdownPart, len(b.Parts))
 	for i, p := range b.Parts {
 		at := func(f string) string { return fmt.Sprintf("%s.parts[%d].%s", field, i, f) }
-		clean := store.BreakdownPart{Kind: p.Kind, Times: p.Times, Us: p.Us, Origin: v.origin(at("origin"), p.Origin)}
+		clean := store.BreakdownPart{Kind: p.Kind, Times: p.Times, Us: p.Us, StartUs: p.StartUs, Origin: v.origin(at("origin"), p.Origin)}
 		if p.Times < 1 || p.Times > maxQueryCount {
 			v.fail(at("times"), "must be from 1 to %d", maxQueryCount)
 		}
 		if p.Us < 0 || p.Us > maxQueryUs {
 			v.fail(at("us"), "must be from 0 to %d", maxQueryUs)
+		}
+		if p.StartUs != nil && (*p.StartUs < 0 || *p.StartUs > maxQueryUs) {
+			v.fail(at("start_us"), "must be from 0 to %d", maxQueryUs)
 		}
 		switch p.Kind {
 		case store.PartQuery:

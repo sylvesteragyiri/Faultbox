@@ -33,6 +33,9 @@ type BreakdownPart struct {
 	Times  int64  `json:"times"`
 	Us     int64  `json:"us"`               // of every repeat together
 	Origin string `json:"origin,omitempty"` // app/Services/XeroService.php:88
+	// StartUs is when it first started, counted from the first step of the
+	// request or run. An older SDK doesn't send it.
+	StartUs *int64 `json:"start_us,omitempty"`
 	// Of a query.
 	Connection string `json:"connection,omitempty"`
 	SQL        string `json:"sql,omitempty"` // without its values

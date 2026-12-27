@@ -1,8 +1,11 @@
 package dashboard
 
 import (
+	"cmp"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,19 +21,22 @@ type timeSplit struct {
 	Total int64 // of the request or run
 	// Own is what the queries and calls leave.
 	Own   int64
-	Steps []timeStep // the slowest queries, then the slowest calls, then the rest
+	Steps []timeStep // the listed queries and calls, then the rest
 	Ticks []timeTick // of the timeline's ruler, from 0
 	End   int64      // the time at the ruler's end
 	// Overlap is set when calls ran at the same time, so that the listed
 	// ones add up to more than they took.
 	Overlap bool
+	// Ordered is set when the steps are in the order they first started.
+	// Otherwise the slowest queries come first, then the slowest calls.
+	Ordered bool
 }
 
 // partOwn is the kind of the step that is left; see also store.PartQuery.
 const partOwn = "own"
 
-// timeStep is one block of the timeline. Blocks follow each other: when each
-// one started isn't known, only how long it took.
+// timeStep is one block of the timeline. Blocks follow each other: repeats
+// are one block, and the app's own code between them is the last one.
 type timeStep struct {
 	store.BreakdownPart       // only Kind and Us are set for the two below
 	More                int64 // queries or calls that aren't listed, together
@@ -54,7 +60,7 @@ func newTimeSplit(b *store.TimeBreakdown, durationMs int64) *timeSplit {
 		return nil
 	}
 	s := &timeSplit{TimeBreakdown: *b, Total: durationMs * 1000}
-	var queries, calls []timeStep
+	var queries, calls, moreQ, moreC []timeStep
 	var moreQueries, moreCalls, queryUs, callUs int64
 	if b.Queries != nil && b.QueryUs != nil {
 		moreQueries, queryUs = *b.Queries, *b.QueryUs
@@ -63,7 +69,9 @@ func newTimeSplit(b *store.TimeBreakdown, durationMs int64) *timeSplit {
 		moreCalls, callUs = *b.Calls, *b.CallUs
 	}
 	moreQueryUs, moreCallUs := queryUs, callUs
+	s.Ordered = len(b.Parts) > 0
 	for _, p := range b.Parts {
+		s.Ordered = s.Ordered && p.StartUs != nil
 		if p.Kind == store.PartQuery {
 			queries = append(queries, timeStep{BreakdownPart: p})
 			moreQueries, moreQueryUs = moreQueries-p.Times, moreQueryUs-p.Us
@@ -74,19 +82,25 @@ func newTimeSplit(b *store.TimeBreakdown, durationMs int64) *timeSplit {
 	}
 	s.Overlap = moreCallUs < -callUs/20 // more than rounding
 	if moreQueries > 0 {
-		queries = append(queries, timeStep{BreakdownPart: store.BreakdownPart{Kind: store.PartQuery, Us: max(0, moreQueryUs)}, More: moreQueries})
+		moreQ = append(moreQ, timeStep{BreakdownPart: store.BreakdownPart{Kind: store.PartQuery, Us: max(0, moreQueryUs)}, More: moreQueries})
 	}
 	if moreCalls > 0 {
-		calls = append(calls, timeStep{BreakdownPart: store.BreakdownPart{Kind: store.PartCall, Us: max(0, moreCallUs)}, More: moreCalls, Unknown: moreCallUs <= 0})
+		moreC = append(moreC, timeStep{BreakdownPart: store.BreakdownPart{Kind: store.PartCall, Us: max(0, moreCallUs)}, More: moreCalls, Unknown: moreCallUs <= 0})
 	}
 	s.Own = max(0, s.Total-queryUs-callUs)
 
 	// The duration is rounded down to a millisecond, so the parts of a very
 	// short one can add up to a little more.
 	s.End = max(s.Total, queryUs+callUs)
-	s.place(queries, 0, queryUs)
-	s.place(calls, queryUs, callUs)
-	s.place([]timeStep{{BreakdownPart: store.BreakdownPart{Kind: partOwn, Us: s.Own}}}, queryUs+callUs, s.Own)
+	if s.Ordered {
+		s.Steps = slices.Concat(queries, calls)
+		slices.SortStableFunc(s.Steps, func(x, y timeStep) int { return cmp.Compare(*x.StartUs, *y.StartUs) })
+		s.Steps = slices.Concat(s.Steps, moreQ, moreC) // when these started isn't known
+	} else {
+		s.Steps = slices.Concat(queries, moreQ, calls, moreC)
+	}
+	s.Steps = append(s.Steps, timeStep{BreakdownPart: store.BreakdownPart{Kind: partOwn, Us: s.Own}})
+	s.place(map[string]int64{store.PartQuery: queryUs, store.PartCall: callUs, partOwn: s.Own})
 	if s.End > 0 {
 		for step, us := tickStep(s.End), int64(0); us == 0 || us*100 <= s.End*85; us += step { // the end has its own label
 			s.Ticks = append(s.Ticks, timeTick{X: s.percent(us), Us: us})
@@ -95,23 +109,48 @@ func newTimeSplit(b *store.TimeBreakdown, durationMs int64) *timeSplit {
 	return s
 }
 
-// place adds steps one after the other from a time on. They took no longer
-// than total together, so those that ran at the same time share its end.
-func (s *timeSplit) place(steps []timeStep, from, total int64) {
-	at := int64(0)
-	for _, step := range steps {
-		if us := min(step.Us, total); us > 0 && s.End > 0 {
-			start := min(at, total-us)
-			at = start + us
-			step.X, step.EndX = s.percent(from+start), s.percent(from+at)
+// place gives each step its block, one after the other. left is the time of
+// each kind that is still to be placed: once calls that ran at the same time
+// have used it up, the next ones share its end.
+func (s *timeSplit) place(left map[string]int64) {
+	if s.End == 0 {
+		return
+	}
+	total := maps.Clone(left)
+	var (
+		at     int64     // the end of the blocks so far
+		call   *timeStep // the last call, if it ran once and its start is known
+		callAt int64     // where its block starts
+	)
+	for i := range s.Steps {
+		step := &s.Steps[i]
+		us := min(step.Us, left[step.Kind])
+		start, end := at, at+us
+		if us < step.Us {
+			start = max(0, end-min(step.Us, total[step.Kind]))
+		}
+		if s.Ordered && step.Kind == store.PartCall && step.Times == 1 {
+			if call != nil && *step.StartUs < *call.StartUs+call.Us { // started during the last one
+				start = min(at, callAt+*step.StartUs-*call.StartUs)
+				end = start + step.Us
+			}
+			call, callAt = step, start
+		}
+		if step.Us > 0 {
+			step.X, step.EndX = s.percent(start), s.percent(end)
 			step.W = round1(max(minStepWidth, step.EndX-step.X))
 			step.X = round1(min(step.X, 100-step.W))
 		}
-		s.Steps = append(s.Steps, step)
+		left[step.Kind] -= min(left[step.Kind], max(0, end-at))
+		at = max(at, end)
 	}
 }
 
-func (s *timeSplit) percent(us int64) float64 { return round1(100 * float64(us) / float64(s.End)) }
+// percent is a time's place on the timeline. Times are rounded, so a block
+// could end just past it.
+func (s *timeSplit) percent(us int64) float64 {
+	return min(100, round1(100*float64(us)/float64(s.End)))
+}
 
 // tickStep is a round time that divides a timeline into at most five.
 func tickStep(us int64) int64 {

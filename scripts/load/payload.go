@@ -247,8 +247,8 @@ func exampleBreakdown(ms int64) *store.TimeBreakdown {
 	b := &store.TimeBreakdown{Action: `App\Http\Controllers\OrderController@show`, Queries: &n, QueryUs: &us, Calls: &n, CallUs: &us}
 	for i := range 5 {
 		b.Parts = append(b.Parts,
-			store.BreakdownPart{Kind: store.PartQuery, Connection: "mysql", SQL: fmt.Sprintf("select * from `orders` inner join `customers` on `customers`.`id` = `orders`.`customer_id` where `orders`.`column_%c` = ? order by `orders`.`created_at` desc limit ?", 'a'+i), Times: 8, Us: us / 5, Origin: "app/Http/Controllers/OrderController.php:42"},
-			store.BreakdownPart{Kind: store.PartCall, Method: "GET", Host: fmt.Sprintf("service%d.example.com", i), Path: "/v1/orders/*", Times: 8, Us: us / 5, Origin: "app/Services/OrderService.php:88"})
+			store.BreakdownPart{Kind: store.PartQuery, Connection: "mysql", SQL: fmt.Sprintf("select * from `orders` inner join `customers` on `customers`.`id` = `orders`.`customer_id` where `orders`.`column_%c` = ? order by `orders`.`created_at` desc limit ?", 'a'+i), Times: 8, Us: us / 5, StartUs: &us, Origin: "app/Http/Controllers/OrderController.php:42"},
+			store.BreakdownPart{Kind: store.PartCall, Method: "GET", Host: fmt.Sprintf("service%d.example.com", i), Path: "/v1/orders/*", Times: 8, Us: us / 5, StartUs: &us, Origin: "app/Services/OrderService.php:88"})
 	}
 	return b
 }

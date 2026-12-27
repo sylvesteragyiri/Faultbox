@@ -20,8 +20,8 @@ func breakdownPayload(route string) map[string]any {
 	sample["breakdown"] = map[string]any{
 		"action": `App\Http\Controllers\InvoiceController@show`, "queries": 14, "query_us": 200_000, "calls": 1, "call_us": 1_900_000,
 		"parts": []any{
-			map[string]any{"kind": "query", "connection": "mysql", "sql": "select * from `lines` where `id` = ?", "times": 12, "us": 180_000, "origin": "app/Http/Controllers/InvoiceController.php:42"},
-			map[string]any{"kind": "call", "method": "GET", "host": "api.xero.com", "path": "/v1/invoices/*", "times": 1, "us": 1_900_000, "failed": 1, "origin": "app/Services/XeroService.php:88"},
+			map[string]any{"kind": "query", "connection": "mysql", "sql": "select * from `lines` where `id` = ?", "times": 12, "us": 180_000, "start_us": 1_950_000, "origin": "app/Http/Controllers/InvoiceController.php:42"},
+			map[string]any{"kind": "call", "method": "GET", "host": "api.xero.com", "path": "/v1/invoices/*", "times": 1, "us": 1_900_000, "start_us": 0, "failed": 1, "origin": "app/Services/XeroService.php:88"},
 		},
 	}
 	p["jobs"] = []any{map[string]any{
@@ -48,6 +48,18 @@ func TestWhereTheTimeWent(t *testing.T) {
 	if resp := a.Post(telemetryPath, key, testutil.MustJSON(t, requestsPayload("GET", "/old-sdk"))); resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("%d %s", resp.StatusCode, resp.Body)
 	}
+	unordered := breakdownPayload("/no-starts") // an SDK that doesn't send when steps started
+	delete(unordered, "jobs")
+	delete(unordered, "outgoing")
+	delete(unordered, "outgoing_samples")
+	sample := unordered["request_samples"].([]any)[0].(map[string]any)
+	sample["correlation_id"] = "req-43"
+	for _, part := range sample["breakdown"].(map[string]any)["parts"].([]any) {
+		delete(part.(map[string]any), "start_us")
+	}
+	if resp := a.Post(telemetryPath, key, testutil.MustJSON(t, unordered)); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("%d %s", resp.StatusCode, resp.Body)
+	}
 	a.Get("/requests/examples/1") // needs a login
 	a.LoginAdmin()
 
@@ -66,7 +78,10 @@ func TestWhereTheTimeWent(t *testing.T) {
 	}
 	has("/requests/examples/1", "GET /invoices/{id}", "InvoiceController::show", "Database</dt>", "14 queries", "200 ms", "app/Http/Controllers/InvoiceController.php:42",
 		"12 times", "2 more queries", "Calls to other services</dt>", "1 call<", "api.xero.com/v1/invoices/*", "app/Services/XeroService.php:88", "1.9 s", "The app's own code", "900 ms", "3 s",
-		`href="/outgoing/api.xero.com"`, `<rect class="split-call" x="6.7%"`, `<rect class="split-own" x="70%"`, "not when it started")
+		`href="/outgoing/api.xero.com"`, `<rect class="split-call" x="0%"`, `<rect class="split-query" x="63.3%"`, `<rect class="split-own" x="70%"`, "in the order they first ran")
+	if older := has("/requests/examples/3", `<rect class="split-query" x="0%"`, "isn't the order they ran in"); contains(older, "in the order they first ran") {
+		t.Error("an order that isn't known")
+	}
 	// An older SDK: said, instead of zeros.
 	if old := has("/requests/examples/2", "GET /old-sdk", "No breakdown for this request", "SDK may be too old"); contains(old, "Database") {
 		t.Error("zeros for a request without a breakdown")

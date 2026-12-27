@@ -129,6 +129,7 @@ func addBreakdowns(b *ingest.TelemetryBatch, pi int, rng *rand.Rand) {
 		}
 	}
 	for _, e := range list {
+		e.order()
 		slices.SortStableFunc(e.b.Parts, func(x, y store.BreakdownPart) int {
 			if x.Kind != y.Kind {
 				return strings.Compare(y.Kind, x.Kind) // queries first
@@ -174,6 +175,28 @@ func (e *execution) breakdown(pi int, rng *rand.Rand) {
 			e.b.Parts[i].Us = e.b.Parts[i].Us * room / spent
 		}
 		e.total()
+	}
+}
+
+// order says when each part started: what is read first, then the calls, then
+// what is written, with the app's own code spread between them.
+func (e *execution) order() {
+	phase := func(p store.BreakdownPart) int {
+		switch {
+		case p.Kind == store.PartCall:
+			return 1
+		case strings.HasPrefix(p.SQL, "select"):
+			return 0
+		}
+		return 2
+	}
+	slices.SortStableFunc(e.b.Parts, func(x, y store.BreakdownPart) int { return phase(x) - phase(y) })
+	gap := (e.us - *e.b.QueryUs - *e.b.CallUs) / int64(len(e.b.Parts)+1)
+	at := int64(0)
+	for i := range e.b.Parts {
+		start := at
+		e.b.Parts[i].StartUs = &start
+		at += e.b.Parts[i].Us + gap
 	}
 }
 

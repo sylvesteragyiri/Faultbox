@@ -14,8 +14,8 @@ func breakdown(mod func(*store.TimeBreakdown)) *store.TimeBreakdown {
 	b := &store.TimeBreakdown{
 		Action: `App\Http\Controllers\InvoiceController@show`, Queries: n(14), QueryUs: n(200_000), Calls: n(1), CallUs: n(300_000),
 		Parts: []store.BreakdownPart{
-			{Kind: "query", Connection: "mysql", SQL: "select * from invoices where id = ?", Times: 14, Us: 200_000, Origin: "app/Http/Controllers/InvoiceController.php:42"},
-			{Kind: "call", Method: "GET", Host: "api.xero.com", Path: "/v1/invoices/*", Times: 1, Us: 300_000, Failed: 1, Origin: "app/Services/XeroService.php:88"},
+			{Kind: "query", Connection: "mysql", SQL: "select * from invoices where id = ?", Times: 14, Us: 200_000, StartUs: n(0), Origin: "app/Http/Controllers/InvoiceController.php:42"},
+			{Kind: "call", Method: "GET", Host: "api.xero.com", Path: "/v1/invoices/*", Times: 1, Us: 300_000, StartUs: n(150_000), Failed: 1, Origin: "app/Services/XeroService.php:88"},
 		},
 	}
 	if mod != nil {
@@ -44,7 +44,7 @@ func TestValidateBreakdowns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := out.RequestSamples; s[0].Breakdown != nil || *s[1].Breakdown.Queries != 14 || s[1].Breakdown.Parts[1].Origin != "app/Services/XeroService.php:88" || s[2].Breakdown.Queries != nil {
+	if s := out.RequestSamples; s[0].Breakdown != nil || *s[1].Breakdown.Queries != 14 || s[1].Breakdown.Parts[1].Origin != "app/Services/XeroService.php:88" || *s[1].Breakdown.Parts[1].StartUs != 150_000 || s[2].Breakdown.Queries != nil {
 		t.Errorf("samples = %+v", s)
 	}
 	stored, _ := json.Marshal(out.RequestSamples[3].Breakdown)
@@ -66,6 +66,8 @@ func TestInvalidBreakdownsAreRefused(t *testing.T) {
 		"parts[0].kind":       func(d *store.TimeBreakdown) { d.Parts[0].Kind = "function" },
 		"parts[0].times":      func(d *store.TimeBreakdown) { d.Parts[0].Times = 0 },
 		"parts[0].us":         func(d *store.TimeBreakdown) { d.Parts[0].Us = -1 },
+		"parts[0].start_us":   func(d *store.TimeBreakdown) { *d.Parts[0].StartUs = -1 },
+		"parts[1].start_us":   func(d *store.TimeBreakdown) { *d.Parts[1].StartUs = 1 << 60 },
 		"parts[0].sql":        func(d *store.TimeBreakdown) { d.Parts[0].SQL = "" },
 		"parts[0].origin":     func(d *store.TimeBreakdown) { d.Parts[0].Origin = "/etc/hunter2" },
 		"parts[1].host":       func(d *store.TimeBreakdown) { d.Parts[1].Host = "user:hunter2@example.com" },
