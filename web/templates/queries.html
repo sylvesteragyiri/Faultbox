@@ -39,7 +39,8 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else}}No requests, jobs or commands in this period.{{end}}</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Sources)}}The first {{len .Sources}} of {{.Total}}; search to find others. {{end}}{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}Runs without any query aren't counted.</p>
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" "requests and jobs")}}
+  <p class="muted small table-foot">{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}Runs without any query aren't counted.</p>
 {{else}}
   {{if .Shapes}}{{$project := not .ScopeName}}
   <table class="row-table">
@@ -60,7 +61,8 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else if $f.Repeated}}No request, job or command repeated a query many times in this period.{{else}}No queries in this period.{{end}}</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Shapes)}}The first {{len .Shapes}} of {{.Total}} queries; search to find others. {{end}}{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}Queries that differ only in their values are counted as one.</p>
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" "queries")}}
+  <p class="muted small table-foot">{{with .TablesFrom}}Totalled per day, so this table covers everything since {{datetime .}}. {{end}}Queries that differ only in their values are counted as one.</p>
 {{end}}
 </div>
 {{else if $f.Connection}}

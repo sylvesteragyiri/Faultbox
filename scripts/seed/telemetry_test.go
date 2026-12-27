@@ -96,11 +96,6 @@ func TestSeededRequestsAreValid(t *testing.T) {
 			}
 		}
 	}
-	admin := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production"}
-	addRequests(admin, adminRequests(), rng, now.Add(-5*time.Hour).Truncate(time.Hour), now, 100, normal)
-	if valid, err := ingest.ValidateTelemetry(admin, projects[0].envs, now); err != nil || len(valid.Requests) <= 100 {
-		t.Errorf("the admin routes should fill more than two pages of 50: %d, %v", len(admin.Requests), err)
-	}
 	b := &ingest.TelemetryBatch{}
 	addRequests(b, requestsFor[0], rng, now.Add(-100*time.Hour).Truncate(time.Hour), now, 1, normal)
 	if len(b.Requests) == 0 || len(b.RequestMinutes) != 0 {
@@ -122,7 +117,7 @@ func TestSeededQueriesAreValid(t *testing.T) {
 		}
 		for _, hour := range []time.Time{now.Add(-5 * time.Hour).Truncate(time.Hour), now.Truncate(time.Hour)} {
 			b := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production"}
-			addQueries(b, pi, rng, hour, now, 3)
+			addQueries(b, pi, queriesFor[pi], rng, hour, now, 3)
 			valid, err := ingest.ValidateTelemetry(b, projects[pi].envs, hour.Add(2*time.Hour))
 			if err != nil {
 				t.Fatalf("%s: %v", projects[pi].name, err)

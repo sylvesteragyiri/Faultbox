@@ -63,7 +63,7 @@ type jobRunForm struct {
 	Kind    string
 	Outcome string
 	Since   string // a runRanges key, or "" for any time
-	Page    int
+	Page    int    // of the per-class table or the attempts
 	Q       string // the per-class table's search
 	sortOrder
 }
@@ -96,8 +96,7 @@ func parseJobRunForm(r *http.Request, days int) jobRunForm {
 	if _, ok := runRanges[f.Since]; !ok {
 		f.Since = ""
 	}
-	f.Page, _ = strconv.Atoi(q.Get("page"))
-	f.Page = max(1, f.Page)
+	f.Page = parsePage(q)
 	// Attempt filters only exist on the attempts tab, so a URL with one
 	// (an older link, or ?outcome=failed typed by hand) opens it.
 	switch view := q.Get("view"); view {
@@ -105,7 +104,7 @@ func parseJobRunForm(r *http.Request, days int) jobRunForm {
 		f.View = view
 	default:
 		f.View = jobsViewClasses
-		if f.Filtered() || f.Page > 1 {
+		if f.Filtered() {
 			f.View = jobsViewAttempts
 		}
 	}
@@ -162,7 +161,7 @@ func (f jobRunForm) url() string {
 	return "/jobs"
 }
 
-// PageURL links to another page of the same runs.
+// PageURL links to another page of the same jobs or runs.
 func (f jobRunForm) PageURL(page int) string { f.Page = page; return f.url() }
 
 // JobURL opens the attempts tab filtered to one job class and queue.
@@ -194,8 +193,11 @@ func (f jobRunForm) Path() string { return "/jobs" }
 func (f jobRunForm) Columns() []sortColumn { return jobColumns }
 
 // SortURL orders the per-class table by a column, or reverses it if it
-// already is.
-func (f jobRunForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
+// already is, from the first page.
+func (f jobRunForm) SortURL(c sortColumn) string {
+	f.sortOrder, f.Page = f.by(c), 1
+	return f.url()
+}
 
 // Hidden lists the state the search form must carry along.
 func (f jobRunForm) Hidden() map[string]string {
@@ -365,7 +367,10 @@ func (h *Handler) jobsTab(ctx context.Context, form jobRunForm, sc store.Telemet
 	default:
 		return nil
 	}
-	stats, total, err := h.store.JobRunStats(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
+	stats, pager, err := loadPage(&form.Page, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit},
+		func(q store.StatsQuery) ([]store.JobRunStat, int, error) {
+			return h.store.JobRunStats(ctx, sc, days, q)
+		})
 	if err != nil {
 		return err
 	}
@@ -374,7 +379,7 @@ func (h *Handler) jobsTab(ctx context.Context, form jobRunForm, sc store.Telemet
 		return err
 	}
 	data["Failed"] = failed
-	data["Stats"], data["Total"] = stats, total
+	data["Form"], data["Stats"], data["Total"], data["Pager"] = form, stats, pager.Total, pager
 	data["OtherName"] = store.JobOtherName
 	return nil
 }

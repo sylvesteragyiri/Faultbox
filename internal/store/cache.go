@@ -174,10 +174,10 @@ func (s *Store) CacheStats(ctx context.Context, sc TelemetryScope, days int, nam
 		args = append(args, name)
 	}
 	match, args := q.search(args, "key", "store")
-	args = append(args, q.Limit)
+	args = append(args, q.Limit, q.Offset)
 	const statsSelect = `SELECT COUNT(*) OVER (), store, key, MAX(last_at), ` + cacheSums + ` FROM app_cache_daily_counts`
 	query := statsSelect + where + match + //nolint:gosec // G202: built from constants
-		` GROUP BY store, key ORDER BY ` + q.order(cacheOrders, SortFailing) + `, ` + cacheOperations + ` DESC, store, key LIMIT ?`
+		` GROUP BY store, key ORDER BY ` + q.order(cacheOrders, SortFailing) + `, ` + cacheOperations + ` DESC, store, key LIMIT ? OFFSET ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

@@ -481,14 +481,14 @@ var jobOrders = map[StatsSort]string{
 func (s *Store) JobRunStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]JobRunStat, int, error) {
 	where, args := sc.where("day", s.firstDay(days))
 	match, args := q.search(args, "job_name", "queue_name")
-	args = append(args, q.Limit)
+	args = append(args, q.Limit, q.Offset)
 	// The last outcome and kind come from the row with the latest run: the
 	// zero-padded time sorts as text, so MAX picks that row's suffix.
 	query := `SELECT COUNT(*) OVER (), job_name, queue_name, connection_name, MAX(last_run_at), ` + jobTotalsSelect + `, ` + //nolint:gosec // G202: built from constants
 		`SUBSTR(MAX(printf('%015d', last_run_at) || last_outcome || ' ' || kind), 16)
 	  FROM queue_job_daily_counts` + where + match +
 		` GROUP BY job_name, queue_name, connection_name
-	   ORDER BY ` + q.order(jobOrders, SortFailing) + `, SUM(released) DESC, SUM(runs) DESC, job_name, queue_name, connection_name LIMIT ?`
+	   ORDER BY ` + q.order(jobOrders, SortFailing) + `, SUM(released) DESC, SUM(runs) DESC, job_name, queue_name, connection_name LIMIT ? OFFSET ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

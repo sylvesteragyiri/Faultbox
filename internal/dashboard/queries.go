@@ -72,8 +72,7 @@ func parseQueryForm(r *http.Request, shape int64) queryForm {
 	if !slices.Contains(store.QueryKinds, f.Kind) {
 		f.Kind = ""
 	}
-	f.Page, _ = strconv.Atoi(q.Get("page"))
-	f.Page = max(1, f.Page)
+	f.Page = parsePage(q)
 	return f
 }
 
@@ -94,13 +93,11 @@ func (f queryForm) url() string {
 	switch {
 	case f.Shape == 0 && f.Q != "":
 		v.Set("q", f.Q)
-	case f.Shape > 0:
-		if f.Kind != "" {
-			v.Set("kind", f.Kind)
-		}
-		if f.Page > 1 {
-			v.Set("page", strconv.Itoa(f.Page))
-		}
+	case f.Shape > 0 && f.Kind != "":
+		v.Set("kind", f.Kind)
+	}
+	if f.Page > 1 {
+		v.Set("page", strconv.Itoa(f.Page))
 	}
 	if enc := v.Encode(); enc != "" {
 		return f.Path() + "?" + enc
@@ -163,20 +160,24 @@ func (f queryForm) ShapeURL(id int64) string {
 // ListURL goes back to every query over the same range.
 func (f queryForm) ListURL() string { return queryForm{Range: f.Range}.url() }
 
-// PageURL links to another page of the same examples.
+// PageURL links to another page of the same table or examples.
 func (f queryForm) PageURL(page int) string { f.Page = page; return f.url() }
 
 // ClearURL drops the examples' filter.
 func (f queryForm) ClearURL() string { return f.ShapeURL(f.Shape) }
 
 // ConnectionURL shows one connection's queries, or every one's.
-func (f queryForm) ConnectionURL(name string) string { f.Connection = name; return f.url() }
+func (f queryForm) ConnectionURL(name string) string { f.Connection, f.Page = name, 1; return f.url() }
 
 // RepeatedURL turns the filter on possible N+1s on or off.
-func (f queryForm) RepeatedURL() string { f.Repeated = !f.Repeated; return f.url() }
+func (f queryForm) RepeatedURL() string { f.Repeated, f.Page = !f.Repeated, 1; return f.url() }
 
-// SortURL orders the table by a column, or reverses it if it already is.
-func (f queryForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
+// SortURL orders the table by a column, or reverses it if it already is, from
+// the first page.
+func (f queryForm) SortURL(c sortColumn) string {
+	f.sortOrder, f.Page = f.by(c), 1
+	return f.url()
+}
 
 // Columns lists the shown table's columns.
 func (f queryForm) Columns() []sortColumn {
@@ -222,7 +223,6 @@ func (h *Handler) queriesPage(w http.ResponseWriter, r *http.Request) {
 	form := parseQueryForm(r, 0)
 	data := map[string]any{
 		"Form":       form,
-		"Limit":      statsLimit,
 		"Other":      store.QueryOther,
 		"ShapeCap":   store.QueryShapeCap,
 		"SourceCap":  store.QuerySourceCap,
@@ -238,21 +238,22 @@ func (h *Handler) queriesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if summary.Queries > 0 {
 		window := form.Range.Window
-		q := store.QueryList{
-			StatsQuery: store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit},
-			Connection: form.Connection, Repeated: form.Repeated,
-		}
-		var total int
+		q := store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit}
+		var pager tablePager
 		if form.View == queriesViewSources {
-			data["Sources"], total, err = h.store.QuerySources(r.Context(), sc, window, q)
+			data["Sources"], pager, err = loadPage(&form.Page, q, func(q store.StatsQuery) ([]store.QuerySourceStat, int, error) {
+				return h.store.QuerySources(r.Context(), sc, window, store.QueryList{StatsQuery: q})
+			})
 		} else {
-			data["Shapes"], total, err = h.store.QueryShapes(r.Context(), sc, window, q)
+			data["Shapes"], pager, err = loadPage(&form.Page, q, func(q store.StatsQuery) ([]store.QueryShapeStat, int, error) {
+				return h.store.QueryShapes(r.Context(), sc, window, store.QueryList{StatsQuery: q, Connection: form.Connection, Repeated: form.Repeated})
+			})
 		}
 		if err != nil {
 			h.serverError(w, err)
 			return
 		}
-		data["Total"] = total
+		data["Form"], data["Total"], data["Pager"] = form, pager.Total, pager
 		if window.Recent > 0 {
 			data["TablesFrom"] = window.RoutesFrom(time.Now())
 		}

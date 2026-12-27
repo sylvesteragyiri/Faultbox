@@ -57,26 +57,6 @@ var requestsFor = [][]requestSpec{
 	},
 }
 
-// adminRequests are the Shop API's back office: many routes with few requests
-// each, so that the routes table has more than one page.
-func adminRequests() []requestSpec {
-	var out []requestSpec
-	for i, name := range []string{"addresses", "audits", "banners", "brands", "categories", "coupons", "customers", "exports", "payouts", "products",
-		"refunds", "reviews", "roles", "shipments", "suppliers", "taxes", "warehouses"} {
-		all, one := "/admin/"+name, "/admin/"+name+"/{id}"
-		busy := 0.2 + float64(i%5)*0.15
-		out = append(out,
-			requestSpec{route: "GET " + all, perHour: busy * 2, durationMs: 180},
-			requestSpec{route: "GET " + one, perHour: busy, durationMs: 90, clientRate: 0.02},
-			requestSpec{route: "GET " + all + "/export", perHour: busy / 4, durationMs: 900, failRate: 0.02},
-			requestSpec{route: "POST " + all, perHour: busy / 2, durationMs: 210, clientRate: 0.1},
-			requestSpec{route: "PUT " + one, perHour: busy / 2, durationMs: 160, clientRate: 0.06},
-			requestSpec{route: "DELETE " + one, perHour: busy / 5, durationMs: 70, clientRate: 0.03},
-		)
-	}
-	return out
-}
-
 // incidentRoute fails during the Shop API's incident (telemetryFor).
 const incidentRoute = "POST /checkout"
 

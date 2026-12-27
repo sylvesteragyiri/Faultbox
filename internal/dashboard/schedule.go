@@ -45,7 +45,7 @@ type scheduleForm struct {
 	Task   int64 // 0 for any
 	Status string
 	Since  string // a runRanges key, or "" for any time
-	Page   int
+	Page   int    // of the tasks or the runs
 	Q      string
 	sortOrder
 }
@@ -62,10 +62,9 @@ func parseScheduleForm(r *http.Request, days int) scheduleForm {
 	if _, ok := runRanges[f.Since]; !ok {
 		f.Since = ""
 	}
-	f.Page, _ = strconv.Atoi(q.Get("page"))
-	f.Page = max(1, f.Page)
+	f.Page = parsePage(q)
 	// Run filters only exist on the runs tab, so a URL with one opens it.
-	if view := q.Get("view"); view == scheduleViewRuns || (view != scheduleViewTasks && (f.Filtered() || f.Page > 1)) {
+	if view := q.Get("view"); view == scheduleViewRuns || (view != scheduleViewTasks && f.Filtered()) {
 		f.View = scheduleViewRuns
 	}
 	return f
@@ -97,9 +96,6 @@ func (f scheduleForm) url() string {
 		}
 		set("status", f.Status)
 		set("since", f.Since)
-		if f.Page > 1 {
-			v.Set("page", strconv.Itoa(f.Page))
-		}
 	} else {
 		set("q", f.Q)
 		order := map[string]string{}
@@ -107,6 +103,9 @@ func (f scheduleForm) url() string {
 		for k, val := range order {
 			v.Set(k, val)
 		}
+	}
+	if f.Page > 1 {
+		v.Set("page", strconv.Itoa(f.Page))
 	}
 	if enc := v.Encode(); enc != "" {
 		return "/schedule?" + enc
@@ -120,7 +119,7 @@ func (f scheduleForm) Runs() bool { return f.View == scheduleViewRuns }
 // Filtered reports whether any filter of the runs list is applied.
 func (f scheduleForm) Filtered() bool { return f.Task > 0 || f.Status != "" || f.Since != "" }
 
-// PageURL links to another page of the same runs.
+// PageURL links to another page of the same tasks or runs.
 func (f scheduleForm) PageURL(page int) string { f.Page = page; return f.url() }
 
 // RangeURL changes the summary's window, keeping the tab and filters.
@@ -145,8 +144,12 @@ func (f scheduleForm) Path() string { return "/schedule" }
 // Columns lists the task table's columns.
 func (f scheduleForm) Columns() []sortColumn { return scheduleColumns }
 
-// SortURL orders the task table by a column, or reverses it if it already is.
-func (f scheduleForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
+// SortURL orders the task table by a column, or reverses it if it already is,
+// from the first page.
+func (f scheduleForm) SortURL(c sortColumn) string {
+	f.sortOrder, f.Page = f.by(c), 1
+	return f.url()
+}
 
 // Hidden lists the state the search form must carry along.
 func (f scheduleForm) Hidden() map[string]string {
@@ -243,7 +246,15 @@ func (h *Handler) schedulePage(w http.ResponseWriter, r *http.Request) {
 	if form.Runs() {
 		data["Choices"], err = h.store.ScheduleChoices(ctx, sc, form.Task)
 	} else {
-		data["Tasks"], data["Total"], err = h.store.ScheduledTasks(ctx, sc, days, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
+		var (
+			list  []store.ScheduledTask
+			pager tablePager
+		)
+		list, pager, err = loadPage(&form.Page, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit},
+			func(q store.StatsQuery) ([]store.ScheduledTask, int, error) {
+				return h.store.ScheduledTasks(ctx, sc, days, q)
+			})
+		data["Form"], data["Tasks"], data["Total"], data["Pager"] = form, list, pager.Total, pager
 	}
 	if err != nil {
 		h.serverError(w, err)

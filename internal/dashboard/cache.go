@@ -8,7 +8,7 @@ import (
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
-const cacheLimit = 100 // key patterns listed
+const cacheLimit = 100 // key patterns on a page
 
 // cacheColumns are the key patterns table's columns. The most failed writes
 // come first until another one is chosen, and then the busiest patterns.
@@ -55,11 +55,15 @@ func (h *Handler) cache(w http.ResponseWriter, r *http.Request) {
 		if slices.ContainsFunc(stores, func(s store.CacheStoreStat) bool { return s.Store == name }) {
 			form.Store = name
 		}
-		data["Form"], data["Stores"] = form, stores
-		if data["Stats"], data["Total"], err = h.store.CacheStats(ctx, sc, days, form.Store, form.query(cacheLimit)); err != nil {
+		stats, pager, err := loadPage(&form.Page, form.query(cacheLimit), func(q store.StatsQuery) ([]store.CacheStat, int, error) {
+			return h.store.CacheStats(ctx, sc, days, form.Store, q)
+		})
+		if err != nil {
 			h.serverError(w, err)
 			return
 		}
+		data["Form"], data["Stores"] = form, stores
+		data["Stats"], data["Total"], data["Pager"] = stats, pager.Total, pager
 	}
 	h.render(w, http.StatusOK, "cache", "", h.newPage(r, "Cache", "cache", data))
 }

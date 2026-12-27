@@ -165,7 +165,7 @@ func (s querySourceSpec) perHourOf(pi int) float64 {
 // addQueries totals one hour of queries per statement, minute and source, as
 // the SDK does, and keeps slow and repeated ones as examples. A quarter of
 // the N+1s' runs have few enough rows not to count as one.
-func addQueries(b *ingest.TelemetryBatch, pi int, rng *rand.Rand, hour, now time.Time, load float64) {
+func addQueries(b *ingest.TelemetryBatch, pi int, sources []querySourceSpec, rng *rand.Rand, hour, now time.Time, load float64) {
 	span := min(time.Hour, now.Sub(hour)) // an hour still going has fewer
 	if span <= 0 {
 		return
@@ -178,7 +178,7 @@ func addQueries(b *ingest.TelemetryBatch, pi int, rng *rand.Rand, hour, now time
 		conns   []string
 		stamp   = func(t time.Time) string { return t.Format(time.RFC3339Nano) }
 	)
-	for _, s := range queriesFor[pi] {
+	for _, s := range sources {
 		runs := poisson(rng, s.perHourOf(pi)*load*span.Hours())
 		if s.kind == store.QueryInCommand {
 			runs = int(s.perHour) // on the schedule, whatever the traffic

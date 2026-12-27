@@ -79,7 +79,7 @@ var (
 )
 
 const (
-	statsLimit = 50 // rows of a per-name table
+	statsLimit = 50 // rows on a page of a per-name table
 	listLimit  = 20 // failure reasons, or recent failures and runs
 
 	channelLimit = 7 // channels or mailers listed beside the charts
@@ -142,9 +142,13 @@ func (h *Handler) deliveryLists(r *http.Request, sc store.TelemetryScope, p deli
 	if data["Channels"], data["ChannelTotal"], err = h.store.DeliveryChannels(ctx, p.Kind, sc, form.Days, channelLimit); err != nil {
 		return err
 	}
-	if data["Stats"], data["Total"], err = h.store.DeliveryStats(ctx, p.Kind, sc, form.Days, form.query(statsLimit)); err != nil {
+	stats, pager, err := loadPage(&form.Page, form.query(statsLimit), func(q store.StatsQuery) ([]store.DeliveryStat, int, error) {
+		return h.store.DeliveryStats(ctx, p.Kind, sc, form.Days, q)
+	})
+	if err != nil {
 		return err
 	}
+	data["Form"], data["Stats"], data["Total"], data["Pager"] = form, stats, pager.Total, pager
 	if form.Runs == runsFailed {
 		data["Failures"], err = h.store.DeliveryFailures(ctx, p.Kind, sc, listLimit)
 	} else {

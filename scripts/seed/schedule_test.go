@@ -22,7 +22,7 @@ func TestSeededScheduleFillsThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: deterministic demo data, not security
-	runs, err := seedSchedule(ctx, st, rng, 10)
+	runs, err := seedSchedule(ctx, st, rng, 10, nil, false)
 	if err != nil || runs < 2000 {
 		t.Fatalf("%d runs, %v", runs, err)
 	}

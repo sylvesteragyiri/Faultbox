@@ -23,3 +23,17 @@
   <noscript><button class="btn btn-sm" type="submit">Search</button></noscript>
 </form>
 {{end}}
+
+{{/* table_pager links to the table's other pages, if it has any. Args: Form, Pager (a tablePager), Rows (what they are, as in "routes"). */}}
+{{define "table_pager"}}{{$f := .Form}}{{$rows := .Rows}}{{with .Pager}}{{if gt .Total .Size}}
+<nav class="row-pager" aria-label="Pages">
+  <span class="muted small">{{.First}}–{{.Last}} of {{.Total}} {{$rows}}</span>
+  <span class="row">
+    {{if gt .Page 1}}<a class="btn btn-sm" id="table-prev" rel="prev" href="{{$f.PageURL (sub .Page 1)}}" hx-get="{{$f.PageURL (sub .Page 1)}}" {{template "table_page_swap"}}>Previous</a>{{end}}
+    {{if lt .Last .Total}}<a class="btn btn-sm" id="table-next" rel="next" href="{{$f.PageURL (add .Page 1)}}" hx-get="{{$f.PageURL (add .Page 1)}}" {{template "table_page_swap"}}>Next</a>{{end}}
+  </span>
+</nav>
+{{end}}{{end}}{{end}}
+
+{{/* table_page_swap replaces the table and shows its start. #runs-nav's links keep the page. */}}
+{{define "table_page_swap"}}hx-target="#table-results" hx-select="#table-results" hx-select-oob="#runs-nav" hx-swap="outerHTML show:#table-results:top" hx-push-url="true"{{end}}

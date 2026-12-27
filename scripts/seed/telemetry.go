@@ -205,12 +205,12 @@ const (
 	onlyRequests   = "requests"
 	onlyQueries    = "queries"
 	onlyBreakdowns = "breakdowns"
-	onlyAdmin      = "admin"
+	onlyLong       = "long tables"
 )
 
 // seedTelemetry stores one batch per project and hour over the last `days`
 // days. scale multiplies every rate. only keeps one kind: onlyJobs,
-// onlyRequests, onlyQueries, onlyBreakdowns or onlyAdmin, or "" for all. failures are the
+// onlyRequests, onlyQueries, onlyBreakdowns or onlyLong, or "" for all. failures are the
 // seeded errors to tell the requests and job runs of.
 func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days int, scale float64, only string, failures []failure) (batches, items int, err error) {
 	now := time.Now().UTC()
@@ -219,15 +219,21 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 	for pi, p := range projects {
 		spec := telemetryFor[pi]
 		spec.outgoing, spec.requests = outgoingFor[pi], requestsFor[pi]
-		if pi == 0 {
-			spec.requests = slices.Concat(spec.requests, adminRequests())
-		} else if only == onlyAdmin {
+		queries := queriesFor[pi]
+		switch {
+		case pi == 0 && only == onlyLong:
+			spec, queries = adminTelemetry(), adminQueries()
+		case pi == 0:
+			spec, queries = spec.with(adminTelemetry()), slices.Concat(queries, adminQueries())
+		case only == onlyLong:
 			continue
 		}
 		for hour := first; !hour.After(now); hour = hour.Add(time.Hour) {
 			b := spec.batch(rng, p, hour, now, period, scale)
-			addQueries(b, pi, rng, hour, now, diurnal(hour)*scale)
-			addFailures(b, pi, rng, hour, failures)
+			addQueries(b, pi, queries, rng, hour, now, diurnal(hour)*scale)
+			if only != onlyLong {
+				addFailures(b, pi, rng, hour, failures)
+			}
 			addBreakdowns(b, pi, rng)
 			switch only {
 			case onlyJobs:
@@ -238,9 +244,6 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 			case onlyQueries:
 				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release,
 					Queries: b.Queries, QueryMinutes: b.QueryMinutes, QuerySources: b.QuerySources, QuerySamples: b.QuerySamples}
-			case onlyAdmin:
-				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release}
-				addRequests(b, adminRequests(), rng, hour, now, diurnal(hour)*scale, func(_ string, normal float64) float64 { return normal })
 			case onlyBreakdowns:
 				b = &ingest.TelemetryBatch{BatchID: b.BatchID, Environment: b.Environment, Release: b.Release,
 					RequestSamples: b.RequestSamples, QuerySamples: b.QuerySamples, OutgoingSamples: b.OutgoingSamples,
@@ -272,6 +275,18 @@ func seedTelemetry(ctx context.Context, st *store.Store, rng *rand.Rand, days in
 		fmt.Fprintf(os.Stderr, "  telemetry for %s stored\n", p.name)
 	}
 	return batches, items, nil
+}
+
+// with adds o's specs to those of s.
+func (s projectTelemetry) with(o projectTelemetry) projectTelemetry {
+	s.notifications = slices.Concat(s.notifications, o.notifications)
+	s.mails = slices.Concat(s.mails, o.mails)
+	s.commands = slices.Concat(s.commands, o.commands)
+	s.cache = slices.Concat(s.cache, o.cache)
+	s.jobs = slices.Concat(s.jobs, o.jobs)
+	s.outgoing = slices.Concat(s.outgoing, o.outgoing)
+	s.requests = slices.Concat(s.requests, o.requests)
+	return s
 }
 
 func (s projectTelemetry) batch(rng *rand.Rand, p *project, hour, now time.Time, period time.Duration, scale float64) *ingest.TelemetryBatch {

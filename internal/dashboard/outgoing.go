@@ -54,7 +54,7 @@ const (
 )
 
 // outgoingForm is the state of both pages, from the query string: the time
-// range, the host table's search and order, and one host's sample filters.
+// range, the host table's search, order and page, and one host's sample filters.
 type outgoingForm struct {
 	Host    string // "" on the page of all hosts
 	Range   outgoingRange
@@ -86,8 +86,7 @@ func parseOutgoingForm(r *http.Request) outgoingForm {
 	if !slices.Contains(store.OutgoingOutcomes, f.Outcome) {
 		f.Outcome = ""
 	}
-	f.Page, _ = strconv.Atoi(q.Get("page"))
-	f.Page = max(1, f.Page)
+	f.Page = parsePage(q)
 	return f
 }
 
@@ -116,9 +115,9 @@ func (f outgoingForm) url() string {
 		if f.Outcome != "" {
 			v.Set("outcome", f.Outcome)
 		}
-		if f.Page > 1 {
-			v.Set("page", strconv.Itoa(f.Page))
-		}
+	}
+	if f.Page > 1 {
+		v.Set("page", strconv.Itoa(f.Page))
 	}
 	if enc := v.Encode(); enc != "" {
 		return f.Path() + "?" + enc
@@ -162,7 +161,7 @@ func (f outgoingForm) HostURL(host string) string {
 // ListURL goes back to every host over the same range.
 func (f outgoingForm) ListURL() string { return outgoingForm{Range: f.Range}.url() }
 
-// PageURL links to another page of the same samples.
+// PageURL links to another page of the same hosts or samples.
 func (f outgoingForm) PageURL(page int) string { f.Page = page; return f.url() }
 
 // Filtered reports whether a sample filter is applied.
@@ -174,8 +173,12 @@ func (f outgoingForm) ClearURL() string { return f.HostURL(f.Host) }
 // Columns lists the hosts table's columns.
 func (f outgoingForm) Columns() []sortColumn { return outgoingColumns }
 
-// SortURL orders the table by a column, or reverses it if it already is.
-func (f outgoingForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
+// SortURL orders the table by a column, or reverses it if it already is, from
+// the first page.
+func (f outgoingForm) SortURL(c sortColumn) string {
+	f.sortOrder, f.Page = f.by(c), 1
+	return f.url()
+}
 
 // outgoingOverview loads what both pages show above their table.
 func (h *Handler) outgoingOverview(r *http.Request, sc store.TelemetryScope, form outgoingForm, data map[string]any) (store.OutgoingTotals, error) {
@@ -237,12 +240,15 @@ func (h *Handler) outgoingPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if summary.Calls > 0 {
-		data["Hosts"], data["Total"], err = h.store.OutgoingHosts(r.Context(), sc, form.Range.Window,
-			store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
+		hosts, pager, err := loadPage(&form.Page, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit},
+			func(q store.StatsQuery) ([]store.OutgoingHostStat, int, error) {
+				return h.store.OutgoingHosts(r.Context(), sc, form.Range.Window, q)
+			})
 		if err != nil {
 			h.serverError(w, err)
 			return
 		}
+		data["Form"], data["Hosts"], data["Total"], data["Pager"] = form, hosts, pager.Total, pager
 	}
 	h.render(w, http.StatusOK, "outgoing", "", h.newPage(r, "Outgoing", "outgoing", data))
 }

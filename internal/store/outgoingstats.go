@@ -227,7 +227,7 @@ func (s *Store) OutgoingHosts(ctx context.Context, sc TelemetryScope, w Outgoing
 		return nil, 0, err
 	}
 	slices.SortFunc(out, func(a, b OutgoingHostStat) int { return compareOutgoingHosts(a, b, q) })
-	return out[:min(len(out), q.Limit)], len(out), nil
+	return out[min(len(out), q.Offset):min(len(out), q.Offset+q.Limit)], len(out), nil
 }
 
 func (s *Store) outgoingHostsQuery(sc TelemetryScope, w OutgoingWindow, q StatsQuery) (string, []any) {

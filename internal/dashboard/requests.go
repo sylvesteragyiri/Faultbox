@@ -82,8 +82,7 @@ func parseRequestForm(r *http.Request, route store.RequestRoute) requestForm {
 	if !slices.Contains(store.RequestKinds, f.Kind) {
 		f.Kind = ""
 	}
-	f.Page, _ = strconv.Atoi(q.Get("page"))
-	f.Page = max(1, min(f.Page, store.MaxIssuePage))
+	f.Page = parsePage(q)
 	return f
 }
 
@@ -209,7 +208,6 @@ func (h *Handler) requestsPage(w http.ResponseWriter, r *http.Request) {
 	form := parseRequestForm(r, store.RequestRoute{})
 	data := map[string]any{
 		"Form":       form,
-		"Limit":      statsLimit,
 		"NotFound":   store.RequestNotFound,
 		"Other":      store.RequestOther,
 		"RouteCap":   store.RequestRouteCap,
@@ -223,19 +221,15 @@ func (h *Handler) requestsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if summary.Requests() > 0 {
-		list := store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit, Offset: (form.Page - 1) * statsLimit}
-		routes, total, err := h.store.RequestRoutes(r.Context(), sc, form.Range.Window, list)
-		if err == nil && len(routes) == 0 && form.Page > 1 { // an old link to a page that is gone
-			form.Page, list.Offset = 1, 0
-			data["Form"] = form
-			routes, total, err = h.store.RequestRoutes(r.Context(), sc, form.Range.Window, list)
-		}
+		routes, pager, err := loadPage(&form.Page, store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit},
+			func(q store.StatsQuery) ([]store.RequestRouteStat, int, error) {
+				return h.store.RequestRoutes(r.Context(), sc, form.Range.Window, q)
+			})
 		if err != nil {
 			h.serverError(w, err)
 			return
 		}
-		data["Routes"], data["RouteCount"] = routes, total
-		data["First"], data["Last"] = list.Offset+1, list.Offset+len(routes)
+		data["Form"], data["Routes"], data["RouteCount"], data["Pager"] = form, routes, pager.Total, pager
 		if form.Range.Window.Recent > 0 {
 			data["RoutesFrom"] = form.Range.Window.RoutesFrom(time.Now())
 		}

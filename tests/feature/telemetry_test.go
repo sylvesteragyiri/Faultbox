@@ -211,7 +211,7 @@ func TestTelemetryCacheCapsKeyPatterns(t *testing.T) {
 	if !contains(page, "(other)") || !contains(page, "new patterns past the daily limit") {
 		t.Error("patterns past the cap should be counted under (other)")
 	}
-	if !contains(page, "1001 key patterns") || !contains(page, "The first 100 of 1001 patterns") {
+	if !contains(page, "1001 key patterns") || !contains(page, "1–100 of 1001 patterns") {
 		t.Errorf("want the cap plus (other) as distinct patterns")
 	}
 	if !contains(page, `<strong class="metric-chart-value">100%</strong>`) {

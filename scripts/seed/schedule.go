@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/ingest"
@@ -101,9 +102,9 @@ func (s scheduleSpec) run(rng *rand.Rand, due, now time.Time) (ingest.ScheduledR
 }
 
 // scheduleBatch holds what a project's scheduler ran from one time to another.
-func scheduleBatch(rng *rand.Rand, project int, from, to, now time.Time) *ingest.TelemetryBatch {
+func scheduleBatch(rng *rand.Rand, project int, specs []scheduleSpec, from, to, now time.Time) *ingest.TelemetryBatch {
 	b := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production"}
-	for _, s := range scheduleFor[project] {
+	for _, s := range specs {
 		for due := s.after(from.Add(-time.Nanosecond)); due.Before(to); due = s.after(due) {
 			if down(project, due, now) {
 				continue
@@ -116,11 +117,23 @@ func scheduleBatch(rng *rand.Rand, project int, from, to, now time.Time) *ingest
 	return b
 }
 
-func seedSchedule(ctx context.Context, st *store.Store, rng *rand.Rand, days int) (runs int, err error) {
+// seedSchedule stores every project's schedule and runs. long are more tasks
+// for the first one; onlyLong leaves out the runs of the rest.
+func seedSchedule(ctx context.Context, st *store.Store, rng *rand.Rand, days int, long []scheduleSpec, onlyLong bool) (runs int, err error) {
 	now := time.Now().UTC()
 	period := time.Duration(days) * day
 	const step = 12 * time.Hour
 	for pi, p := range projects {
+		specs := scheduleFor[pi]
+		if pi == 0 {
+			specs = slices.Concat(specs, long)
+		} else if onlyLong {
+			break
+		}
+		ran := specs
+		if onlyLong {
+			ran = long
+		}
 		send := func(b *ingest.TelemetryBatch, asOf time.Time) error {
 			if b.Len() == 0 {
 				return nil
@@ -134,7 +147,7 @@ func seedSchedule(ctx context.Context, st *store.Store, rng *rand.Rand, days int
 			return err
 		}
 		for from := now.Add(-period).Truncate(step); from.Before(now); from = from.Add(step) {
-			b := scheduleBatch(rng, pi, from, from.Add(step), now)
+			b := scheduleBatch(rng, pi, ran, from, from.Add(step), now)
 			b.Release = releaseAt(from, now, period)
 			if err := send(b, from.Add(step)); err != nil {
 				return runs, err
@@ -144,7 +157,7 @@ func seedSchedule(ctx context.Context, st *store.Store, rng *rand.Rand, days int
 			continue
 		}
 		list := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production"}
-		for _, s := range scheduleFor[pi] {
+		for _, s := range specs { // the whole schedule: tasks left out count as removed
 			list.ScheduledTasks = append(list.ScheduledTasks, s.task(now))
 		}
 		if err := send(list, now); err != nil {

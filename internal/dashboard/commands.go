@@ -59,11 +59,13 @@ func (h *Handler) commandLists(r *http.Request, sc store.TelemetryScope, form ta
 	title := fmt.Sprintf(" per day, last %d days", form.Days)
 	data["RunsChart"] = newCommandRunsChart("Command runs"+title, trend)
 	data["DurationChart"] = newCommandDurationChart("Average command duration"+title, trend)
-	data["Stats"], data["Total"], err = h.store.CommandStats(ctx, sc, form.Days,
-		form.query(statsLimit))
+	stats, pager, err := loadPage(&form.Page, form.query(statsLimit), func(q store.StatsQuery) ([]store.CommandStat, int, error) {
+		return h.store.CommandStats(ctx, sc, form.Days, q)
+	})
 	if err != nil {
 		return err
 	}
+	data["Form"], data["Stats"], data["Total"], data["Pager"] = form, stats, pager.Total, pager
 	if form.Runs == "" {
 		data["Reasons"], err = h.store.CommandFailureGroups(ctx, sc, form.Days, listLimit)
 	} else {

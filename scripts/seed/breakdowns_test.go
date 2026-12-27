@@ -37,7 +37,7 @@ func TestSeededBreakdownsAreValid(t *testing.T) {
 		for ago := range 24 {
 			hour := now.Add(-time.Duration(ago+2) * time.Hour).Truncate(time.Hour)
 			b := spec.batch(rng, p, hour, now, 24*time.Hour, 1)
-			addQueries(b, pi, rng, hour, now, 1)
+			addQueries(b, pi, queriesFor[pi], rng, hour, now, 1)
 			addBreakdowns(b, pi, rng)
 			if _, err := ingest.ValidateTelemetry(b, p.envs, hour.Add(2*time.Hour)); err != nil {
 				t.Fatalf("%s: %v", p.name, err)

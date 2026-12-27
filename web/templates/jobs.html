@@ -99,7 +99,8 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Stats)}}The first {{len .Stats}} of {{.Total}} jobs; search to find others. {{end}}Select a job to see its attempts. p95 figures are approximate.</p>
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" "jobs")}}
+  <p class="muted small table-foot">Select a job to see its attempts. p95 figures are approximate.</p>
 </div>
 {{else if ne $f.Days 30}}{{template "range_empty" $f}}
 {{else}}

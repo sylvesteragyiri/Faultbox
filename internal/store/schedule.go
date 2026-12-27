@@ -501,7 +501,7 @@ func (s *Store) ScheduledTasks(ctx context.Context, sc TelemetryScope, days int,
 		   FROM tasks t LEFT JOIN schedule_daily_counts c ON c.task_id = t.id AND c.day >= ?
 		  WHERE 1 = 1`+match+`
 		  GROUP BY t.id HAVING NOT t.removed OR COUNT(c.day) > 0
-		  ORDER BY `+order+`, t.removed, COALESCE(SUM(c.succeeded), 0) DESC, t.name, t.id LIMIT ?`, append(args, q.Limit)...)
+		  ORDER BY `+order+`, t.removed, COALESCE(SUM(c.succeeded), 0) DESC, t.name, t.id LIMIT ? OFFSET ?`, append(args, q.Limit, q.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -60,7 +60,8 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Stats)}}The first {{len .Stats}} of {{.Total}} {{lower $p.Name}}s; search to find others. {{end}}One row per {{lower $p.Name}} and {{lower $p.Channel}}.</p>
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" (print (lower $p.Name) "s"))}}
+  <p class="muted small table-foot">One row per {{lower $p.Name}} and {{lower $p.Channel}}.</p>
 </div>
 
 <div class="table-bar" id="runs">

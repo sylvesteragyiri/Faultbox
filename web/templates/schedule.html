@@ -79,7 +79,8 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else}}No tasks are on the schedule.{{end}}</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Tasks)}}The first {{len .Tasks}} of {{.Total}} tasks; search to find others. {{end}}Select a task to see its runs. {{if eq $f.Sort "attention"}}Late tasks come first, then the ones failing most. {{end}}A task is late when nothing was heard of it 5 minutes after it was due, plus its longest run.</p>
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" "tasks")}}
+  <p class="muted small table-foot">Select a task to see its runs. {{if eq $f.Sort "attention"}}Late tasks come first, then the ones failing most. {{end}}A task is late when nothing was heard of it 5 minutes after it was due, plus its longest run.</p>
 </div>
 {{else}}
 <form class="filter-bar" method="get" action="/schedule"

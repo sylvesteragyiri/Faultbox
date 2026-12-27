@@ -50,7 +50,7 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
-  {{if gt .Total (len .Stats)}}<p class="muted small table-foot">The first {{len .Stats}} of {{.Total}} commands; search to find others.</p>{{end}}
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" "commands")}}
 </div>
 
 <div class="table-bar" id="runs">

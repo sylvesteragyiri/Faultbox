@@ -424,7 +424,7 @@ type StatsQuery struct {
 	Sort   StatsSort
 	Asc    bool // the lowest first; only in tables ordered by any column
 	Limit  int
-	Offset int // rows to skip; only in the routes table
+	Offset int // rows to skip, for a later page; not used by OctaneWorkers
 }
 
 // order is an ORDER BY of one of the expressions, or of the fallback's.
@@ -596,9 +596,9 @@ func (k DeliveryKind) orders() map[StatsSort]string {
 func (s *Store) DeliveryStats(ctx context.Context, k DeliveryKind, sc TelemetryScope, days int, q StatsQuery) ([]DeliveryStat, int, error) {
 	where, args := sc.where("day", s.firstDay(days))
 	match, args := q.search(args, k.name, k.channel)
-	args = append(args, q.Limit)
+	args = append(args, q.Limit, q.Offset)
 	query := `SELECT COUNT(*) OVER (), ` + k.name + `, ` + k.channel + `, SUM(sent), SUM(failed), MAX(last_at) FROM ` + k.counts + where + match + //nolint:gosec // G202: constant identifiers
-		` GROUP BY 2, 3 ORDER BY ` + q.order(k.orders(), SortFailing) + `, SUM(sent + failed) DESC, 2, 3 LIMIT ?`
+		` GROUP BY 2, 3 ORDER BY ` + q.order(k.orders(), SortFailing) + `, SUM(sent + failed) DESC, 2, 3 LIMIT ? OFFSET ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -872,13 +872,13 @@ var commandOrders = map[StatsSort]string{
 func (s *Store) CommandStats(ctx context.Context, sc TelemetryScope, days int, q StatsQuery) ([]CommandStat, int, error) {
 	where, args := sc.where("day", s.firstDay(days))
 	match, args := q.search(args, "command")
-	args = append(args, q.Limit)
+	args = append(args, q.Limit, q.Offset)
 	// The last exit code is the latest day's. It is packed below that day's
 	// time, so one MAX finds both. Exit codes go from -1 to 255.
 	const statsSelect = `SELECT COUNT(*) OVER (), command, SUM(runs), SUM(failed), SUM(total_ms), MAX(max_ms), MAX(last_at * 512 + last_exit + 1)
 	  FROM app_command_daily_counts`
 	query := statsSelect + where + match + //nolint:gosec // G202: built from constants
-		` GROUP BY command ORDER BY ` + q.order(commandOrders, SortFailing) + `, SUM(runs) DESC, command LIMIT ?`
+		` GROUP BY command ORDER BY ` + q.order(commandOrders, SortFailing) + `, SUM(runs) DESC, command LIMIT ? OFFSET ?`
 	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

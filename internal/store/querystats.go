@@ -223,7 +223,7 @@ func (s *Store) queryShapesQuery(sc TelemetryScope, w RequestWindow, q QueryList
 	}
 	// As in requestRoutesQuery: ranked by the few columns that takes, and only
 	// the shapes shown have all their counters summed.
-	args = append(append(args, q.Limit), scope...)
+	args = append(append(args, q.Offset, q.Offset+q.Limit), scope...)
 	c, _ := sc.whereOn("c.", "day", first)
 	if q.Connection != "" {
 		c += ` AND c.connection = ?`
@@ -233,7 +233,7 @@ func (s *Store) queryShapesQuery(sc TelemetryScope, w RequestWindow, q QueryList
 	          SELECT COUNT(*) OVER () AS total, shape_id AS s, ROW_NUMBER() OVER (ORDER BY ` + q.order(queryShapeOrders, SortTotal) + `, shape_id) AS pos
 	            FROM app_query_daily_counts` + ranked + `)
 	        SELECT total, q.id, q.project_id, q.sql, COALESCE(q.origin, ''), GROUP_CONCAT(DISTINCT connection), SUM(repeated), MAX(max_repeats), ` + queryCountsSelect + `
-	          FROM (SELECT * FROM ranked WHERE pos <= ?) CROSS JOIN app_query_daily_counts c INDEXED BY idx_app_query_daily_counts_shape
+	          FROM (SELECT * FROM ranked WHERE pos > ? AND pos <= ?) CROSS JOIN app_query_daily_counts c INDEXED BY idx_app_query_daily_counts_shape
 	          CROSS JOIN app_query_shapes q ON q.id = c.shape_id` +
 		c + ` AND c.shape_id = s GROUP BY pos ORDER BY pos`, args
 }
@@ -299,7 +299,7 @@ func (s *Store) querySourcesQuery(sc TelemetryScope, w RequestWindow, q QueryLis
 	// The unary pluses keep SQLite reading the window by day (see requestRoutesQuery).
 	return `SELECT COUNT(*) OVER (), kind, name, SUM(runs), SUM(queries), SUM(total_us), MAX(max_queries)
 	          FROM app_query_source_daily_counts` + where + match + `
-	         GROUP BY +kind, +name ORDER BY ` + q.order(querySourceOrders, SortPerRun) + `, name LIMIT ?`, append(args, q.Limit)
+	         GROUP BY +kind, +name ORDER BY ` + q.order(querySourceOrders, SortPerRun) + `, name, kind LIMIT ? OFFSET ?`, append(args, q.Limit, q.Offset)
 }
 
 // ExplainQuerySources returns SQLite's query plan, for tests.

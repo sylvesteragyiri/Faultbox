@@ -38,7 +38,8 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Hosts)}}The first {{len .Hosts}} of {{.Total}} hosts; search to find others. {{end}}Select a host to see its slow and failed calls. Server errors, timeouts and failed connections count as failed; a 4xx is an answer, so it doesn't. p95 is approximate.</p>
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" "hosts")}}
+  <p class="muted small table-foot">Select a host to see its slow and failed calls. Server errors, timeouts and failed connections count as failed; a 4xx is an answer, so it doesn't. p95 is approximate.</p>
 </div>
 {{else if not $f.Longest}}
 <section class="card empty">

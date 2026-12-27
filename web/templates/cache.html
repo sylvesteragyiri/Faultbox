@@ -70,7 +70,8 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">Nothing matches “{{$f.Q}}” in this period.</p>{{end}}
-  <p class="muted small table-foot">{{if gt .Total (len .Stats)}}The first {{len .Stats}} of {{.Total}} patterns; search to find others. {{end}}Hit rates under 50% are highlighted. Failed counts writes and deletes the store refused.</p>
+  {{template "table_pager" (dict "Form" $f "Pager" .Pager "Rows" "patterns")}}
+  <p class="muted small table-foot">Hit rates under 50% are highlighted. Failed counts writes and deletes the store refused.</p>
 </div>
 {{else if ne $f.Days 30}}{{template "range_empty" $f}}
 {{else}}
