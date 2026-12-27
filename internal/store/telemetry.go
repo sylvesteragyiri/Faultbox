@@ -424,6 +424,7 @@ type StatsQuery struct {
 	Sort   StatsSort
 	Asc    bool // the lowest first; only in tables ordered by any column
 	Limit  int
+	Offset int // rows to skip; only in the routes table
 }
 
 // order is an ORDER BY of one of the expressions, or of the fallback's.

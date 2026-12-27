@@ -163,7 +163,8 @@ var requestRouteOrders = map[StatsSort]string{
 }
 
 // RequestRoutes lists the routes of a window's days, by default the ones
-// failing most first, and how many matched in all.
+// failing most first, and how many matched in all. Past the last route it
+// returns none, and a total of 0.
 func (s *Store) RequestRoutes(ctx context.Context, sc TelemetryScope, w RequestWindow, q StatsQuery) ([]RequestRouteStat, int, error) {
 	query, args := s.requestRoutesQuery(sc, w, q)
 	rows, err := s.reader.QueryContext(ctx, query, args...)
@@ -192,12 +193,12 @@ func (s *Store) requestRoutesQuery(sc TelemetryScope, w RequestWindow, q StatsQu
 	// ranked by the few columns that takes, and only the routes shown have all
 	// their counters summed. The unary pluses keep SQLite reading the window by
 	// day instead of every row in route order (see outgoingHostsQuery).
-	args = append(append(args, q.Limit), scope...)
+	args = append(append(args, q.Offset, q.Offset+q.Limit), scope...)
 	return `WITH ranked AS (
 	          SELECT COUNT(*) OVER () AS total, method AS m, route AS r, ROW_NUMBER() OVER (ORDER BY ` + q.order(requestRouteOrders, SortFailing) + `, SUM(requests) DESC, route, method) AS pos
 	            FROM app_request_daily_counts` + where + match + ` GROUP BY +route, +method)
 	        SELECT total, m, r, ` + requestCountsSelect + `
-	          FROM (SELECT * FROM ranked WHERE pos <= ?) CROSS JOIN app_request_daily_counts INDEXED BY idx_app_request_daily_counts_route` +
+	          FROM (SELECT * FROM ranked WHERE pos > ? AND pos <= ?) CROSS JOIN app_request_daily_counts INDEXED BY idx_app_request_daily_counts_route` +
 		where + ` AND route = r AND method = m GROUP BY pos ORDER BY pos`, args
 }
 

@@ -57,7 +57,7 @@ var requestColumns = []sortColumn{
 }
 
 // requestForm is the state of both pages, from the query string: the time
-// range, the routes table's search and order, and one route's examples.
+// range, the routes table's search, order and page, and one route's examples.
 type requestForm struct {
 	Route store.RequestRoute // zero on the page of all routes
 	Range requestRange
@@ -83,7 +83,7 @@ func parseRequestForm(r *http.Request, route store.RequestRoute) requestForm {
 		f.Kind = ""
 	}
 	f.Page, _ = strconv.Atoi(q.Get("page"))
-	f.Page = max(1, f.Page)
+	f.Page = max(1, min(f.Page, store.MaxIssuePage))
 	return f
 }
 
@@ -104,13 +104,11 @@ func (f requestForm) url() string {
 	switch {
 	case f.Route.Route == "" && f.Q != "":
 		v.Set("q", f.Q)
-	case f.Route.Route != "":
-		if f.Kind != "" {
-			v.Set("kind", f.Kind)
-		}
-		if f.Page > 1 {
-			v.Set("page", strconv.Itoa(f.Page))
-		}
+	case f.Route.Route != "" && f.Kind != "":
+		v.Set("kind", f.Kind)
+	}
+	if f.Page > 1 {
+		v.Set("page", strconv.Itoa(f.Page))
 	}
 	if enc := v.Encode(); enc != "" {
 		return f.Path() + "?" + enc
@@ -166,7 +164,7 @@ func (f requestForm) RouteURL(route store.RequestRoute) string {
 // ListURL goes back to every route over the same range.
 func (f requestForm) ListURL() string { return requestForm{Range: f.Range}.url() }
 
-// PageURL links to another page of the same examples.
+// PageURL links to another page of the same routes or examples.
 func (f requestForm) PageURL(page int) string { f.Page = page; return f.url() }
 
 // ClearURL drops the examples' filter.
@@ -175,8 +173,12 @@ func (f requestForm) ClearURL() string { return f.RouteURL(f.Route) }
 // Columns lists the routes table's columns.
 func (f requestForm) Columns() []sortColumn { return requestColumns }
 
-// SortURL orders the table by a column, or reverses it if it already is.
-func (f requestForm) SortURL(c sortColumn) string { f.sortOrder = f.by(c); return f.url() }
+// SortURL orders the table by a column, or reverses it if it already is, from
+// the first page.
+func (f requestForm) SortURL(c sortColumn) string {
+	f.sortOrder, f.Page = f.by(c), 1
+	return f.url()
+}
 
 // requestOverview loads what both pages show above their table.
 func (h *Handler) requestOverview(r *http.Request, sc store.TelemetryScope, form requestForm, data map[string]any) (store.RequestCounts, error) {
@@ -221,13 +223,19 @@ func (h *Handler) requestsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if summary.Requests() > 0 {
-		routes, total, err := h.store.RequestRoutes(r.Context(), sc, form.Range.Window,
-			store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit})
+		list := store.StatsQuery{Search: form.Q, Sort: form.Sort, Asc: form.Asc, Limit: statsLimit, Offset: (form.Page - 1) * statsLimit}
+		routes, total, err := h.store.RequestRoutes(r.Context(), sc, form.Range.Window, list)
+		if err == nil && len(routes) == 0 && form.Page > 1 { // an old link to a page that is gone
+			form.Page, list.Offset = 1, 0
+			data["Form"] = form
+			routes, total, err = h.store.RequestRoutes(r.Context(), sc, form.Range.Window, list)
+		}
 		if err != nil {
 			h.serverError(w, err)
 			return
 		}
 		data["Routes"], data["RouteCount"] = routes, total
+		data["First"], data["Last"] = list.Offset+1, list.Offset+len(routes)
 		if form.Range.Window.Recent > 0 {
 			data["RoutesFrom"] = form.Range.Window.RoutesFrom(time.Now())
 		}

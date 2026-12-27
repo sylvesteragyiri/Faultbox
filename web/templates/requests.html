@@ -1,3 +1,4 @@
+{{define "route_page_swap"}}hx-target="#table-results" hx-select="#table-results" hx-swap="outerHTML show:#table-results:top" hx-push-url="true"{{end}}
 {{define "content"}}
 {{with .Data}}{{$f := .Form}}
 <header class="page-head">
@@ -37,7 +38,16 @@
     </tbody>
   </table>
   {{else}}<p class="card muted table-empty">{{if $f.Q}}Nothing matches “{{$f.Q}}” in this period.{{else}}No routes in this period.{{end}}</p>{{end}}
-  <p class="muted small table-foot">{{if gt .RouteCount (len .Routes)}}The first {{len .Routes}} of {{.RouteCount}} routes; search to find others. {{end}}{{with .RoutesFrom}}Routes are totalled per day, so this table covers everything since {{datetime .}}. {{end}}p95 is approximate.</p>
+  {{if gt .RouteCount .Limit}}
+  <nav class="row-pager" aria-label="Pages">
+    <span class="muted small">{{.First}}–{{.Last}} of {{.RouteCount}} routes</span>
+    <span class="row">
+      {{if gt $f.Page 1}}<a class="btn btn-sm" id="routes-prev" rel="prev" href="{{$f.PageURL (sub $f.Page 1)}}" hx-get="{{$f.PageURL (sub $f.Page 1)}}" {{template "route_page_swap"}}>Previous</a>{{end}}
+      {{if lt .Last .RouteCount}}<a class="btn btn-sm" id="routes-next" rel="next" href="{{$f.PageURL (add $f.Page 1)}}" hx-get="{{$f.PageURL (add $f.Page 1)}}" {{template "route_page_swap"}}>Next</a>{{end}}
+    </span>
+  </nav>
+  {{end}}
+  <p class="muted small table-foot">Only routes that were requested in this period are listed. {{with .RoutesFrom}}Routes are totalled per day, so this table covers everything since {{datetime .}}. {{end}}p95 is approximate.</p>
 </div>
 {{else if not $f.Longest}}
 <section class="card empty">

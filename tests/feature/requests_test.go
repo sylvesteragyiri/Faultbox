@@ -1,6 +1,8 @@
 package feature
 
 import (
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -176,5 +178,70 @@ func TestRequestsAppearOnTheirPages(t *testing.T) {
 	}
 	if body := a.Get(routeURL("POST", "{tenant}.example.com/invoices")).Body; !contains(body, "No requests on this route") {
 		t.Error("another project's route should be empty")
+	}
+}
+
+func TestRoutesTableHasPages(t *testing.T) {
+	t.Parallel()
+	a := testutil.NewApp(t)
+	_, key := testutil.NewProjectKey(t, a.Store(), "Shop")
+	payload := requestsPayload("GET", "/r/000")
+	list := payload["requests"].([]any)
+	for i := 1; i < 120; i++ {
+		item := maps.Clone(list[0].(map[string]any))
+		item["route"] = fmt.Sprintf("/r/%03d", i)
+		list = append(list, item)
+	}
+	payload["requests"] = list
+	sendOutgoing(t, a, key, payload)
+	a.WaitProcessed()
+	a.LoginAdmin()
+
+	const next, prev = `rel="next"`, `rel="prev"`
+	for _, tc := range []struct {
+		query, first, last, shown string
+		rows                      int
+		next, prev                bool
+	}{
+		{"", "/r/000", "/r/049", "1–50 of 120 routes", 50, true, false},
+		{"?page=2", "/r/050", "/r/099", "51–100 of 120 routes", 50, true, true},
+		{"?page=3", "/r/100", "/r/119", "101–120 of 120 routes", 20, false, true},
+		{"?page=2&sort=route&dir=desc", "/r/069", "/r/020", "51–100 of 120 routes", 50, true, true},
+		{"?page=4", "/r/000", "/r/049", "1–50 of 120 routes", 50, true, false}, // past the last page
+		{"?page=99999999999999999999", "/r/000", "/r/049", "1–50 of 120 routes", 50, true, false},
+		{"?page=-1", "/r/000", "/r/049", "1–50 of 120 routes", 50, true, false},
+		{"?page=x", "/r/000", "/r/049", "1–50 of 120 routes", 50, true, false},
+	} {
+		body := a.Get("/requests" + tc.query).Body
+		if n := strings.Count(body, `title="/r/`); n != tc.rows {
+			t.Errorf("%q lists %d routes, want %d", tc.query, n, tc.rows)
+		}
+		for _, want := range []string{tc.first, tc.last} {
+			if !contains(body, `title="`+want+`"`) {
+				t.Errorf("%q is missing %s", tc.query, want)
+			}
+		}
+		if !contains(body, tc.shown) || contains(body, next) != tc.next || contains(body, prev) != tc.prev {
+			t.Errorf("%q should say %q, next %v, previous %v", tc.query, tc.shown, tc.next, tc.prev)
+		}
+	}
+
+	// The pages keep the search, order and range; changing those starts over.
+	body := a.Get("/requests?page=2&q=%2Fr%2F&range=7d&sort=route").Body
+	for _, want := range []string{
+		`href="/requests?page=3&amp;q=%2Fr%2F&amp;range=7d&amp;sort=route"`,
+		`href="/requests?q=%2Fr%2F&amp;range=7d&amp;sort=route"`,
+		`href="/requests?dir=desc&amp;q=%2Fr%2F&amp;range=7d&amp;sort=route"`,
+		`href="/requests?q=%2Fr%2F&amp;range=24h&amp;sort=route"`,
+	} {
+		if !contains(body, want) {
+			t.Errorf("page 2 is missing %s", want)
+		}
+	}
+	if contains(body, `name="page"`) {
+		t.Error("a new search should start on the first page")
+	}
+	if body := a.Get("/requests?q=%2Fr%2F00").Body; contains(body, next) || contains(body, "of 10 routes") {
+		t.Error("a table that fits on one page needs no pager")
 	}
 }

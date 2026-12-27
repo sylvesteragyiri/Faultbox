@@ -12,6 +12,7 @@
 //	go run ./scripts/seed -telemetry=false   # events only
 //	go run ./scripts/seed -jobs-only         # queue job runs only, e.g. on a database seeded before them
 //	go run ./scripts/seed -requests-only     # requests only, likewise
+//	go run ./scripts/seed -admin-only        # the Shop API's many quiet admin routes only, likewise
 //	go run ./scripts/seed -queries-only      # database queries only, likewise
 //	go run ./scripts/seed -breakdowns-only -days 2 # examples and job runs that say where their time went, likewise
 //	go run ./scripts/seed -schedule-only     # scheduled tasks only, likewise
@@ -170,6 +171,7 @@ func main() {
 	scale := flag.Float64("telemetry-scale", 1, "multiply the telemetry volume")
 	jobsOnly := flag.Bool("jobs-only", false, "seed only queue job runs: no events and no other telemetry")
 	requestsOnly := flag.Bool("requests-only", false, "seed only requests: no events and no other telemetry")
+	adminOnly := flag.Bool("admin-only", false, "seed only requests to the Shop API's admin routes, which give the routes table more than one page: no events and no other telemetry")
 	queriesOnly := flag.Bool("queries-only", false, "seed only database queries: no events and no other telemetry")
 	breakdownsOnly := flag.Bool("breakdowns-only", false, "seed only example requests, queries and calls, and the job runs that say where their time went: no events and no totals")
 	scheduleOnly := flag.Bool("schedule-only", false, "seed only scheduled tasks: no events and no other telemetry")
@@ -181,13 +183,16 @@ func main() {
 	flag.Parse()
 
 	o := options{events: *total, days: *days, scale: *scale, telemetry: *telemetry, live: *live}
-	o.octane = *telemetry && !*jobsOnly && !*requestsOnly && !*queriesOnly && !*breakdownsOnly
+	o.octane = *telemetry && !*jobsOnly && !*requestsOnly && !*adminOnly && !*queriesOnly && !*breakdownsOnly
 	o.schedule, o.queues, o.workers = o.octane, o.octane, o.octane
 	if *jobsOnly {
 		o.events, o.telemetry, o.only = 0, true, onlyJobs
 	}
 	if *requestsOnly {
 		o.events, o.telemetry, o.only = 0, true, onlyRequests
+	}
+	if *adminOnly {
+		o.events, o.telemetry, o.only = 0, true, onlyAdmin
 	}
 	if *queriesOnly {
 		o.events, o.telemetry, o.only = 0, true, onlyQueries
@@ -223,7 +228,7 @@ type options struct {
 	events, days int
 	scale        float64
 	telemetry    bool
-	only         string // onlyJobs, onlyRequests, onlyQueries or onlyBreakdowns; "" for all telemetry
+	only         string // onlyJobs, onlyRequests, onlyQueries, onlyBreakdowns or onlyAdmin; "" for all telemetry
 	schedule     bool
 	queues       bool
 	workers      bool

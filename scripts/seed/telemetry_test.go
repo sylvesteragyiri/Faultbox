@@ -96,6 +96,11 @@ func TestSeededRequestsAreValid(t *testing.T) {
 			}
 		}
 	}
+	admin := &ingest.TelemetryBatch{BatchID: newUUID(), Environment: "production"}
+	addRequests(admin, adminRequests(), rng, now.Add(-5*time.Hour).Truncate(time.Hour), now, 100, normal)
+	if valid, err := ingest.ValidateTelemetry(admin, projects[0].envs, now); err != nil || len(valid.Requests) <= 100 {
+		t.Errorf("the admin routes should fill more than two pages of 50: %d, %v", len(admin.Requests), err)
+	}
 	b := &ingest.TelemetryBatch{}
 	addRequests(b, requestsFor[0], rng, now.Add(-100*time.Hour).Truncate(time.Hour), now, 1, normal)
 	if len(b.Requests) == 0 || len(b.RequestMinutes) != 0 {

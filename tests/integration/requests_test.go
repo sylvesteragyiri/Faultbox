@@ -239,6 +239,10 @@ func TestRequestStats(t *testing.T) {
 		{store.StatsQuery{Search: "%_"}, "1 GET/orders/100%_off"},
 		{store.StatsQuery{Search: "nope"}, "0"},
 		{store.StatsQuery{Limit: 1}, "3 POST/checkout"},
+		{store.StatsQuery{Limit: 1, Offset: 1}, "3 GET/orders"},
+		{store.StatsQuery{Limit: 2, Offset: 2}, "3 GET/orders/100%_off"},
+		{store.StatsQuery{Limit: 1, Offset: 1, Search: "orders", Sort: store.SortSlowest}, "2 GET/orders"},
+		{store.StatsQuery{Limit: 2, Offset: 4}, "0"}, // past the last one
 	} {
 		if got := names(tc.q, sc, week); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.q, got, tc.want)
@@ -309,7 +313,7 @@ func TestRequestQueriesUseTheirIndexes(t *testing.T) {
 				return st.ExplainRequestOverview(ctx, sc, store.RequestWindow{Recent: time.Hour}, store.RequestRoute{})
 			},
 			"routes": func() ([]string, error) {
-				return st.ExplainRequestRoutes(ctx, sc, store.RequestWindow{Days: 30}, store.StatsQuery{Limit: 50})
+				return st.ExplainRequestRoutes(ctx, sc, store.RequestWindow{Days: 30}, store.StatsQuery{Limit: 50, Offset: 50})
 			},
 			"route": func() ([]string, error) {
 				return st.ExplainRequestOverview(ctx, sc, store.RequestWindow{Days: 30}, route)
