@@ -1,0 +1,37 @@
+{{define "content"}}
+{{with .Data}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/typesense">Typesense</a> / <a href="/typesense/{{.Target.ID}}">{{.Target.Name}}</a> /</p>
+    <h1>Edit server</h1>
+    <p class="page-sub">Change the connection, monitoring and alerts for this server.</p>
+  </div>
+</header>
+
+<div class="grid-2 grid-wide-left">
+  <form class="card stack" method="post" action="/typesense/{{.Target.ID}}">
+    <h2>Settings</h2>
+    {{template "csrf" $.CSRF}}
+    {{template "form_error" .Form.Error}}
+    {{template "typesense_refusal" .Form.Refusal}}
+    {{template "typesense_fields" (dict "Form" .Form "New" false "Thresholds" .Thresholds "Failures" .Failures "SlowAfter" .SlowAfter)}}
+    <div class="row">
+      <button class="btn btn-primary" type="submit">Save settings</button>
+      <button class="btn" type="submit" formaction="/typesense/{{.Target.ID}}/test" hx-post="/typesense/{{.Target.ID}}/test" hx-include="closest form" hx-target="#typesense-test-result" hx-swap="innerHTML">Test connection</button>
+      <a class="btn btn-ghost" href="/typesense/{{.Target.ID}}">Cancel</a>
+    </div>
+  </form>
+
+  <div class="stack">
+    {{template "typesense_help"}}
+    <section class="card danger-zone">
+      <h2>Delete server</h2>
+      <p class="small muted">Stops monitoring and removes this server's history. Alerts already sent are kept. The API key stays on the Typesense server; delete it there.</p>
+      <form method="post" action="/typesense/{{.Target.ID}}/delete" data-confirm="Delete this Typesense server and its history?">
+        {{template "csrf" $.CSRF}}<button class="btn btn-danger" type="submit">Delete server</button>
+      </form>
+    </section>
+  </div>
+</div>
+{{end}}
+{{end}}

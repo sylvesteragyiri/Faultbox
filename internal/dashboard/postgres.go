@@ -1,12 +1,10 @@
 package dashboard
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,37 +85,18 @@ var postgresFigures = map[store.StatsSort]func(store.PostgresState) int64{
 	sortPostgresSize:        func(s store.PostgresState) int64 { return s.SizeBytes },
 }
 
-// sortPostgresRows orders the servers. Ones without the figure come last
-// either way, and equal ones keep the default order.
 func sortPostgresRows(rows []postgresRow, o sortOrder) {
 	figure := postgresFigures[o.Sort]
-	slices.SortStableFunc(rows, func(a, b postgresRow) int {
-		urgency := cmp.Compare(b.urgency(), a.urgency())
-		by := 0
-		switch {
-		case o.Sort == store.SortName:
-			by = cmp.Compare(strings.ToLower(a.Target.Name), strings.ToLower(b.Target.Name))
-		case figure == nil:
-			by = -urgency
-		case a.State == nil || b.State == nil:
-			if (a.State == nil) != (b.State == nil) {
-				return cmp.Compare(btoi(a.State == nil), btoi(b.State == nil))
+	sortServers(rows, o, serverOrder[postgresRow]{
+		name: func(r postgresRow) string { return r.Target.Name }, urgency: postgresRow.urgency,
+		figure: func(r postgresRow) (int64, bool) {
+			if r.State == nil || figure == nil {
+				return 0, false
 			}
-		default:
-			by = cmp.Compare(figure(*a.State), figure(*b.State))
-		}
-		if !o.Asc {
-			by = -by
-		}
-		return cmp.Or(by, urgency)
+			return figure(*r.State), true
+		},
+		known: figure != nil,
 	})
-}
-
-func btoi(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // postgresSummary is the present state: the last successful check of every
@@ -204,22 +183,15 @@ func postgresSteps(rows []postgresRow, trends map[int64][]store.PostgresPoint) [
 	return out
 }
 
-// postgresSpark draws a server's connections, repeating the last figure where
-// a check is missing. It is empty until there are two figures.
+// postgresSpark draws a server's connections.
 func postgresSpark(points []store.PostgresPoint) string {
-	var values []int64
-	for _, p := range points {
-		switch {
-		case p.Checks > 0:
-			values = append(values, p.Connections)
-		case len(values) > 0:
-			values = append(values, values[len(values)-1])
+	values := make([]int64, len(points))
+	for i, p := range points {
+		if values[i] = p.Connections; p.Checks == 0 {
+			values[i] = -1
 		}
 	}
-	if len(values) < 2 {
-		return ""
-	}
-	return sparkline(values)
+	return serverSpark(values)
 }
 
 func (h *Handler) postgresPage(w http.ResponseWriter, r *http.Request) {

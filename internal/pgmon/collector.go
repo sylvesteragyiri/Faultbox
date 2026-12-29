@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/auth"
+	"github.com/sylvesteragyiri/faultbox/internal/monitor"
 	"github.com/sylvesteragyiri/faultbox/internal/notify"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
@@ -17,9 +18,8 @@ const (
 	// Interval is the time between checks.
 	Interval = time.Minute
 	// MaxServers bounds a round of checks to less than Interval, even if none
-	// of the servers answers: 20 in 4 workers, for up to 10 seconds each.
-	MaxServers  = 20
-	pollWorkers = 4
+	// of the servers answers: 20, 4 at a time, for up to 10 seconds each.
+	MaxServers = 20
 
 	maxGap     = 10 * time.Minute // between two checks whose counts are compared
 	slowChecks = time.Hour        // between reading sizes and the rights on tables
@@ -33,12 +33,12 @@ type AlertSender interface {
 // Collector checks the servers every minute. The retention sweep deletes old
 // history.
 type Collector struct {
+	monitor.Loop
 	store  *store.Store
 	key    []byte
 	logger *slog.Logger
 	alerts AlertSender
 	now    func() time.Time
-	first  chan struct{} // closed once the check made at startup is done
 
 	polling sync.Mutex // one round at a time
 	mu      sync.Mutex
@@ -55,7 +55,7 @@ type remembered struct {
 
 // New returns a collector that unseals URLs with key.
 func New(st *store.Store, key []byte, alerts AlertSender, logger *slog.Logger) *Collector {
-	return &Collector{store: st, key: key, logger: logger, alerts: alerts, now: time.Now, first: make(chan struct{}), memory: map[int64]remembered{}}
+	return &Collector{Loop: monitor.NewLoop(), store: st, key: key, logger: logger, alerts: alerts, now: time.Now, memory: map[int64]remembered{}}
 }
 
 // SetClock replaces the clock. Tests use it.
@@ -63,34 +63,11 @@ func (c *Collector) SetClock(now func() time.Time) { c.now = now }
 
 // Run checks at once and then every minute until ctx ends. Call it once.
 func (c *Collector) Run(ctx context.Context) {
-	c.round(ctx)
-	close(c.first)
-	t := time.NewTicker(Interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			c.round(ctx)
+	c.Loop.Run(ctx, Interval, func(ctx context.Context) {
+		if err := c.Poll(ctx); err != nil && ctx.Err() == nil {
+			c.logger.Error("PostgreSQL monitoring", "error", err)
 		}
-	}
-}
-
-func (c *Collector) round(ctx context.Context) {
-	if err := c.Poll(ctx); err != nil && ctx.Err() == nil {
-		c.logger.Error("PostgreSQL monitoring", "error", err)
-	}
-}
-
-// WaitFirstPoll waits until the check that Run makes on startup is done.
-func (c *Collector) WaitFirstPoll(ctx context.Context) error {
-	select {
-	case <-c.first:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	})
 }
 
 // Poll checks every enabled server once. A server that can't be checked is a
@@ -103,28 +80,15 @@ func (c *Collector) Poll(ctx context.Context) error {
 		return err
 	}
 	c.forget(statuses)
-	var (
-		wg   sync.WaitGroup
-		errs = make([]error, len(statuses))
-		free = make(chan struct{}, pollWorkers)
-	)
-	for i, st := range statuses {
+	return monitor.Each(ctx, statuses, func(ctx context.Context, st store.PostgresStatus) error {
 		if !st.Target.Enabled {
-			continue
+			return nil
 		}
-		free <- struct{}{}
-		if ctx.Err() != nil {
-			break
+		if err := c.check(ctx, st.Target); err != nil {
+			return fmt.Errorf("server %d: %w", st.Target.ID, err)
 		}
-		wg.Go(func() {
-			defer func() { <-free }()
-			if err := c.check(ctx, st.Target); err != nil {
-				errs[i] = fmt.Errorf("server %d: %w", st.Target.ID, err)
-			}
-		})
-	}
-	wg.Wait()
-	return errors.Join(errs...)
+		return nil
+	})
 }
 
 // forget drops what is remembered of servers that are gone, paused or changed.

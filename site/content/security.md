@@ -31,9 +31,10 @@ You should see `read-only=true dropped=[ALL] [no-new-privileges:true]` and `127.
 ## What Faultbox does itself
 
 - **Passwords** are hashed with bcrypt. API keys and login sessions are stored only as hashes.
-- **Saved secrets**, such as SMTP passwords and the URLs of Redis and PostgreSQL servers, are encrypted with a key made from `FAULTBOX_SECRET`.
+- **Saved secrets**, such as SMTP passwords and the logins for Redis, PostgreSQL and Typesense servers, are encrypted with a key made from `FAULTBOX_SECRET`.
 - **Sensitive values** are removed from reports in your app, and again on the server. See [What is sent](how-it-works.md#what-is-sent-and-what-isnt).
 - **PostgreSQL users** that could do more than monitor are [refused](postgres.md#why-a-user-can-be-refused), so a leaked password can't damage your database.
+- **Typesense keys** are [checked the same way](typesense.md#why-a-key-can-be-refused), as far as Typesense allows.
 - **Failed logins** are limited by email and by IP address, and recorded in the [audit log](users.md#audit-log).
 - **Browser protections:** a strict content policy, protected forms, and no loading inside other sites.
 - **Incoming data** is limited in size and rate for each project.
@@ -78,4 +79,4 @@ The database isn't encrypted as a whole: only saved passwords and keys are. Use 
 
 - **Anyone who can use Docker on the server** can read the settings and the data. Give that access to as few people as possible.
 - **Secrets in exception messages** or in the path of an address can't always be recognized. Keep them out of both.
-- **Admins** can make Faultbox connect to other addresses through webhooks, email, and Redis and PostgreSQL checks. Only make people you trust admins.
+- **Admins** can make Faultbox connect to other addresses through webhooks, email, and Redis, PostgreSQL and Typesense checks. Only make people you trust admins.

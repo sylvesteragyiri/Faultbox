@@ -1,8 +1,6 @@
 package pgmon
 
 import (
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"net"
 	"strings"
@@ -44,31 +42,14 @@ func explain(err error) error {
 		return rights
 	case errors.As(err, &server):
 		return explainServer(server)
-	case errors.Is(err, netguard.ErrBlockedAddress):
-		return Problem("Link-local and cloud metadata addresses are not allowed.")
 	case errors.Is(err, pq.ErrSSLNotSupported):
 		return Problem("The server doesn't offer TLS. On a private network, add ?sslmode=disable to the URL.")
 	}
-	var (
-		dnsErr    *net.DNSError
-		verifyErr *tls.CertificateVerificationError
-		hostErr   x509.HostnameError
-		caErr     x509.UnknownAuthorityError
-		opErr     *net.OpError
-	)
-	switch {
-	case errors.As(err, &dnsErr):
-		return Problem("The PostgreSQL host name could not be resolved.")
-	case errors.As(err, &verifyErr), errors.As(err, &hostErr), errors.As(err, &caErr):
-		return Problem("The server's TLS certificate could not be verified.")
-	case netguard.IsTimeout(err), errors.Is(err, net.ErrClosed): // a check that ran out of time closes the connection
+	if errors.Is(err, net.ErrClosed) { // a check that ran out of time closes the connection
 		return errTimeout
-	case netguard.IsRefused(err):
-		return Problem("PostgreSQL refused the connection. Check the host and port.")
-	case netguard.IsClosed(err):
-		return Problem("PostgreSQL closed the connection.")
-	case errors.As(err, &opErr) && opErr.Op == "dial":
-		return Problem("Could not connect to PostgreSQL.")
+	}
+	if reason := netguard.Explain(err, "PostgreSQL"); reason != "" {
+		return Problem(reason)
 	}
 	return Problem("The PostgreSQL check failed.")
 }

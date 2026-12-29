@@ -1,0 +1,32 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/typesense">Typesense</a> / <a href="{{.Data.BackURL}}">{{if .Data.TargetName}}{{.Data.TargetName}}{{else}}Add Typesense server{{end}}</a> /</p>
+    <h1>Connection test</h1>
+    <p class="page-sub">A test does not save the server or add to its history.</p>
+  </div>
+</header>
+<section class="card">
+  {{template "result" .}}
+  <div class="row"><a class="btn" href="{{.Data.BackURL}}">Back</a></div>
+</section>
+{{end}}
+
+{{define "result"}}
+{{with .Data}}
+<div class="redis-test-result">
+{{if .Failure}}
+  <div class="alert alert-error" role="alert"><strong>{{if .Refusal}}API key refused.{{else}}Connection failed.{{end}}</strong> {{.Failure}}{{if .UsedSaved}} This test used the saved address and key.{{end}}</div>
+  {{template "typesense_refusal" .Refusal}}
+{{else}}
+  <div class="alert alert-ok" role="status"><strong>Connection successful.</strong> The key can read the statistics, and Faultbox found nothing more it can do{{if .UsedSaved}}. This test used the saved address and key{{end}}. Nothing is saved until you submit the form.</div>
+  <dl class="details">
+    <dt>Typesense</dt><dd>{{or .State.Version "Unknown version"}}{{with .State.Role}} <span class="muted">({{.}})</span>{{end}}</dd>
+    {{if .Problem.Label}}<dt>Health</dt><dd><strong class="warn-text">{{.Problem.Label}}</strong></dd>{{end}}
+    <dt>Memory</dt><dd>{{figure "bytes" .State.MemoryUsed}} of {{figure "bytes" .State.MemoryTotal}}, Typesense itself {{figure "bytes" .State.ProcessMemory}}</dd>
+    <dt>Disk</dt><dd>{{figure "bytes" .State.DiskUsed}} of {{figure "bytes" .State.DiskTotal}}</dd>
+  </dl>
+{{end}}
+</div>
+{{end}}
+{{end}}

@@ -1,0 +1,77 @@
+{{define "content"}}
+{{with .Data}}{{$f := .Form}}{{$s := .Summary}}
+<header class="page-head">
+  <div>
+    <h1>Typesense</h1>
+    <p class="page-sub">Memory, disk and search speed of your Typesense servers, checked every minute. Faultbox never reads your collections or searches.</p>
+  </div>
+  {{if .Rows}}<div class="row">
+    {{template "outgoing_range" $f}}
+    {{if $.IsAdmin}}<a class="btn btn-primary" href="/typesense/new">Add Typesense server</a>{{end}}
+  </div>{{end}}
+</header>
+
+{{if .Rows}}
+{{if .Charts}}
+<section class="request-charts query-charts job-charts" aria-label="Typesense metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{with $s.MemoryOf}}{{.}} has the least memory left{{else}}Not known{{end}}"><span class="metric-chart-label">Fullest memory</span><strong class="metric-chart-value{{if ge $s.Memory 90}} error-text{{else if ge $s.Memory .WarnAt}} warn-text{{end}}">{{figure "percent" $s.Memory}}</strong></div>
+      <div class="metric-chart-stat" title="Servers using {{.WarnAt}}% or more of their memory or disk"><span class="metric-chart-label">Past {{.WarnAt}}%</span><strong class="metric-chart-value{{if $s.Warned}} warn-text{{end}}">{{$s.Warned}}</strong></div>
+    </div>
+    {{template "bar_chart" .MemoryChart}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{with $s.DiskOf}}{{.}} has the least disk space left{{else}}Not known{{end}}"><span class="metric-chart-label">Fullest disk</span><strong class="metric-chart-value{{if ge $s.Disk 90}} error-text{{else if ge $s.Disk .WarnAt}} warn-text{{end}}">{{figure "percent" $s.Disk}}</strong></div>
+    </div>
+    {{template "bar_chart" .DiskChart}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="All monitored servers together, in the 10 seconds before their last check"><span class="metric-chart-label">Searches / s</span><strong class="metric-chart-value">{{figure "rate" $s.Searches}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}. Each server's busiest check counts"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{figure "rate" $s.PeakSearches}}</strong></div>
+    </div>
+    {{template "bar_chart" .SearchChart}}
+  </article>
+</section>
+{{else}}<p class="card muted table-empty">No monitored server was checked successfully in the last {{$f.Range.Text}}.{{if not $f.Longest}} <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>{{end}}
+
+<div class="table-bar">
+  <h2 id="table-count">{{template "icon" "server"}}{{$s.Total}} {{if eq $s.Total 1}}server{{else}}servers{{end}}</h2>
+  <span class="muted small">{{if or $s.Failing $s.Unhealthy}}<strong class="error-text">{{if $s.Failing}}{{$s.Failing}} failing{{end}}{{if and $s.Failing $s.Unhealthy}}, {{end}}{{if $s.Unhealthy}}{{$s.Unhealthy}} unhealthy{{end}}</strong>{{else if $s.Waiting}}{{$s.Waiting}} waiting for a first check{{else if eq $s.Paused $s.Total}}Not monitored{{else}}All healthy{{end}}{{if and $s.Paused (ne $s.Paused $s.Total)}} · {{$s.Paused}} paused{{end}}</span>
+</div>
+
+<div id="table-results">
+  <table class="row-table call-table">
+    {{template "row_head" (dict "Form" $f "Project" false "Last" true)}}
+    <tbody>
+    {{range .Rows}}{{$t := .Target}}
+      <tr>
+        <td class="row-cell reason-cell"><div class="row-line"><a class="row-text row-name" href="{{$f.ServerURL $t.ID}}" title="{{$t.Name}}">{{$t.Name}}</a><span class="only-sm {{.Badge.Badge}}">{{.Badge.Label}}</span><span class="muted small">{{if $t.LastChecked.IsZero}}{{if $t.Enabled}}Waiting for the first check{{else}}Never checked{{end}}{{else}}Checked <time datetime="{{isoTime $t.LastChecked}}" title="{{datetime $t.LastChecked}}">{{timeago $t.LastChecked}}</time>{{end}}{{with .State}}{{with .Role}} · {{.}}{{end}}{{end}} · alerts {{if $t.AlertEnabled}}on{{else}}off{{end}}</span></div>
+          {{with $t.LastError}}<div class="error-text small">{{.}}</div>{{end}}</td>
+        <td class="hide-sm"><span class="{{.Badge.Badge}}">{{.Badge.Label}}</span></td>
+        <td>{{template "typesense_full" .MemoryPercent}}</td>
+        <td class="wide-col">{{if .Spark}}{{template "sparkline" .Spark}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="hide-sm">{{template "typesense_full" .DiskPercent}}</td>
+        {{with .State}}
+        <td class="num hide-sm">{{figure "rate" .SearchRate}}</td>
+        <td class="num hide-sm">{{figure "micros" .SearchUs}}</td>
+        {{else}}<td class="num hide-sm"><span class="muted">—</span></td><td class="num hide-sm"><span class="muted">—</span></td>{{end}}
+        <td class="open-col"><span class="row-open" aria-hidden="true">{{template "icon" "arrow"}}</span></td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="muted small table-foot">Select a server to see its history{{if $.IsAdmin}}, or to change its settings{{end}}. The figures are from each server's last successful check. A dash means none, or not reported.</p>
+</div>
+{{else}}
+<section class="card empty">
+  <span class="badge">Nothing yet</span>
+  <h2>Add a Typesense server to begin</h2>
+  <p class="muted">Typesense keeps its whole index in memory, so it stops taking new records, or is ended, when memory runs out. Faultbox checks every minute with a key that can only read statistics, and warns you before that.</p>
+  {{if $.IsAdmin}}<a class="btn btn-primary" href="/typesense/new">Add Typesense server</a>{{else}}<p class="muted">Ask an admin to add one.</p>{{end}}
+</section>
+{{end}}
+{{end}}
+{{end}}

@@ -75,51 +75,6 @@ func TestCountsBetweenChecks(t *testing.T) {
 	}
 }
 
-func TestDecideWhatIsNews(t *testing.T) {
-	t.Parallel()
-	now := time.Unix(1_800_000_000, 0)
-	const conn, down = store.PostgresConnections, store.PostgresUnreachable
-	active := func(level int64) *store.PostgresAlert {
-		return &store.PostgresAlert{Level: level, Active: true, AlertedAt: now.Add(-time.Hour)}
-	}
-	cleared := func(level int64, ago time.Duration) *store.PostgresAlert {
-		return &store.PostgresAlert{Level: level, AlertedAt: now.Add(-time.Hour), ClearedAt: now.Add(-ago)}
-	}
-	for name, tc := range map[string]struct {
-		last  *store.PostgresAlert
-		rule  string
-		level int64
-		off   bool
-
-		news   news
-		keep   bool
-		active bool
-		at     int64 // the level kept
-	}{
-		"nothing wrong":                   {rule: conn},
-		"new":                             {rule: conn, level: 80, news: send, keep: true, active: true, at: 80},
-		"goes on":                         {last: active(80), rule: conn, level: 80, keep: true, active: true, at: 80},
-		"gets worse":                      {last: active(80), rule: conn, level: 100, news: send, keep: true, active: true, at: 100},
-		"gets better, but not well":       {last: active(100), rule: conn, level: 80, keep: true, active: true, at: 100},
-		"ends":                            {last: active(80), rule: conn, keep: true, at: 80},
-		"ended a moment ago":              {last: cleared(80, time.Minute), rule: conn, keep: true, at: 80},
-		"ended long ago":                  {last: cleared(80, rearmAfter), rule: conn},
-		"back at once":                    {last: cleared(80, time.Minute), rule: conn, level: 80, keep: true, active: true, at: 80},
-		"back at once and worse":          {last: cleared(80, time.Minute), rule: conn, level: 90, news: send, keep: true, active: true, at: 90},
-		"back after a while":              {last: cleared(90, rearmAfter), rule: conn, level: 80, news: send, keep: true, active: true, at: 80},
-		"rule turned off":                 {last: active(1), rule: store.PostgresStuck, level: 1, off: true},
-		"unreachable":                     {rule: down, level: 1, news: send, keep: true, active: true, at: 1},
-		"reachable again":                 {last: active(1), rule: down, news: sendRecovered, keep: true, at: 1},
-		"down again at once":              {last: cleared(1, time.Minute), rule: down, level: 1, keep: true, at: 1},
-		"still down after the time is up": {last: cleared(1, rearmAfter), rule: down, level: 1, news: send, keep: true, active: true, at: 1},
-	} {
-		next, got := decide(tc.last, finding{rule: tc.rule, level: tc.level, off: tc.off}, now)
-		if got != tc.news || (next != nil) != tc.keep || (next != nil && (next.Active != tc.active || next.Level != tc.at || next.Active != next.ClearedAt.IsZero())) {
-			t.Errorf("%s: news %d, %+v", name, got, next)
-		}
-	}
-}
-
 func TestStuckAndBlockedFindings(t *testing.T) {
 	t.Parallel()
 	target := store.PostgresTarget{StuckMinutes: 5, BlockedMinutes: 1, IgnoreApps: " PG_Dump , ,nightly"}
@@ -129,28 +84,28 @@ func TestStuckAndBlockedFindings(t *testing.T) {
 		{PID: 3, Application: "tinker", TransactionMs: 400_000, State: "idle in transaction"},
 	}
 	stuck := stuckFinding(target, sessions)
-	if stuck.level != 1 || stuck.alert.Session.PID != 3 || stuck.alert.DurationMs != 400_000 || stuck.alert.LimitMinutes != 5 {
+	if stuck.Level != 1 || stuck.alert.Session.PID != 3 || stuck.alert.DurationMs != 400_000 || stuck.alert.LimitMinutes != 5 {
 		t.Errorf("stuck = %+v", stuck)
 	}
 	blocked := blockedFinding(target, sessions)
-	if blocked.level != 1 || blocked.alert.Session.PID != 1 || blocked.alert.BlockedBy == nil || blocked.alert.BlockedBy.PID != 3 {
+	if blocked.Level != 1 || blocked.alert.Session.PID != 1 || blocked.alert.BlockedBy == nil || blocked.alert.BlockedBy.PID != 3 {
 		t.Errorf("blocked = %+v", blocked)
 	}
-	if f := stuckFinding(target, sessions[:2]); f.level != 0 {
+	if f := stuckFinding(target, sessions[:2]); f.Level != 0 {
 		t.Errorf("an ignored application is stuck: %+v", f)
 	}
 	target.StuckMinutes, target.BlockedMinutes = 0, 0
-	if a, b := stuckFinding(target, sessions), blockedFinding(target, sessions); !a.off || !b.off {
+	if a, b := stuckFinding(target, sessions), blockedFinding(target, sessions); !a.Off || !b.Off {
 		t.Error("a limit of 0 doesn't turn the alert off")
 	}
 	target.BlockedMinutes = 1
 	sessions[0].WaitingMs = 59_000
-	if f := blockedFinding(target, sessions); f.level != 0 {
+	if f := blockedFinding(target, sessions); f.Level != 0 {
 		t.Errorf("under the limit: %+v", f)
 	}
 	for percent, want := range map[int64]int64{0: 0, 79: 0, 80: 80, 95: 90, 100: 100} {
-		if f := connectionsFinding(percent, 100, percent); f.level != want {
-			t.Errorf("%d%%: level %d, want %d", percent, f.level, want)
+		if f := connectionsFinding(percent, 100, percent); f.Level != want {
+			t.Errorf("%d%%: level %d, want %d", percent, f.Level, want)
 		}
 	}
 }

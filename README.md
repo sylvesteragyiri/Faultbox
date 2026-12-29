@@ -83,7 +83,7 @@ docker run -d --name faultbox -p 127.0.0.1:8080:8080 \
 | `FAULTBOX_TRUST_PROXY` | `false` | Trust `X-Forwarded-Proto` and the last address in `X-Forwarded-For`, which your proxy adds. Enable only behind your own reverse proxy, with no other way to reach Faultbox. |
 | `FAULTBOX_CLIENT_IP_HEADER` | unset | Header holding the visitor's address, for installs behind more than one proxy: `CF-Connecting-IP` for Cloudflare in front of Nginx. Replaces `X-Forwarded-For`, and needs `FAULTBOX_TRUST_PROXY=true`. |
 | `FAULTBOX_TURNSTILE_SITE_KEY` / `FAULTBOX_TURNSTILE_SECRET_KEY` | unset | Optional Cloudflare Turnstile protection for dashboard login. Set both or neither. |
-| `FAULTBOX_RETENTION_DAYS` | `30` | Issue and history retention, in days: events, failed jobs, failed and retried job runs, failed scheduled runs, failed notifications and mail, command runs, Redis and PostgreSQL samples, and daily rollups. Issue summaries are kept. The Settings page can override it. |
+| `FAULTBOX_RETENTION_DAYS` | `30` | Issue and history retention, in days: events, failed jobs, failed and retried job runs, failed scheduled runs, failed notifications and mail, command runs, Redis, PostgreSQL and Typesense samples, and daily rollups. Issue summaries are kept. The Settings page can override it. |
 | `FAULTBOX_SHORT_RETENTION_HOURS` | `48` | Short-lived data retention, 1 to 168 hours, no longer than `FAULTBOX_RETENTION_DAYS`: successful job runs, successful and skipped scheduled runs, outgoing-call totals per 5 minutes, slow outgoing calls, request totals per minute, slow and sampled requests, query totals per minute, slow and repeated queries, queue sizes, Octane workers with their memory samples, and telemetry batch IDs. The Settings page can override it. |
 | `FAULTBOX_MAX_EVENT_KB` | `256` | Largest event body after decompression. |
 | `FAULTBOX_RATE_LIMIT` / `FAULTBOX_RATE_BURST` | `50` / `200` | Events per second per project, and the burst size. Telemetry batches have a separate limit of the same size. |
@@ -118,7 +118,7 @@ faultbox version
 
 Each user can change their password, set up two-factor login with an
 authenticator app, and log out everywhere from **Account** in the user menu.
-Admins manage projects, alerts, Redis and PostgreSQL servers, settings and
+Admins manage projects, alerts, Redis, PostgreSQL and Typesense servers, settings and
 users. Members see
 the same telemetry and can resolve, ignore and assign issues. Admins find the
 Users page and the audit log under **Settings**; audit entries are kept for a
@@ -278,6 +278,7 @@ go run ./scripts/seed -schedule-only         # scheduled tasks only, likewise
 go run ./scripts/seed -queues-only           # queue sizes only, likewise
 go run ./scripts/seed -workers-only          # queue workers only, likewise
 go run ./scripts/seed -postgres-only         # demo PostgreSQL servers, and the real one at FAULTBOX_SEED_POSTGRES_URL (.env)
+go run ./scripts/seed -typesense-only        # demo Typesense servers, and the real one at FAULTBOX_SEED_TYPESENSE_URL (.env)
 go run ./scripts/seed -octane-only -live     # Octane workers only, then a report every minute until Ctrl+C
 ```
 

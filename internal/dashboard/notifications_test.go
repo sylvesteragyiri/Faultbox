@@ -48,6 +48,10 @@ func TestDeliveryRow(t *testing.T) {
 			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] PostgreSQL is full", Payload: `{"postgres":{"server":"main"}}`},
 			"PostgreSQL", "PostgreSQL is full", "", "/postgres",
 		},
+		"typesense": {
+			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Typesense is full", Payload: `{"typesense":{"server":"main"}}`},
+			"Typesense", "Typesense is full", "", "/typesense",
+		},
 		"test":       {store.Notification{Trigger: store.TriggerTest, Subject: "[Faultbox] Test", Payload: `{"title":"Test notification"}`}, "test", "Test", "", ""},
 		"unreadable": {store.Notification{IssueID: 7, Trigger: store.TriggerNewIssue, Subject: "Hello", Payload: `{`}, "new issue", "Hello", "", "/issues/7"},
 	} {
@@ -63,7 +67,7 @@ func TestChannelAlerts(t *testing.T) {
 		c    store.Channel
 		want string
 	}{
-		{store.Channel{}, "Redis and PostgreSQL only"},
+		{store.Channel{}, "Monitored servers only"},
 		{store.Channel{OnRegression: true}, "Regressions"},
 		{store.Channel{ThresholdCount: 50, ThresholdWindow: 60}, "50+ events in 60 min"},
 		{store.Channel{OnNewIssue: true, OnQueueFailure: true, OutgoingFailurePercent: 20, OctaneLeak: true}, "New issues, failed jobs, host failing 20%+, Octane"},

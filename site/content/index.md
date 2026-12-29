@@ -21,6 +21,7 @@ It was built by a contract developer who ran out of free monitoring events withi
 | [Cache](cache.md) | Hit rate per store and key pattern |
 | [Redis](redis.md) | Memory use of your Redis servers |
 | [PostgreSQL](postgres.md) | Connections, stuck queries and size of your PostgreSQL servers |
+| [Typesense](typesense.md) | Memory, disk and search speed of your Typesense servers |
 | [Alerts](alerts.md) | Email and signed webhooks |
 
 One Faultbox can watch several Laravel apps, each as its own project with its own API key.

@@ -31,6 +31,7 @@ type Message struct {
 	Queue       *Queue       `json:"queue,omitempty"`
 	Workers     *Workers     `json:"workers,omitempty"`
 	Postgres    *Postgres    `json:"postgres,omitempty"`
+	Typesense   *Typesense   `json:"typesense,omitempty"`
 	SentAt      time.Time    `json:"sent_at"` // set when sent
 
 	raisedAt time.Time // set when sent
@@ -255,6 +256,9 @@ func (m Message) text() string {
 	}
 	if m.Postgres != nil {
 		return m.Postgres.text() + "\n--\nSent by the \"" + m.Channel + "\" channel in Faultbox.\n"
+	}
+	if m.Typesense != nil {
+		return m.Typesense.text() + "\n--\nSent by the \"" + m.Channel + "\" channel in Faultbox.\n"
 	}
 	if m.Outgoing != nil || m.Octane != nil || m.Queue != nil || m.Workers != nil {
 		where := m.Environment

@@ -1,0 +1,73 @@
+{{/* Shared Typesense server form fields. Expects dict "Form" (typesenseForm), "New" (bool), "Thresholds", "Failures", "SlowAfter". */}}
+{{define "typesense_fields"}}
+{{$f := .Form}}
+<label>Server name
+  <input type="text" name="name" value="{{$f.Name}}" maxlength="100" required placeholder="Product search" autocomplete="off">
+  <span class="hint">Shown in the dashboard and in alert messages.</span>
+</label>
+<label>{{if .New}}Address{{else}}Replace address{{end}}
+  <input type="text" name="address" autocomplete="off" spellcheck="false" inputmode="url" maxlength="2048" {{if .New}}required placeholder="http://typesense:8108"{{else}}placeholder="Saved. Leave blank to keep it"{{end}}>
+  <span class="hint">{{if .New}}Use http:// only on a private network: it sends the key unencrypted. Add each node of a cluster as its own server, not through a load balancer.{{else}}A new address needs the API key again.{{end}}</span>
+</label>
+<label>{{if .New}}API key{{else}}Replace API key{{end}}
+  <input type="password" name="api_key" autocomplete="new-password" spellcheck="false" maxlength="512" {{if .New}}required placeholder="The key from step 1"{{else}}placeholder="Saved. Leave blank to keep it"{{end}}>
+  <span class="hint">{{if .New}}Faultbox connects before it saves, and refuses a key that can do more than monitor. The address and key are encrypted with a key derived from FAULTBOX_SECRET and never shown again.{{else}}The saved address and key are encrypted and can't be viewed. New ones are checked before they're saved. Test connection uses the saved ones when these are blank.{{end}}</span>
+</label>
+<div id="typesense-test-result" class="redis-test-slot" aria-live="polite"></div>
+<fieldset>
+  <legend>Monitoring</legend>
+  <label class="check"><input type="checkbox" name="enabled" value="1" {{if $f.Enabled}}checked{{end}}> Check this server every minute</label>
+  <label class="check"><input type="checkbox" name="alert_enabled" value="1" {{if $f.AlertEnabled}}checked{{end}}> Send alerts for this server</label>
+  <span class="hint">You are told when {{.Failures}} checks in a row fail, when the server is unhealthy, when memory or disk passes {{range $i, $t := .Thresholds}}{{if $i}}, {{end}}{{$t}}%{{end}}, and about slow searches if you set a limit. Alerts go to every enabled channel on the <a href="/notifications">Alerts</a> page.</span>
+</fieldset>
+<div class="grid-2">
+  <label>Memory limit, in MiB
+    <input type="number" name="memory_limit" value="{{$f.MemoryLimit}}" min="0" max="16777216" placeholder="None">
+    <span class="hint">Set this if Typesense runs in a container with a memory limit. Its figures describe the whole machine otherwise.</span>
+  </label>
+  <label>Slow search, in milliseconds
+    <input type="number" name="slow_search" value="{{$f.SlowSearch}}" min="0" max="60000" required>
+    <span class="hint">Alert when the average is over this in {{.SlowAfter}} checks in a row. 0 turns it off.</span>
+  </label>
+</div>
+{{end}}
+
+{{/* typesense_refusal lists what a refused key can do. Arg: a *tsmon.RightsError or nil. */}}
+{{define "typesense_refusal"}}{{with .}}
+<div class="alert alert-error">
+  <p>If this key leaked, someone could use it for more than looking at statistics:</p>
+  <ul>{{range .Findings}}<li>{{.}}</li>{{end}}</ul>
+  <p>Create a separate key for Faultbox with the command on this page.</p>
+</div>
+{{end}}{{end}}
+
+{{define "typesense_help"}}
+<section class="card postgres-user">
+  <h2>1. Create the key</h2>
+  <p class="small muted">Run this once, with your own address and admin key. The answer has the new key in <code>value</code>. Typesense never shows it in full again.</p>
+  <pre id="typesense-key-command">curl "http://localhost:8108/keys" -X POST \
+  -H "X-TYPESENSE-API-KEY: YOUR_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"description":"Faultbox monitoring","actions":["metrics.json:list","stats.json:list","debug:list"],"collections":["*"]}'</pre>
+  <div class="row"><button class="btn btn-sm" type="button" data-copy="#typesense-key-command" aria-label="Copy command">Copy</button></div>
+  <p class="small muted">It can read the server's load, version and role. It can't search, read, change or delete your data. The admin key and your app's own key are refused.</p>
+</section>
+<section class="card">
+  <h2>2. Connect</h2>
+  <ul class="plain-list small">
+    <li>Typesense listens on port <code>8108</code> unless you changed it.</li>
+    <li>Faultbox must reach the address from its own container, where <code>localhost</code> is Faultbox itself.</li>
+    <li>With <code>https://</code>, the certificate is always checked.</li>
+  </ul>
+</section>
+<section class="card">
+  <h2>Good to know</h2>
+  <ul class="plain-list small">
+    <li>Made for Typesense 0.25.2 to 30.</li>
+    <li>A key can't tell Faultbox what it may do, so some rights can't be found. Always use the command above.</li>
+  </ul>
+</section>
+{{end}}
+
+{{/* typesense_full says how full memory or disk is. Arg: a percentage, or -1 if unknown. */}}
+{{define "typesense_full"}}{{if lt . 0}}<span class="muted">—</span>{{else}}<div class="redis-limit"><strong class="{{if ge . 90}}error-text{{else if ge . 80}}warn-text{{end}}">{{.}}%</strong>{{template "redis_meter" .}}</div>{{end}}{{end}}

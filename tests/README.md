@@ -25,10 +25,13 @@ go test -race ./...               # with the race detector (needs cgo; on by def
 FAULTBOX_LOAD=5000 go test -run TestIngestLoad -v ./tests/integration/   # opt-in load test
 FAULTBOX_SEED=200000 go test -run TestDashboardPerformance -v -timeout 30m ./tests/integration/   # opt-in dashboard timing
 FAULTBOX_TEST_POSTGRES_URL='postgres://postgres:fbt-password@localhost/postgres?sslmode=disable' go test -run TestLive ./internal/pgmon/   # opt-in, against a throwaway PostgreSQL
+FAULTBOX_TEST_TYPESENSE_URL=http://localhost:8108 FAULTBOX_TEST_TYPESENSE_ADMIN_KEY=fbt-admin-key go test -run TestLive ./internal/tsmon/   # opt-in, against a throwaway Typesense
 ```
 
 Tests that hold pages to the 300 ms p95 target start with `testutil.SpeedTest(t)` and have names ending in `IsFast` or `AreFast`. The race detector slows SQLite down many times over, so they skip under `-race`, and CI runs them in a step of their own.
 
 The `TestLive` tests check what the PostgreSQL monitoring queries mean, and that every user with too many rights is refused. They create and drop users and databases, so never point them at a server you need. CI runs them against the oldest supported version and the newest. Everything else about PostgreSQL uses `testutil.NewFakePostgres`.
+
+Those of Typesense check that every kind of powerful key is refused, and that finding it out changes nothing. They create keys and a collection, so the same warning applies. Everything else uses `testutil.NewFakeTypesense`, which follows Typesense's source code.
 
 The stress test, with the server limited to 128 MB and half a CPU, is `scripts/stress.ps1`. See `docs/operations/load-testing.md`.

@@ -31,7 +31,7 @@
           </label>
           <label>Issues and history, in days
             <input type="number" name="issue_days" value="{{$f.IssueDays}}" min="1" max="3650" step="1" required inputmode="numeric">
-            <span class="hint">Events, everything that failed, command runs, Redis and PostgreSQL history and daily totals.</span>
+            <span class="hint">Events, everything that failed, command runs, Redis, PostgreSQL and Typesense history and daily totals.</span>
             <span class="hint">{{if $r.IssueSaved}}Saved here{{else}}From <code>FAULTBOX_RETENTION_DAYS</code>{{end}}: {{$r.IssueDays}} days{{if $r.IssueSaved}} (environment: {{$.Data.EnvIssueDays}}){{end}}.</span>
           </label>
         </div>

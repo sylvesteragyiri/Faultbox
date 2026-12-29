@@ -1,17 +1,20 @@
 package dashboard
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
-// What the pages about monitored Redis and PostgreSQL servers share.
+// What the pages about monitored Redis, PostgreSQL and Typesense servers share.
 
-// serverRange is a choice of time range on the Redis and PostgreSQL pages.
+// serverRange is a choice of time range on those pages.
 type serverRange struct {
 	Value  string // in the URL
 	Label  string // on the control
@@ -101,3 +104,57 @@ func (v serverView) ServerURL(id int64) string {
 
 // ListURL links back to the list in the same time range.
 func (v serverView) ListURL() string { return serverView{path: v.list, Range: v.Range}.url() }
+
+// serverOrder is how a list of servers of type R can be ordered.
+type serverOrder[R any] struct {
+	name    func(R) string
+	urgency func(R) int64         // the default order, highest first
+	figure  func(R) (int64, bool) // of the chosen column; false for a server without it
+	known   bool                  // whether the chosen column has figures
+}
+
+// sortServers orders the servers. Ones without the figure come last either
+// way, and equal ones keep the default order.
+func sortServers[R any](rows []R, o sortOrder, by serverOrder[R]) {
+	slices.SortStableFunc(rows, func(a, b R) int {
+		urgency := cmp.Compare(by.urgency(b), by.urgency(a))
+		order := -urgency
+		switch {
+		case o.Sort == store.SortName:
+			order = cmp.Compare(strings.ToLower(by.name(a)), strings.ToLower(by.name(b)))
+		case by.known:
+			x, hasX := by.figure(a)
+			y, hasY := by.figure(b)
+			if hasX != hasY {
+				if hasX {
+					return -1
+				}
+				return 1
+			}
+			order = cmp.Compare(x, y)
+		}
+		if !o.Asc {
+			order = -order
+		}
+		return cmp.Or(order, urgency)
+	})
+}
+
+// serverSpark draws a figure over time, repeating the last one where it's
+// unknown (-1). It is empty until there are two.
+func serverSpark(values []int64) string {
+	var known []int64
+	for _, v := range values {
+		if v < 0 {
+			if len(known) == 0 {
+				continue
+			}
+			v = known[len(known)-1]
+		}
+		known = append(known, v)
+	}
+	if len(known) < 2 {
+		return ""
+	}
+	return sparkline(known)
+}

@@ -22,6 +22,7 @@
 //	go run ./scripts/seed -octane-only -live # and keep reporting every minute, until Ctrl+C
 //	go run ./scripts/seed -redis-only        # demo Redis servers, never added otherwise (redis.go)
 //	go run ./scripts/seed -postgres-only     # demo PostgreSQL servers and the one at FAULTBOX_SEED_POSTGRES_URL, likewise (postgres.go)
+//	go run ./scripts/seed -typesense-only    # demo Typesense servers and the one at FAULTBOX_SEED_TYPESENSE_URL, likewise (typesense.go)
 //
 // Besides events, it adds telemetry for the same projects and days: Laravel
 // notifications, mail, artisan command runs, cache totals and queue job runs
@@ -181,6 +182,7 @@ func main() {
 	workersOnly := flag.Bool("workers-only", false, "seed only queue workers: no events and no other telemetry")
 	redisOnly := flag.Bool("redis-only", false, "seed only demo Redis servers. A running Faultbox can't reach them, so they show as failing from its next check on")
 	postgresOnly := flag.Bool("postgres-only", false, "seed only demo PostgreSQL servers, which show as failing from a running Faultbox's next check on, and the real one at FAULTBOX_SEED_POSTGRES_URL if that is set, encrypted with FAULTBOX_SECRET; both are read from .env when not set")
+	typesenseOnly := flag.Bool("typesense-only", false, "seed only demo Typesense servers, which show as failing from a running Faultbox's next check on, and the real one at FAULTBOX_SEED_TYPESENSE_URL with the key FAULTBOX_SEED_TYPESENSE_KEY if those are set, encrypted with FAULTBOX_SECRET; all are read from .env when not set")
 	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers, queue sizes and queue workers every minute until Ctrl+C")
 	flag.Parse()
 
@@ -220,6 +222,9 @@ func main() {
 	if *postgresOnly {
 		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane, o.postgres = 0, false, false, false, false, false, true
 	}
+	if *typesenseOnly {
+		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane, o.typesense = 0, false, false, false, false, false, true
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := run(ctx, *dbPath, *fixtures, o); err != nil {
@@ -240,6 +245,7 @@ type options struct {
 	octane, live bool
 	redis        bool
 	postgres     bool
+	typesense    bool
 }
 
 func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
@@ -469,6 +475,21 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 			fmt.Printf("Checked and saved the PostgreSQL server %q, with its URL encrypted\n", postgresName)
 		} else {
 			fmt.Println("FAULTBOX_SEED_POSTGRES_URL is not set, so no real PostgreSQL server was added (see .env.example)")
+		}
+	}
+	if o.typesense {
+		servers, checks, err := seedTypesenseDemo(ctx, st, rng, setting("FAULTBOX_SECRET", ".env"), time.Now(), days)
+		if err != nil {
+			return fmt.Errorf("seed Typesense servers: %w", err)
+		}
+		fmt.Printf("Seeded %d checks of %d demo Typesense servers\n", checks, servers)
+		if address := setting("FAULTBOX_SEED_TYPESENSE_URL", ".env"); address != "" {
+			if err := seedTypesense(ctx, st, setting("FAULTBOX_SECRET", ".env"), address, setting("FAULTBOX_SEED_TYPESENSE_KEY", ".env")); err != nil {
+				return fmt.Errorf("save Typesense server: %w", err)
+			}
+			fmt.Printf("Checked and saved the Typesense server %q, with its login encrypted\n", typesenseName)
+		} else {
+			fmt.Println("FAULTBOX_SEED_TYPESENSE_URL is not set, so no real Typesense server was added (see .env.example)")
 		}
 	}
 	if f := metrics.Failed.Load(); f > 0 || rejected > 0 {

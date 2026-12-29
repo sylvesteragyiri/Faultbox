@@ -40,6 +40,7 @@
         <ul aria-labelledby="nav-servers">
           <li><a href="/redis" {{if eq .Nav "redis"}}aria-current="page"{{end}}>{{template "icon" "memory"}}<span>Redis</span></a></li>
           <li><a href="/postgres" {{if eq .Nav "postgres"}}aria-current="page"{{end}}>{{template "icon" "server"}}<span>PostgreSQL</span></a></li>
+          <li><a href="/typesense" {{if eq .Nav "typesense"}}aria-current="page"{{end}}>{{template "icon" "search"}}<span>Typesense</span></a></li>
         </ul>
       </nav>
       <div class="sidebar-spacer"></div>

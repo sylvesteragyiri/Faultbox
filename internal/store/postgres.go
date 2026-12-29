@@ -307,16 +307,7 @@ func addPostgresSample(ctx context.Context, tx *sql.Tx, target int64, st Postgre
 // RecordPostgresFailure stores why a check failed and returns how many failed
 // in a row. The last figures stay.
 func (s *Store) RecordPostgresFailure(ctx context.Context, id int64, at time.Time, reason string) (int, error) {
-	var failures int
-	err := s.writer.QueryRowContext(ctx, `UPDATE postgres_targets SET last_checked_at = ?, last_error = ?, failures = failures + 1 WHERE id = ? RETURNING failures`,
-		at.UnixMilli(), reason, id).Scan(&failures)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	if err != nil {
-		return 0, fmt.Errorf("record failed PostgreSQL check: %w", err)
-	}
-	return failures, nil
+	return s.recordServerFailure(ctx, "postgres_targets", id, at, reason)
 }
 
 // RecordPostgresFull stores that a server had no connection left, not even
@@ -397,77 +388,25 @@ const postgresListColumns = `SUM(p.checks), MAX(p.connections), MAX(p.max_connec
 	MAX(CASE WHEN p.max_connections > 0 THEN MIN(100, p.connections * 100 / p.max_connections) ELSE 0 END), 0, 0, 0, 0, 0, 0, 0, SUM(p.covered_ms),
 	SUM(p.commits), SUM(p.rollbacks), 0, 0, 0, 0`
 
+var postgresHistory = serverHistory[PostgresPoint]{"postgres_targets", "postgres_samples", (*PostgresPoint).fields, func(p *PostgresPoint) *time.Time { return &p.At }}
+
 // PostgresTrends returns every step of a window, oldest first, for all
 // servers: their checks, connections and transactions, and no other figures.
 // Servers without a sample in the window are absent.
 func (s *Store) PostgresTrends(ctx context.Context, w RedisWindow) (map[int64][]PostgresPoint, error) {
-	return s.postgresTrends(ctx, w, postgresListColumns, 0)
+	return postgresHistory.trends(ctx, s, w, postgresListColumns, 0)
 }
 
 // PostgresTrend returns every step of a window for one server, oldest first
 // and with all figures, or nil without a sample in it.
 func (s *Store) PostgresTrend(ctx context.Context, w RedisWindow, targetID int64) ([]PostgresPoint, error) {
-	trends, err := s.postgresTrends(ctx, w, postgresPointColumns, targetID)
+	trends, err := postgresHistory.trends(ctx, s, w, postgresPointColumns, targetID)
 	return trends[targetID], err
-}
-
-func (s *Store) postgresTrends(ctx context.Context, w RedisWindow, columns string, targetID int64) (map[int64][]PostgresPoint, error) {
-	from := w.from(s.now())
-	//nolint:gosec // G202: columns is one of the two constants above
-	rows, err := s.reader.QueryContext(ctx, `SELECT p.target_id, (p.period - ?1) / ?2 AS step, `+columns+`
-		  FROM postgres_targets t JOIN postgres_samples p ON p.target_id = t.id AND p.period >= ?1
-		 WHERE ?3 = 0 OR t.id = ?3
-		 GROUP BY 1, 2`, from.UnixMilli(), w.Step.Milliseconds(), targetID)
-	if err != nil {
-		return nil, fmt.Errorf("read PostgreSQL history: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	out := map[int64][]PostgresPoint{}
-	for rows.Next() {
-		var (
-			target int64
-			i      int
-			p      PostgresPoint
-		)
-		if err := rows.Scan(append([]any{&target, &i}, p.fields()...)...); err != nil {
-			return nil, err
-		}
-		if i >= w.Steps { // the clock was set back
-			continue
-		}
-		points := out[target]
-		if points == nil {
-			points = make([]PostgresPoint, w.Steps)
-			for j := range points {
-				points[j].At = from.Add(time.Duration(j) * w.Step)
-			}
-			out[target] = points
-		}
-		p.At = points[i].At
-		points[i] = p
-	}
-	return out, rows.Err()
 }
 
 // PostgresSamples returns a server's newest 5-minute steps, the latest first.
 func (s *Store) PostgresSamples(ctx context.Context, targetID int64, limit int) ([]PostgresPoint, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT p.period, `+postgresPointColumns+`
-		FROM postgres_samples p WHERE p.target_id = ? GROUP BY p.period ORDER BY p.period DESC LIMIT ?`, targetID, limit)
-	if err != nil {
-		return nil, fmt.Errorf("read PostgreSQL samples: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var out []PostgresPoint
-	for rows.Next() {
-		var p PostgresPoint
-		var at int64
-		if err := rows.Scan(append([]any{&at}, p.fields()...)...); err != nil {
-			return nil, err
-		}
-		p.At = fromMs(at)
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return postgresHistory.latest(ctx, s, postgresPointColumns, targetID, limit)
 }
 
 // PostgresGrowth is a database's size, and what it was before if known.
@@ -519,54 +458,18 @@ const (
 	PostgresBlocked     = "blocked"
 )
 
-// PostgresAlert is what a server was last alerted about by one rule.
-type PostgresAlert struct {
-	Rule      string
-	Level     int64 // percent for connections, otherwise 1
-	Active    bool
-	AlertedAt time.Time
-	ClearedAt time.Time // when it ended; zero while active
-}
-
 // PostgresAlerts returns a server's alerts by rule.
-func (s *Store) PostgresAlerts(ctx context.Context, targetID int64) (map[string]PostgresAlert, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT rule, level, active, alerted_at, cleared_at FROM postgres_alerts WHERE target_id = ?`, targetID)
-	if err != nil {
-		return nil, fmt.Errorf("read PostgreSQL alerts: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	out := map[string]PostgresAlert{}
-	for rows.Next() {
-		var a PostgresAlert
-		var alerted int64
-		var cleared sql.NullInt64
-		if err := rows.Scan(&a.Rule, &a.Level, &a.Active, &alerted, &cleared); err != nil {
-			return nil, err
-		}
-		a.AlertedAt, a.ClearedAt = fromMs(alerted), fromNullMs(cleared)
-		out[a.Rule] = a
-	}
-	return out, rows.Err()
+func (s *Store) PostgresAlerts(ctx context.Context, targetID int64) (map[string]ServerAlert, error) {
+	return s.serverAlerts(ctx, "postgres_alerts", targetID)
 }
 
 // SavePostgresAlert inserts or replaces a server's alert of one rule. A
 // server that was just deleted is left alone.
-func (s *Store) SavePostgresAlert(ctx context.Context, targetID int64, a PostgresAlert) error {
-	cleared := sql.NullInt64{Int64: a.ClearedAt.UnixMilli(), Valid: !a.ClearedAt.IsZero()}
-	_, err := s.writer.ExecContext(ctx, `INSERT INTO postgres_alerts (target_id, rule, level, active, alerted_at, cleared_at)
-		SELECT id, ?, ?, ?, ?, ? FROM postgres_targets WHERE id = ?
-		ON CONFLICT (target_id, rule) DO UPDATE SET level = excluded.level, active = excluded.active, alerted_at = excluded.alerted_at, cleared_at = excluded.cleared_at`,
-		a.Rule, a.Level, a.Active, a.AlertedAt.UnixMilli(), cleared, targetID)
-	if err != nil {
-		return fmt.Errorf("save PostgreSQL alert: %w", err)
-	}
-	return nil
+func (s *Store) SavePostgresAlert(ctx context.Context, targetID int64, a ServerAlert) error {
+	return s.saveServerAlert(ctx, "postgres_alerts", "postgres_targets", targetID, a)
 }
 
 // DeletePostgresAlert forgets a server's alert of one rule.
 func (s *Store) DeletePostgresAlert(ctx context.Context, targetID int64, rule string) error {
-	if _, err := s.writer.ExecContext(ctx, `DELETE FROM postgres_alerts WHERE target_id = ? AND rule = ?`, targetID, rule); err != nil {
-		return fmt.Errorf("forget PostgreSQL alert: %w", err)
-	}
-	return nil
+	return s.deleteServerAlert(ctx, "postgres_alerts", targetID, rule)
 }

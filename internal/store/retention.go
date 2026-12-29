@@ -18,7 +18,7 @@ import (
 //     Octane workers with their memory samples, and telemetry batch IDs.
 //   - Issue and history data is everything else that grows with use: events
 //     (and with them failed jobs), failed notifications and mail, command
-//     runs, failed and retried job runs, failed scheduled runs, failed outgoing calls, failed requests, stuck Octane requests, Redis and PostgreSQL samples
+//     runs, failed and retried job runs, failed scheduled runs, failed outgoing calls, failed requests, stuck Octane requests, Redis, PostgreSQL and Typesense samples
 //     and the telemetry rollups.
 //
 // Issue summaries survive: an issue keeps its title, counts, first and last
@@ -185,6 +185,7 @@ var prunedSets = []pruned{
 	{"Command runs", "app_command_runs", false, `started_at < ?`, "id", 0},
 	{"Redis samples", "redis_samples", false, `sampled_at < ?`, "id", 0},
 	{"PostgreSQL samples", "postgres_samples", false, `period < ?`, "target_id, period", 0},
+	{"Typesense samples", "typesense_samples", false, `period < ?`, "target_id, period", 0},
 	{"Audit log", "audit_log", false, `created_at < ?`, "id", AuditRetentionDays},
 	{"Queues without workers", "app_worker_queues", false, `seen_at < ?`, "id", workerQueueDays},
 	{"Job run rollup", "queue_job_daily_counts", false, `day < ?`, "", 0},

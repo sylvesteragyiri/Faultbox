@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$f := .Data.Form}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/typesense">Typesense</a> /</p>
+    <h1>Add Typesense server</h1>
+    <p class="page-sub">Create an API key that can only monitor, then connect with it.</p>
+  </div>
+</header>
+
+<div class="grid-2 grid-wide-left">
+  <form class="card stack" method="post" action="/typesense">
+    {{template "csrf" .CSRF}}
+    {{template "form_error" $f.Error}}
+    {{template "typesense_refusal" $f.Refusal}}
+    {{template "typesense_fields" (dict "Form" $f "New" true "Thresholds" .Data.Thresholds "Failures" .Data.Failures "SlowAfter" .Data.SlowAfter)}}
+    <div class="row">
+      <button class="btn btn-primary" type="submit">Add Typesense server</button>
+      <button class="btn" type="submit" formaction="/typesense/test" hx-post="/typesense/test" hx-include="closest form" hx-target="#typesense-test-result" hx-swap="innerHTML">Test connection</button>
+      <a class="btn btn-ghost" href="/typesense">Cancel</a>
+    </div>
+  </form>
+
+  <div class="stack">
+    {{template "typesense_help"}}
+  </div>
+</div>
+{{end}}

@@ -1,0 +1,126 @@
+{{define "content"}}
+{{with .Data}}{{$f := .Form}}{{$state := .State}}{{$t := .Target}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="{{$f.ListURL}}">Typesense</a> /</p>
+    <h1>{{$t.Name}} <span class="{{.Badge.Badge}}">{{.Badge.Label}}</span></h1>
+    <p class="page-sub">
+      {{if $t.LastChecked.IsZero}}{{if $t.Enabled}}Waiting for the first check. Monitored servers are checked every minute.{{else}}Monitoring is paused and this server hasn't been checked.{{end}}
+      {{else}}{{with $state}}Typesense{{with .Version}} {{.}}{{end}}{{with .Role}}, {{.}}{{end}}. {{end}}Last checked <time datetime="{{isoTime $t.LastChecked}}" title="{{datetime $t.LastChecked}}">{{timeago $t.LastChecked}}</time>.{{if not $t.Enabled}} Monitoring is paused.{{end}} Alerts are {{if $t.AlertEnabled}}on{{else}}off{{end}}.{{end}}
+    </p>
+  </div>
+  <div class="row">
+    {{if $state}}{{template "outgoing_range" $f}}{{end}}
+    {{if $.IsAdmin}}<a class="btn" href="/typesense/{{$t.ID}}/edit">Edit server</a>{{end}}
+  </div>
+</header>
+
+{{if $t.LastError}}
+<div class="alert alert-error" role="status"><strong>Last check failed.</strong> {{$t.LastError}}{{with $state}} The details below are from the last successful check, <time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time>.{{end}}</div>
+{{end}}
+{{with .Problem}}<div class="alert{{if .Bad}} alert-error{{end}}" role="status"><strong>{{.Label}}.</strong> {{.Text}}</div>{{end}}
+
+{{if $state}}{{$memory := .Status.MemoryPercent}}{{$disk := .Status.DiskPercent}}
+{{with .Charts}}
+<section class="request-charts query-charts job-charts" aria-label="Typesense metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{figure "bytes" $state.MemoryUsed}} of {{figure "bytes" $state.MemoryTotal}} in use by everything on the machine"><span class="metric-chart-label">Machine memory</span><strong class="metric-chart-value">{{figure "bytes" $state.MemoryUsed}}</strong></div>
+      {{if $t.MemoryLimit}}<div class="metric-chart-stat" title="The most swap in use in the last {{$f.Range.Text}}. Searches are slow when Typesense's memory is swapped out"><span class="metric-chart-label">Peak swap</span><strong class="metric-chart-value">{{figure "bytes" .PeakSwap}}</strong></div>{{else}}<div class="metric-chart-stat" title="Of the machine's memory, by everything on it"><span class="metric-chart-label">Used</span><strong class="metric-chart-value{{if ge $memory 90}} error-text{{else if ge $memory 80}} warn-text{{end}}">{{figure "percent" $memory}}</strong></div>{{end}}
+      <div class="metric-chart-stat" title="{{if .MemoryDrawn}}The machine's memory, the dashed line{{else}}The machine's memory, too far above this range to draw{{end}}"><span class="metric-chart-label">{{if .MemoryDrawn}}<i class="status-failure"></i>{{end}}Total</span><strong class="metric-chart-value">{{figure "bytes" $state.MemoryTotal}}</strong></div>
+    </div>
+    {{template "bar_chart" .Memory}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="In use by Typesense itself"><span class="metric-chart-label">Typesense memory</span><strong class="metric-chart-value">{{figure "bytes" $state.ProcessMemory}}</strong></div>
+      {{if $t.MemoryLimit}}<div class="metric-chart-stat" title="Of the memory limit in the settings"><span class="metric-chart-label">Used</span><strong class="metric-chart-value{{if ge $memory 90}} error-text{{else if ge $memory 80}} warn-text{{end}}">{{figure "percent" $memory}}</strong></div>
+      <div class="metric-chart-stat" title="{{if .LimitDrawn}}The memory limit in the settings, the dashed line{{else}}The memory limit in the settings, too far above this range to draw{{end}}"><span class="metric-chart-label">{{if .LimitDrawn}}<i class="status-failure"></i>{{end}}Limit</span><strong class="metric-chart-value">{{bytes $t.MemoryLimit}}</strong></div>{{else}}<div class="metric-chart-stat" title="The most swap in use in the last {{$f.Range.Text}}. Searches are slow when Typesense's memory is swapped out"><span class="metric-chart-label">Peak swap</span><strong class="metric-chart-value">{{figure "bytes" .PeakSwap}}</strong></div>{{end}}
+    </div>
+    {{template "bar_chart" .Process}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="{{figure "bytes" $state.DiskUsed}} of {{figure "bytes" $state.DiskTotal}} on the disk with Typesense's data"><span class="metric-chart-label">Disk</span><strong class="metric-chart-value">{{figure "bytes" $state.DiskUsed}}</strong></div>
+      <div class="metric-chart-stat"><span class="metric-chart-label">Used</span><strong class="metric-chart-value{{if ge $disk 90}} error-text{{else if ge $disk 80}} warn-text{{end}}">{{figure "percent" $disk}}</strong></div>
+      <div class="metric-chart-stat" title="{{if .DiskDrawn}}The size of the disk, the dashed line{{else}}The size of the disk, too far above this range to draw{{end}}"><span class="metric-chart-label">{{if .DiskDrawn}}<i class="status-failure"></i>{{end}}Total</span><strong class="metric-chart-value">{{figure "bytes" $state.DiskTotal}}</strong></div>
+    </div>
+    {{template "bar_chart" .Disk}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="In the 10 seconds before the last check"><span class="metric-chart-label">Searches / s</span><strong class="metric-chart-value">{{figure "rate" $state.SearchRate}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{figure "rate" .PeakSearches}}</strong></div>
+    </div>
+    {{template "bar_chart" .Searches}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Average in the 10 seconds before the last check"><span class="metric-chart-label">Search time</span><strong class="metric-chart-value">{{figure "micros" $state.SearchUs}}</strong></div>
+      <div class="metric-chart-stat" title="The highest average in the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{figure "micros" .PeakTime}}</strong></div>
+    </div>
+    {{template "bar_chart" .SearchTime}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="All processors of the machine together"><span class="metric-chart-label">CPU</span><strong class="metric-chart-value">{{figure "percent" $state.CPUPercent}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{figure "percent" .PeakCPU}}</strong></div>
+    </div>
+    {{template "bar_chart" .CPU}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Requests that add, import or delete records, in the 10 seconds before the last check. An import counts once, however many records it has"><span class="metric-chart-label">Writes / s</span><strong class="metric-chart-value">{{figure "rate" $state.WriteRate}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{figure "rate" .PeakWrites}}</strong></div>
+    </div>
+    {{template "bar_chart" .Writes}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Average in the 10 seconds before the last check"><span class="metric-chart-label">Write time</span><strong class="metric-chart-value">{{figure "micros" $state.WriteUs}}</strong></div>
+      <div class="metric-chart-stat" title="The highest average in the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{figure "micros" .PeakWriteTime}}</strong></div>
+    </div>
+    {{template "bar_chart" .WriteTime}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="Batches of writes that Typesense accepted and hasn't indexed yet. By default it refuses writes past 500, and searches past 1000"><span class="metric-chart-label">Writes waiting</span><strong class="metric-chart-value">{{figure "count" $state.QueuedWrites}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{figure "count" .PeakQueued}}</strong></div>
+    </div>
+    {{template "bar_chart" .Queued}}
+  </article>
+</section>
+<p class="muted small">Speed is measured over the 10 seconds before each check, once a minute, so short slowdowns can be missed.</p>
+{{else}}<p class="card muted table-empty">No successful check in the last {{$f.Range.Text}}.{{if not $f.Longest}} <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>{{end}}
+
+<div class="table-bar">
+  <h2>{{template "icon" "clock"}}Latest checks</h2>
+</div>
+<div id="table-results">
+  <table class="row-table">
+    <thead><tr><th>From</th><th class="num">Memory</th><th class="num">Disk</th><th class="num hide-sm">CPU</th><th class="num hide-sm">Searches / s</th><th class="num">Search time</th><th class="num hide-sm">Unhealthy</th></tr></thead>
+    <tbody>
+    {{range .Samples}}
+      <tr>
+        <td class="row-cell"><time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time></td>
+        <td class="num">{{figure "percent" .MemoryPercent}}</td>
+        <td class="num">{{figure "percent" .DiskPercent}}</td>
+        <td class="num hide-sm">{{figure "percent" .CPUPercent}}</td>
+        <td class="num hide-sm">{{figure "rate" .SearchRate}}</td>
+        <td class="num">{{figure "micros" .SearchUs}}</td>
+        <td class="num hide-sm">{{if .Unhealthy}}<strong class="warn-text">{{.Unhealthy}} of {{.Checks}}</strong>{{else}}<span class="muted">None</span>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="muted small table-foot">The latest 5-minute steps with a successful check, with the highest figures in each. A dash means none, or not reported. History is kept for {{.RetentionDays}} days.</p>
+</div>
+{{else}}
+<section class="card empty">
+  <span class="badge">Nothing yet</span>
+  <h2>No figures yet</h2>
+  <p class="muted">Memory, disk and search speed appear after the first successful check.{{if and $.IsAdmin (not $t.Enabled)}} <a href="/typesense/{{$t.ID}}/edit">Turn on monitoring</a> to start collecting them.{{end}}</p>
+</section>
+{{end}}
+{{end}}
+{{end}}

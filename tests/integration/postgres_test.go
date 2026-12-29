@@ -171,7 +171,7 @@ func TestPostgresHistory(t *testing.T) {
 	}
 
 	// Alerts end with the setting, everything else with the server.
-	alert := store.PostgresAlert{Rule: store.PostgresStuck, Level: 1, Active: true, AlertedAt: now}
+	alert := store.ServerAlert{Rule: store.PostgresStuck, Level: 1, Active: true, AlertedAt: now}
 	if err := errors.Join(st.SavePostgresAlert(ctx, id, alert), st.SavePostgresAlert(ctx, id+100, alert)); err != nil {
 		t.Fatal(err)
 	}

@@ -15,12 +15,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/sylvesteragyiri/faultbox/internal/auth"
+	"github.com/sylvesteragyiri/faultbox/internal/monitor"
 	"github.com/sylvesteragyiri/faultbox/internal/netguard"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
@@ -30,25 +30,24 @@ const (
 	Interval    = 5 * time.Minute
 	DialTimeout = 3 * time.Second
 	readLimit   = 1 << 20
-	pollWorkers = 4
 )
 
 // Collector polls targets at a fixed interval. Old samples are deleted by
 // the retention sweep (store.Sweep), with the issue retention period.
 type Collector struct {
+	monitor.Loop
 	store  *store.Store
 	key    []byte
 	logger interface{ Error(string, ...any) }
 	alerts interface {
 		RedisMemoryAlert(context.Context, string, int64, int64, int64, int64) error
 	}
-	now   func() time.Time
-	first chan struct{} // closed once the check made at startup is done
+	now func() time.Time
 }
 
 // New returns a collector that unseals endpoints with key.
 func New(st *store.Store, key []byte, logger interface{ Error(string, ...any) }) *Collector {
-	return &Collector{store: st, key: key, logger: logger, now: time.Now, first: make(chan struct{})}
+	return &Collector{Loop: monitor.NewLoop(), store: st, key: key, logger: logger, now: time.Now}
 }
 
 // SetAlertSender connects threshold crossings to the durable notification queue.
@@ -61,28 +60,7 @@ func (c *Collector) SetAlertSender(sender interface {
 // Run polls immediately on startup and then every five minutes until stopped.
 // Call it once.
 func (c *Collector) Run(ctx context.Context) {
-	_ = c.Poll(ctx)
-	close(c.first)
-	t := time.NewTicker(Interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			_ = c.Poll(ctx)
-		}
-	}
-}
-
-// WaitFirstPoll waits until the check that Run makes on startup is done.
-func (c *Collector) WaitFirstPoll(ctx context.Context) error {
-	select {
-	case <-c.first:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	c.Loop.Run(ctx, Interval, func(ctx context.Context) { _ = c.Poll(ctx) })
 }
 
 // Poll performs one check for each enabled target. It is exposed for focused
@@ -92,43 +70,12 @@ func (c *Collector) Poll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list Redis targets: %w", err)
 	}
-	var errs []error
-	jobs := make(chan store.RedisTarget)
-	results := make(chan error, len(targets))
-	var wg sync.WaitGroup
-	for range min(pollWorkers, len(targets)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for target := range jobs {
-				if target.Enabled {
-					if err := c.pollTarget(ctx, target); err != nil {
-						results <- err
-					}
-				}
-			}
-		}()
-	}
-	for _, target := range targets {
-		select {
-		case jobs <- target:
-		case <-ctx.Done():
-			close(jobs)
-			wg.Wait()
-			close(results)
-			for err := range results {
-				errs = append(errs, err)
-			}
-			return errors.Join(append(errs, ctx.Err())...)
+	return monitor.Each(ctx, targets, func(ctx context.Context, target store.RedisTarget) error {
+		if !target.Enabled {
+			return nil
 		}
-	}
-	close(jobs)
-	wg.Wait()
-	close(results)
-	for err := range results {
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
+		return c.pollTarget(ctx, target)
+	})
 }
 
 func (c *Collector) pollTarget(ctx context.Context, target store.RedisTarget) error {

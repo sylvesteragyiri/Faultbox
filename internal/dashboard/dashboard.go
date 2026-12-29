@@ -189,6 +189,15 @@ func New(opts Options) (*Handler, error) {
 	admin("POST /postgres/{id}", h.postgresUpdate)
 	admin("POST /postgres/{id}/test", h.postgresTestExisting)
 	admin("POST /postgres/{id}/delete", h.postgresDelete)
+	authed.HandleFunc("GET /typesense", h.typesensePage)
+	admin("GET /typesense/new", h.typesenseNew)
+	admin("POST /typesense", h.typesenseCreate)
+	authed.HandleFunc("GET /typesense/{id}", h.typesenseTargetPage)
+	admin("GET /typesense/{id}/edit", h.typesenseEdit)
+	admin("POST /typesense/test", h.typesenseTestNew)
+	admin("POST /typesense/{id}", h.typesenseUpdate)
+	admin("POST /typesense/{id}/test", h.typesenseTestExisting)
+	admin("POST /typesense/{id}/delete", h.typesenseDelete)
 	admin("GET /notifications", h.notificationsPage)
 	admin("GET /notifications/channels/new", h.channelNew)
 	admin("POST /notifications/channels", h.channelCreate)
@@ -225,7 +234,7 @@ func cacheStatic(next http.Handler) http.Handler {
 var pageNames = []string{
 	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
-	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "postgres", "postgres_new", "postgres_target", "postgres_edit", "postgres_test", "requests", "request_route", "request_example", "queries", "query", "jobs", "job_run", "schedule",
+	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "postgres", "postgres_new", "postgres_target", "postgres_edit", "postgres_test", "typesense", "typesense_new", "typesense_target", "typesense_edit", "typesense_test", "requests", "request_route", "request_example", "queries", "query", "jobs", "job_run", "schedule",
 	"outgoing", "outgoing_host", "octane",
 	"login_code", "account", "account_mfa", "account_codes", "users", "audit",
 }
@@ -272,6 +281,7 @@ func (h *Handler) parseTemplates() error {
 		"bytes":       humanBytes,
 		"uptime":      uptimeText,
 		"signedBytes": signedBytes,
+		"figure":      figureText,
 		"compact":     compact,
 		"add":         func(a, b int) int { return a + b },
 		"sub":         func(a, b int) int { return a - b },

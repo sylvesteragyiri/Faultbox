@@ -4,6 +4,8 @@ package netguard
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
@@ -58,4 +60,33 @@ func IsReset(err error) bool {
 // IsClosed reports whether the connection ended before the answer did.
 func IsClosed(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || IsReset(err)
+}
+
+// Explain says in a fixed sentence why server couldn't be reached. The error
+// itself can contain addresses. It returns "" for one it doesn't know.
+func Explain(err error, server string) string {
+	var (
+		dnsErr    *net.DNSError
+		verifyErr *tls.CertificateVerificationError
+		hostErr   x509.HostnameError
+		caErr     x509.UnknownAuthorityError
+		opErr     *net.OpError
+	)
+	switch {
+	case errors.Is(err, ErrBlockedAddress):
+		return "Link-local and cloud metadata addresses are not allowed."
+	case errors.As(err, &dnsErr):
+		return "The " + server + " host name could not be resolved."
+	case errors.As(err, &verifyErr), errors.As(err, &hostErr), errors.As(err, &caErr):
+		return "The server's TLS certificate could not be verified."
+	case IsTimeout(err):
+		return server + " did not respond in time."
+	case IsRefused(err):
+		return server + " refused the connection. Check the host and port."
+	case IsClosed(err):
+		return server + " closed the connection."
+	case errors.As(err, &opErr) && opErr.Op == "dial":
+		return "Could not connect to " + server + "."
+	}
+	return ""
 }

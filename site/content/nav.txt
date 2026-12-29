@@ -16,6 +16,7 @@ activity
 cache
 redis
 postgres
+typesense
 reporting
 
 # Running Faultbox

@@ -756,7 +756,7 @@ fieldset > legend { font-weight: 500; font-size: .84rem; padding: 0 .35rem; }
 .redis-test-slot:empty { display: none; }
 .redis-test-result .alert { margin-bottom: .75rem; }
 .redis-test-result .details { margin-bottom: 0; }
-/* The PostgreSQL pages use the classes above too. */
+/* The PostgreSQL and Typesense pages use the classes above too, and Typesense's form the .postgres-user ones. */
 .postgres-query { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: .75rem; font-variant-ligatures: none; overflow-wrap: anywhere; }
 .postgres-user pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .postgres-user .row { margin: .6rem 0; }

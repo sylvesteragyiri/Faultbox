@@ -43,27 +43,40 @@ type PostgresSession struct {
 // PostgresAlert records and queues an alert about a server for every enabled
 // channel. The PostgreSQL collector decides when.
 func (n *Notifier) PostgresAlert(ctx context.Context, targetID int64, p Postgres) error {
+	p.URL = n.serverURL("postgres", targetID)
+	return n.serverAlert(ctx, "PostgreSQL", func(channel string) Message { return postgresMessage(channel, p) })
+}
+
+// serverURL links to a monitored server's page, or is "" when Faultbox doesn't
+// know its own address.
+func (n *Notifier) serverURL(page string, targetID int64) string {
+	if n.opts.PublicURL == "" {
+		return ""
+	}
+	return strings.TrimRight(n.opts.PublicURL, "/") + "/" + page + "/" + strconv.FormatInt(targetID, 10)
+}
+
+// serverAlert records and queues a message about a monitored server for every
+// enabled channel.
+func (n *Notifier) serverAlert(ctx context.Context, what string, message func(channel string) Message) error {
 	channels, err := n.store.Channels(ctx)
 	if err != nil {
-		return fmt.Errorf("load channels for PostgreSQL alert: %w", err)
-	}
-	if n.opts.PublicURL != "" {
-		p.URL = strings.TrimRight(n.opts.PublicURL, "/") + "/postgres/" + strconv.FormatInt(targetID, 10)
+		return fmt.Errorf("load channels for %s alert: %w", what, err)
 	}
 	for _, c := range channels {
 		if !c.Enabled {
 			continue
 		}
-		msg := postgresMessage(c.Name, p)
+		msg := message(c.Name)
 		payload, err := msg.encode()
 		if err != nil {
-			return fmt.Errorf("encode PostgreSQL alert: %w", err)
+			return fmt.Errorf("encode %s alert: %w", what, err)
 		}
 		id, err := n.store.InsertNotification(ctx, store.Notification{
 			ChannelID: c.ID, Trigger: store.TriggerThreshold, Subject: msg.Subject, Payload: payload,
 		})
 		if err != nil {
-			return fmt.Errorf("record PostgreSQL alert for channel %d: %w", c.ID, err)
+			return fmt.Errorf("record %s alert for channel %d: %w", what, c.ID, err)
 		}
 		n.raised.Add(1)
 		n.enqueue(id)
