@@ -21,6 +21,7 @@
 //	go run ./scripts/seed -workers-only      # queue workers only, likewise
 //	go run ./scripts/seed -octane-only -live # and keep reporting every minute, until Ctrl+C
 //	go run ./scripts/seed -redis-only        # demo Redis servers, never added otherwise (redis.go)
+//	go run ./scripts/seed -postgres-only     # the server at FAULTBOX_SEED_POSTGRES_URL, likewise (postgres.go)
 //
 // Besides events, it adds telemetry for the same projects and days: Laravel
 // notifications, mail, artisan command runs, cache totals and queue job runs
@@ -179,6 +180,7 @@ func main() {
 	queuesOnly := flag.Bool("queues-only", false, "seed only queue sizes: no events and no other telemetry")
 	workersOnly := flag.Bool("workers-only", false, "seed only queue workers: no events and no other telemetry")
 	redisOnly := flag.Bool("redis-only", false, "seed only demo Redis servers. A running Faultbox can't reach them, so they show as failing from its next check on")
+	postgresOnly := flag.Bool("postgres-only", false, "save only the PostgreSQL server at FAULTBOX_SEED_POSTGRES_URL, encrypted with FAULTBOX_SECRET; both are read from .env when not set. Nothing connects to it yet")
 	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers, queue sizes and queue workers every minute until Ctrl+C")
 	flag.Parse()
 
@@ -215,6 +217,9 @@ func main() {
 	if *redisOnly {
 		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane, o.redis = 0, false, false, false, false, false, true
 	}
+	if *postgresOnly {
+		o.events, o.telemetry, o.schedule, o.queues, o.workers, o.octane, o.postgres = 0, false, false, false, false, false, true
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := run(ctx, *dbPath, *fixtures, o); err != nil {
@@ -234,6 +239,7 @@ type options struct {
 	workers      bool
 	octane, live bool
 	redis        bool
+	postgres     bool
 }
 
 func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
@@ -449,6 +455,12 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 			return fmt.Errorf("seed Redis servers: %w", err)
 		}
 		fmt.Printf("Seeded %d checks of %d Redis servers\n", checks, servers)
+	}
+	if o.postgres {
+		if err := seedPostgres(ctx, st, setting("FAULTBOX_SECRET", ".env"), setting("FAULTBOX_SEED_POSTGRES_URL", ".env")); err != nil {
+			return fmt.Errorf("save PostgreSQL server: %w", err)
+		}
+		fmt.Printf("Saved the PostgreSQL server %q, with its URL encrypted\n", postgresName)
 	}
 	if f := metrics.Failed.Load(); f > 0 || rejected > 0 {
 		fmt.Printf("  %d failed to store, %d rejected by validation\n", f, rejected)

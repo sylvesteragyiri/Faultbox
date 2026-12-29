@@ -276,6 +276,7 @@ go run ./scripts/seed -queries-only          # database queries only, likewise
 go run ./scripts/seed -schedule-only         # scheduled tasks only, likewise
 go run ./scripts/seed -queues-only           # queue sizes only, likewise
 go run ./scripts/seed -workers-only          # queue workers only, likewise
+go run ./scripts/seed -postgres-only         # save the PostgreSQL server at FAULTBOX_SEED_POSTGRES_URL (.env), encrypted
 go run ./scripts/seed -octane-only -live     # Octane workers only, then a report every minute until Ctrl+C
 ```
 
