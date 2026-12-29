@@ -10,7 +10,7 @@ Send the project's API key with every request:
 Authorization: Bearer fbx_...
 ```
 
-The header `X-Faultbox-Key: fbx_...` works too.
+The header `X-Faultbox-Key: fbx_...` works too, and wins if you send both. Use it when a proxy in front of Faultbox needs `Authorization` for its own login.
 
 ## Endpoints
 

@@ -80,6 +80,18 @@ func TestAPIKeyAuthentication(t *testing.T) {
 		{"unknown", func(r *http.Request) { r.Header.Set("Authorization", "Bearer fbx_"+strings.Repeat("A", 43)) }, http.StatusUnauthorized, "invalid_api_key"},
 		{"bearer", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+key) }, http.StatusOK, ""},
 		{"x-faultbox-key", func(r *http.Request) { r.Header.Set("X-Faultbox-Key", key) }, http.StatusOK, ""},
+		{"x-faultbox-key behind a proxy login", func(r *http.Request) {
+			r.SetBasicAuth("proxy", "password")
+			r.Header.Set("X-Faultbox-Key", key)
+		}, http.StatusOK, ""},
+		{"x-faultbox-key wins over bearer", func(r *http.Request) {
+			r.Header.Set("Authorization", "Bearer "+key)
+			r.Header.Set("X-Faultbox-Key", "not-a-key")
+		}, http.StatusUnauthorized, "invalid_api_key"},
+		{"empty x-faultbox-key", func(r *http.Request) {
+			r.Header.Set("Authorization", "Bearer "+key)
+			r.Header.Set("X-Faultbox-Key", " ")
+		}, http.StatusOK, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -36,6 +36,7 @@ docker compose logs --tail 50      # where Faultbox runs
 |---|---|
 | Faultbox can't be reached | Check `FAULTBOX_DSN`. In Docker, `localhost` is the container itself: see [Which address to use](connect-laravel.md#which-address-to-use) |
 | Faultbox is behind Cloudflare Access | Access blocks the package. [Give your app another way in](cloudflare.md#5-let-your-laravel-apps-report) |
+| Something in front of Faultbox refused the request, or it answered with a redirect | Check that `FAULTBOX_DSN` starts with `https`, and that [`FAULTBOX_HEADERS`](laravel-settings.md#extra-headers) holds what your proxy or Cloudflare Access expects. A service token may have expired |
 | The key is rejected | Copy the key again, or regenerate it on the project's page |
 | The project is disabled | Enable it on the project's page |
 | The environment isn't accepted | Add it to the project, or change `FAULTBOX_ENVIRONMENT` |

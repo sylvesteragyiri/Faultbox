@@ -50,17 +50,18 @@ func ProjectFrom(ctx context.Context) (store.Project, bool) {
 	return p, ok
 }
 
-// KeyFromRequest reads the key from "Authorization: Bearer <key>" or
-// the "X-Faultbox-Key" header.
+// KeyFromRequest reads the key from the "X-Faultbox-Key" header or
+// "Authorization: Bearer <key>". X-Faultbox-Key wins, because Authorization
+// may hold the login of a proxy in front of Faultbox.
 func KeyFromRequest(r *http.Request) string {
-	if v := r.Header.Get("Authorization"); v != "" {
-		scheme, token, ok := strings.Cut(v, " ")
-		if ok && strings.EqualFold(scheme, "Bearer") {
-			return strings.TrimSpace(token)
-		}
-		return ""
+	if key := strings.TrimSpace(r.Header.Get("X-Faultbox-Key")); key != "" {
+		return key
 	}
-	return strings.TrimSpace(r.Header.Get("X-Faultbox-Key"))
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if ok && strings.EqualFold(scheme, "Bearer") {
+		return strings.TrimSpace(token)
+	}
+	return ""
 }
 
 // requireProject authenticates the project API key on every API route (PRD §4.1).

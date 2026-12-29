@@ -71,7 +71,7 @@ Open the address in a private browser window. You should see **Cloudflare's** lo
 
 ## 5. Let your Laravel apps report
 
-Access protects the whole address, including the part your apps report to. The Laravel package can't log in to Access, so choose one of these:
+Access protects the whole address, including the part your apps report to. The Laravel package can't use the login page, so choose one of these:
 
 ### A private address (recommended)
 
@@ -90,9 +90,26 @@ FAULTBOX_HOST_PORT=10.0.0.5:8080
 
 Use your server's own private address, never its public one. This connection isn't encrypted, so use it only on a network you trust.
 
+### A service token
+
+If an app can't reach Faultbox privately, give it a service token: a name and a secret that Access accepts instead of a login. Nothing becomes public.
+
+1. Go to **Zero Trust → Access controls → Service credentials → Service Tokens** and choose **Create Service Token**. Give it a name and a duration, then choose **Generate token**.
+2. Copy the Client ID and the Client Secret. The secret is shown only once.
+3. Edit your Access application and add a second policy with the action **Service Auth**. Under **Include**, choose **Service Token** and pick the one you made. With **Allow** instead, Access would still ask for a login.
+
+In your Laravel app's `.env`, on one line:
+
+```ini
+FAULTBOX_DSN=https://errors.example.com
+FAULTBOX_HEADERS="CF-Access-Client-Id: your-client-id, CF-Access-Client-Secret: your-client-secret"
+```
+
+> **Tokens expire,** after a year unless you chose otherwise, and reports stop when they do. Refresh the token in Cloudflare before then. The ID and secret stay the same.
+
 ### Only the reporting address is public
 
-If an app can't reach Faultbox privately, let one path through without the Access login:
+If you can't use a service token either, let one path through without the Access login:
 
 1. Under **Access controls → Applications**, edit your application.
 2. Go to **Destinations → Public path overrides → Manage public paths**.

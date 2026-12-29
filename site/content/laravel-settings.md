@@ -14,6 +14,19 @@ After a change, run `php artisan config:clear` and restart your queue workers an
 | `FAULTBOX_ENVIRONMENT` | `APP_ENV` | Environment name |
 | `FAULTBOX_RELEASE` | None | Version, tag or commit |
 | `FAULTBOX_SEND_USER_ID` | `true` | Sends the logged-in user's ID |
+| `FAULTBOX_HEADERS` | None | [Extra headers](#extra-headers) to send to Faultbox |
+
+### Extra headers
+
+Use these when something in front of Faultbox, such as [Cloudflare Access](cloudflare.md#a-service-token) or a proxy with a password, asks for its own credentials:
+
+```ini
+FAULTBOX_HEADERS="CF-Access-Client-Id: abc.access, CF-Access-Client-Secret: xyz"
+```
+
+- Keep the quotes, and separate headers with commas.
+- You can send your own `Authorization` header, for example for basic auth. The API key then goes in `X-Faultbox-Key`. Update the Faultbox server first, because older ones don't accept both together.
+- `php artisan faultbox:test` tells you if a header can't be used.
 
 ## What to report
 
@@ -93,6 +106,7 @@ In `config/faultbox.php` you can also change:
 | `schedule.ignore` | Scheduled tasks that aren't reported |
 | `octane.thresholds` | Time limits for single routes |
 | `ignore_exceptions` | Exception classes never to send |
+| `headers` | Extra headers for Faultbox, as an array instead of `FAULTBOX_HEADERS` |
 | `request_headers` | The request headers that are sent |
 | `sanitize_pattern` | Which keys have their values removed |
 | `max_events_per_request` | Most events from one request, 50 by default |
