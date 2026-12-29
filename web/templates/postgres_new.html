@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$f := .Data.Form}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/postgres">PostgreSQL</a> /</p>
+    <h1>Add PostgreSQL server</h1>
+    <p class="page-sub">Create a user that can only monitor, then connect with it.</p>
+  </div>
+</header>
+
+<div class="grid-2 grid-wide-left">
+  <form class="card stack" method="post" action="/postgres">
+    {{template "csrf" .CSRF}}
+    {{template "form_error" $f.Error}}
+    {{template "postgres_refusal" $f.Refusal}}
+    {{template "postgres_fields" (dict "Form" $f "New" true "Thresholds" .Data.Thresholds "Failures" .Data.Failures)}}
+    <div class="row">
+      <button class="btn btn-primary" type="submit">Add PostgreSQL server</button>
+      <button class="btn" type="submit" formaction="/postgres/test" hx-post="/postgres/test" hx-include="closest form" hx-target="#postgres-test-result" hx-swap="innerHTML">Test connection</button>
+      <a class="btn btn-ghost" href="/postgres">Cancel</a>
+    </div>
+  </form>
+
+  <div class="stack">
+    {{template "postgres_help"}}
+  </div>
+</div>
+{{end}}

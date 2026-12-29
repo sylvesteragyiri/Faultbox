@@ -108,8 +108,8 @@ func NewAppWithConfig(t *testing.T, cfg config.Config) *App {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	if err := a.WaitRedisStartup(ctx); err != nil {
-		t.Fatalf("wait for the startup Redis check: %v", err)
+	if err := a.WaitServerChecks(ctx); err != nil {
+		t.Fatalf("wait for the server checks at startup: %v", err)
 	}
 	return &App{App: a, Server: srv, Client: NewBrowser(t), t: t}
 }

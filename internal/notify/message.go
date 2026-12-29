@@ -30,6 +30,7 @@ type Message struct {
 	Octane      *Octane      `json:"octane,omitempty"`
 	Queue       *Queue       `json:"queue,omitempty"`
 	Workers     *Workers     `json:"workers,omitempty"`
+	Postgres    *Postgres    `json:"postgres,omitempty"`
 	SentAt      time.Time    `json:"sent_at"` // set when sent
 
 	raisedAt time.Time // set when sent
@@ -251,6 +252,9 @@ func (m Message) text() string {
 	if m.RedisMemory != nil {
 		return fmt.Sprintf("Redis server %q is using %d%% of its configured maxmemory (%s of %s). It crossed the %d%% alert threshold.\n\n--\nSent by the %q channel in Faultbox.\n",
 			m.RedisMemory.Server, m.RedisMemory.Percent, byteText(m.RedisMemory.UsedBytes), byteText(m.RedisMemory.MaxBytes), m.RedisMemory.Threshold, m.Channel)
+	}
+	if m.Postgres != nil {
+		return m.Postgres.text() + "\n--\nSent by the \"" + m.Channel + "\" channel in Faultbox.\n"
 	}
 	if m.Outgoing != nil || m.Octane != nil || m.Queue != nil || m.Workers != nil {
 		where := m.Environment

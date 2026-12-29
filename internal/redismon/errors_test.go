@@ -136,7 +136,7 @@ func TestDialErrorClassifiesWithoutLeakingAddresses(t *testing.T) {
 		"dns":             {&net.DNSError{Err: "no such host", Name: "private.internal", IsNotFound: true}, "redis host name could not be resolved"},
 		"timeout":         {context.DeadlineExceeded, "connection to Redis timed out"},
 		"refused":         {opErr(os.NewSyscallError("connect", syscall.ECONNREFUSED)), "redis refused the connection; check the host and port"},
-		"refused windows": {opErr(os.NewSyscallError("connectex", wsaConnRefused)), "redis refused the connection; check the host and port"},
+		"refused windows": {opErr(os.NewSyscallError("connectex", syscall.Errno(10061))), "redis refused the connection; check the host and port"},
 		"bad cert":        {&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "redis TLS certificate could not be verified"},
 		"host cert":       {x509.HostnameError{Host: "private.internal"}, "redis TLS certificate could not be verified"},
 		"not tls":         {tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, "redis did not answer with TLS; use redis:// for plain connections"},

@@ -180,6 +180,15 @@ func New(opts Options) (*Handler, error) {
 	admin("POST /redis/{id}", h.redisSave)
 	admin("POST /redis/{id}/test", h.redisTestExisting)
 	admin("POST /redis/{id}/delete", h.redisDelete)
+	authed.HandleFunc("GET /postgres", h.postgresPage)
+	admin("GET /postgres/new", h.postgresNew)
+	admin("POST /postgres", h.postgresCreate)
+	authed.HandleFunc("GET /postgres/{id}", h.postgresTargetPage)
+	admin("GET /postgres/{id}/edit", h.postgresEdit)
+	admin("POST /postgres/test", h.postgresTestNew)
+	admin("POST /postgres/{id}", h.postgresUpdate)
+	admin("POST /postgres/{id}/test", h.postgresTestExisting)
+	admin("POST /postgres/{id}/delete", h.postgresDelete)
 	admin("GET /notifications", h.notificationsPage)
 	admin("GET /notifications/channels/new", h.channelNew)
 	admin("POST /notifications/channels", h.channelCreate)
@@ -216,7 +225,7 @@ func cacheStatic(next http.Handler) http.Handler {
 var pageNames = []string{
 	"login", "overview", "get_started", "projects", "project_new", "project", "project_key",
 	"settings", "error", "issues", "issue", "queue", "queue_jobs", "queue_job", "redis_test",
-	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "requests", "request_route", "request_example", "queries", "query", "jobs", "job_run", "schedule",
+	"notifications", "notification_channel", "notification_secret", "deliveries", "commands", "cache", "redis", "redis_new", "redis_target", "redis_edit", "postgres", "postgres_new", "postgres_target", "postgres_edit", "postgres_test", "requests", "request_route", "request_example", "queries", "query", "jobs", "job_run", "schedule",
 	"outgoing", "outgoing_host", "octane",
 	"login_code", "account", "account_mfa", "account_codes", "users", "audit",
 }
@@ -258,14 +267,15 @@ func (h *Handler) parseTemplates() error {
 			}
 			return t.UTC().Format("2006-01-02 15:04 UTC")
 		},
-		"isoTime": func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-		"join":    strings.Join,
-		"bytes":   humanBytes,
-		"uptime":  uptimeText,
-		"compact": compact,
-		"add":     func(a, b int) int { return a + b },
-		"sub":     func(a, b int) int { return a - b },
-		"addInt":  func(a, b int64) int64 { return a + b },
+		"isoTime":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+		"join":        strings.Join,
+		"bytes":       humanBytes,
+		"uptime":      uptimeText,
+		"signedBytes": signedBytes,
+		"compact":     compact,
+		"add":         func(a, b int) int { return a + b },
+		"sub":         func(a, b int) int { return a - b },
+		"addInt":      func(a, b int64) int64 { return a + b },
 		"percent": func(part, total int64) int64 {
 			if total <= 0 {
 				return 0
@@ -637,6 +647,17 @@ func humanBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// signedBytes is a change in size.
+func signedBytes(n int64) string {
+	switch {
+	case n > 0:
+		return "+" + humanBytes(n)
+	case n < 0:
+		return "−" + humanBytes(-n)
+	}
+	return "±0"
 }
 
 type ctxKey int

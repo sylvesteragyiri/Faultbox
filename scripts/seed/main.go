@@ -21,7 +21,7 @@
 //	go run ./scripts/seed -workers-only      # queue workers only, likewise
 //	go run ./scripts/seed -octane-only -live # and keep reporting every minute, until Ctrl+C
 //	go run ./scripts/seed -redis-only        # demo Redis servers, never added otherwise (redis.go)
-//	go run ./scripts/seed -postgres-only     # the server at FAULTBOX_SEED_POSTGRES_URL, likewise (postgres.go)
+//	go run ./scripts/seed -postgres-only     # demo PostgreSQL servers and the one at FAULTBOX_SEED_POSTGRES_URL, likewise (postgres.go)
 //
 // Besides events, it adds telemetry for the same projects and days: Laravel
 // notifications, mail, artisan command runs, cache totals and queue job runs
@@ -180,7 +180,7 @@ func main() {
 	queuesOnly := flag.Bool("queues-only", false, "seed only queue sizes: no events and no other telemetry")
 	workersOnly := flag.Bool("workers-only", false, "seed only queue workers: no events and no other telemetry")
 	redisOnly := flag.Bool("redis-only", false, "seed only demo Redis servers. A running Faultbox can't reach them, so they show as failing from its next check on")
-	postgresOnly := flag.Bool("postgres-only", false, "save only the PostgreSQL server at FAULTBOX_SEED_POSTGRES_URL, encrypted with FAULTBOX_SECRET; both are read from .env when not set. Nothing connects to it yet")
+	postgresOnly := flag.Bool("postgres-only", false, "seed only demo PostgreSQL servers, which show as failing from a running Faultbox's next check on, and the real one at FAULTBOX_SEED_POSTGRES_URL if that is set, encrypted with FAULTBOX_SECRET; both are read from .env when not set")
 	live := flag.Bool("live", false, "afterwards, keep reporting the Octane workers, queue sizes and queue workers every minute until Ctrl+C")
 	flag.Parse()
 
@@ -457,10 +457,19 @@ func run(ctx context.Context, dbPath, fixtureDir string, o options) error {
 		fmt.Printf("Seeded %d checks of %d Redis servers\n", checks, servers)
 	}
 	if o.postgres {
-		if err := seedPostgres(ctx, st, setting("FAULTBOX_SECRET", ".env"), setting("FAULTBOX_SEED_POSTGRES_URL", ".env")); err != nil {
-			return fmt.Errorf("save PostgreSQL server: %w", err)
+		servers, checks, err := seedPostgresDemo(ctx, st, rng, setting("FAULTBOX_SECRET", ".env"), time.Now(), days)
+		if err != nil {
+			return fmt.Errorf("seed PostgreSQL servers: %w", err)
 		}
-		fmt.Printf("Saved the PostgreSQL server %q, with its URL encrypted\n", postgresName)
+		fmt.Printf("Seeded %d checks of %d demo PostgreSQL servers\n", checks, servers)
+		if endpoint := setting("FAULTBOX_SEED_POSTGRES_URL", ".env"); endpoint != "" {
+			if err := seedPostgres(ctx, st, setting("FAULTBOX_SECRET", ".env"), endpoint); err != nil {
+				return fmt.Errorf("save PostgreSQL server: %w", err)
+			}
+			fmt.Printf("Checked and saved the PostgreSQL server %q, with its URL encrypted\n", postgresName)
+		} else {
+			fmt.Println("FAULTBOX_SEED_POSTGRES_URL is not set, so no real PostgreSQL server was added (see .env.example)")
+		}
 	}
 	if f := metrics.Failed.Load(); f > 0 || rejected > 0 {
 		fmt.Printf("  %d failed to store, %d rejected by validation\n", f, rejected)

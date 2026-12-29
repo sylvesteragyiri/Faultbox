@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sylvesteragyiri/faultbox/internal/netguard"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
@@ -77,7 +78,7 @@ func (n *Notifier) sendWebhook(ctx context.Context, c store.Channel, secret []by
 		req.Header.Set(SignatureHeader, Sign(secret, ts, body))
 	}
 	resp, err := n.opts.HTTPClient.Do(req) //nolint:gosec // G704: the URL is an admin-configured webhook target
-	if errors.Is(err, errBlockedAddress) {
+	if errors.Is(err, netguard.ErrBlockedAddress) {
 		return permanent(err)
 	}
 	if err != nil {

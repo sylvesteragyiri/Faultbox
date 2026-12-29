@@ -17,6 +17,7 @@ import (
 	"github.com/sylvesteragyiri/faultbox/internal/dashboard"
 	"github.com/sylvesteragyiri/faultbox/internal/ingest"
 	"github.com/sylvesteragyiri/faultbox/internal/notify"
+	"github.com/sylvesteragyiri/faultbox/internal/pgmon"
 	"github.com/sylvesteragyiri/faultbox/internal/redismon"
 	"github.com/sylvesteragyiri/faultbox/internal/retention"
 	"github.com/sylvesteragyiri/faultbox/internal/server"
@@ -35,11 +36,15 @@ type App struct {
 	redis       *redismon.Collector
 	redisCancel context.CancelFunc
 	redisDone   chan struct{}
-	sweeper     *retention.Sweeper
-	sweepCancel context.CancelFunc
-	sweepDone   chan struct{}
-	handler     http.Handler
-	closed      bool
+
+	postgres       *pgmon.Collector
+	postgresCancel context.CancelFunc
+	postgresDone   chan struct{}
+	sweeper        *retention.Sweeper
+	sweepCancel    context.CancelFunc
+	sweepDone      chan struct{}
+	handler        http.Handler
+	closed         bool
 }
 
 // New opens the database, applies migrations, creates the bootstrap admin
@@ -134,6 +139,13 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger, version st
 		defer close(a.redisDone)
 		a.redis.Run(redisCtx)
 	}()
+	a.postgres = pgmon.New(st, keys.Encryption, a.notifier, logger)
+	postgresCtx, postgresCancel := context.WithCancel(context.Background())
+	a.postgresCancel, a.postgresDone = postgresCancel, make(chan struct{})
+	go func() {
+		defer close(a.postgresDone)
+		a.postgres.Run(postgresCtx)
+	}()
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	a.sweepCancel, a.sweepDone = sweepCancel, make(chan struct{})
 	go func() {
@@ -167,9 +179,15 @@ func (a *App) FlushNotifications(ctx context.Context) error {
 // Sweep runs the retention sweep now. Tests use it.
 func (a *App) Sweep(ctx context.Context) (map[string]int64, error) { return a.sweeper.Sweep(ctx) }
 
-// WaitRedisStartup waits until the Redis check made at startup is done. Tests
-// use it, so that check can't overwrite the results they record.
-func (a *App) WaitRedisStartup(ctx context.Context) error { return a.redis.WaitFirstPoll(ctx) }
+// WaitServerChecks waits until the checks of Redis and PostgreSQL servers made
+// at startup are done. Tests use it, so those can't overwrite the results they
+// record.
+func (a *App) WaitServerChecks(ctx context.Context) error {
+	return errors.Join(a.redis.WaitFirstPoll(ctx), a.postgres.WaitFirstPoll(ctx))
+}
+
+// CheckPostgres checks the PostgreSQL servers now. Tests use it.
+func (a *App) CheckPostgres(ctx context.Context) error { return a.postgres.Poll(ctx) }
 
 // NotifyStats returns the notifier's counters.
 func (a *App) NotifyStats() notify.Snapshot { return a.notifier.Stats() }
@@ -193,6 +211,11 @@ func (a *App) Shutdown(ctx context.Context) error {
 			<-a.redisDone
 			redisErr = ctx.Err()
 		}
+	}
+	if a.postgresCancel != nil {
+		// Ends a check within moments; wait for it to leave the database.
+		a.postgresCancel()
+		<-a.postgresDone
 	}
 	if a.sweepCancel != nil {
 		// A sweep stops between batches; wait for it to leave the database.

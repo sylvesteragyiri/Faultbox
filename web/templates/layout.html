@@ -35,7 +35,11 @@
           <li><a href="/outgoing" {{if eq .Nav "outgoing"}}aria-current="page"{{end}}>{{template "icon" "globe"}}<span>Outgoing</span></a></li>
           <li><a href="/cache" {{if eq .Nav "cache"}}aria-current="page"{{end}}>{{template "icon" "zap"}}<span>Cache</span></a></li>
           <li><a href="/octane" {{if eq .Nav "octane"}}aria-current="page"{{end}}>{{template "icon" "layers"}}<span>Octane</span></a></li>
+        </ul>
+        <p class="nav-label" id="nav-servers">Servers</p>
+        <ul aria-labelledby="nav-servers">
           <li><a href="/redis" {{if eq .Nav "redis"}}aria-current="page"{{end}}>{{template "icon" "memory"}}<span>Redis</span></a></li>
+          <li><a href="/postgres" {{if eq .Nav "postgres"}}aria-current="page"{{end}}>{{template "icon" "server"}}<span>PostgreSQL</span></a></li>
         </ul>
       </nav>
       <div class="sidebar-spacer"></div>

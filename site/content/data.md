@@ -6,7 +6,7 @@ Everything Faultbox stores is in one SQLite database on the `faultbox-data` volu
 
 | Kind | Default | Includes |
 |---|---|---|
-| Issues and history | 30 days | Events, failed jobs, command runs, failures and daily totals |
+| Issues and history | 30 days | Events, failed jobs, command runs, failures, Redis and PostgreSQL history, and daily totals |
 | Short-lived data | 48 hours | Successful job runs, successful and skipped scheduled runs, slow, repeated and sampled examples, 5-minute and per-minute totals, queue sizes, queue workers, Octane worker details |
 
 Issues themselves are always kept, with their counts and one example. Only their single events are deleted.
@@ -34,7 +34,7 @@ docker compose start
 
 Your apps keep working meanwhile. What they report during those seconds may be lost.
 
-> **Back up `FAULTBOX_SECRET` too, in a different place.** Without it, saved passwords and keys for alerts and Redis can't be read from the backup.
+> **Back up `FAULTBOX_SECRET` too, in a different place.** Without it, saved passwords and keys for alerts, Redis and PostgreSQL can't be read from the backup.
 
 ## Restore
 

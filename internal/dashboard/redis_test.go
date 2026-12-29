@@ -19,13 +19,13 @@ func TestRedisView(t *testing.T) {
 		"sort=name&dir=desc&range=30d": "/redis?dir=desc&range=30d&sort=name",
 	} {
 		r := httptest.NewRequestWithContext(t.Context(), "GET", "/redis?"+query, nil)
-		v := parseRedisView(r, redisPath)
+		v := parseServerView(r, redisPath, redisPath, redisColumns)
 		v.sortOrder = parseSortOrder(r.URL.Query(), redisColumns, store.SortState)
 		if got := v.url(); got != want {
 			t.Errorf("%q: %s, want %s", query, got, want)
 		}
 	}
-	v := parseRedisView(httptest.NewRequestWithContext(t.Context(), "GET", "/redis?range=7d&sort=memory", nil), redisPath)
+	v := parseServerView(httptest.NewRequestWithContext(t.Context(), "GET", "/redis?range=7d&sort=memory", nil), redisPath, redisPath, redisColumns)
 	if got := v.ServerURL(3); got != "/redis/3?range=7d" {
 		t.Errorf("a server keeps only the range: %s", got)
 	}
@@ -111,7 +111,7 @@ func TestRedisCharts(t *testing.T) {
 		2: redisTrend(0, -1, 10<<20, -1, 20<<20),
 		3: redisTrend(1, 1, 1, 1, 1),
 	})
-	memory, fullest, clients := newRedisCharts(steps, redisRanges[0])
+	memory, fullest, clients := newRedisCharts(steps, serverRanges[0])
 	for i, want := range []string{
 		"Fri 08:00 UTC · 40.0 MiB",
 		"Fri 08:30 UTC · 50.0 MiB · 1 of 2 servers checked",
@@ -143,7 +143,7 @@ func TestRedisCharts(t *testing.T) {
 }
 
 func TestRedisServerCharts(t *testing.T) {
-	c := newRedisServerCharts(redisTrend(100<<20, 40<<20, 90<<20, 80<<20), 100<<20, redisRanges[0])
+	c := newRedisServerCharts(redisTrend(100<<20, 40<<20, 90<<20, 80<<20), 100<<20, serverRanges[0])
 	if !c.LimitDrawn || c.PeakMemory != 90<<20 || c.PeakClients != 2 || len(c.Memory.Lines) != 2 || c.Memory.Lines[0].Class != "chart-limit" {
 		t.Fatalf("a near limit is drawn: %+v", c)
 	}
@@ -151,10 +151,10 @@ func TestRedisServerCharts(t *testing.T) {
 		t.Errorf("tip: %q", got)
 	}
 	// Against a distant limit the line would lie flat on the axis.
-	if c := newRedisServerCharts(redisTrend(8<<30, 10<<20, 12<<20), 8<<30, redisRanges[0]); c.LimitDrawn || len(c.Memory.Lines) != 1 {
+	if c := newRedisServerCharts(redisTrend(8<<30, 10<<20, 12<<20), 8<<30, serverRanges[0]); c.LimitDrawn || len(c.Memory.Lines) != 1 {
 		t.Errorf("a distant limit isn't drawn: %+v", c.Memory.Lines)
 	}
-	if c := newRedisServerCharts(redisTrend(0, 0), 0, redisRanges[0]); c.LimitDrawn || c.Memory.Empty || len(c.Memory.Lines[0].Dots) != 1 {
+	if c := newRedisServerCharts(redisTrend(0, 0), 0, serverRanges[0]); c.LimitDrawn || c.Memory.Empty || len(c.Memory.Lines[0].Dots) != 1 {
 		t.Errorf("a single empty server: %+v", c.Memory)
 	}
 }

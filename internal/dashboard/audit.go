@@ -41,6 +41,9 @@ var auditLabels = map[string]string{ //nolint:gosec // G101: labels, not credent
 	"redis_created":        "Added Redis server",
 	"redis_updated":        "Updated Redis server",
 	"redis_deleted":        "Deleted Redis server",
+	"postgres_created":     "Added PostgreSQL server",
+	"postgres_updated":     "Updated PostgreSQL server",
+	"postgres_deleted":     "Deleted PostgreSQL server",
 	"retention_changed":    "Changed retention",
 	"retention_from_env":   "Reset retention",
 	"user_sessions_closed": "Logged user out everywhere",
@@ -108,7 +111,7 @@ func (f auditForm) actions() []string {
 		return []string{"login_failed"}
 	case auditShowAccounts:
 		return accountActions
-	case auditShowChanges: // to projects, alerts, Redis servers and settings
+	case auditShowChanges: // to projects, alerts, monitored servers and settings
 		var out []string
 		for action := range auditLabels {
 			if !slices.Contains(accountActions, action) {

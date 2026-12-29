@@ -16,12 +16,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/sylvesteragyiri/faultbox/internal/auth"
+	"github.com/sylvesteragyiri/faultbox/internal/netguard"
 	"github.com/sylvesteragyiri/faultbox/internal/store"
 )
 
@@ -232,7 +232,7 @@ func ReadInfo(ctx context.Context, endpoint string) (store.RedisSample, error) {
 		port = "6379"
 	}
 	address := net.JoinHostPort(u.Hostname(), port)
-	dialer := net.Dialer{Timeout: DialTimeout}
+	dialer := net.Dialer{Timeout: DialTimeout, Control: netguard.CheckAddress}
 	var conn net.Conn
 	if u.Scheme == "rediss" {
 		tlsDialer := tls.Dialer{NetDialer: &dialer, Config: &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}}
@@ -302,17 +302,19 @@ func dialError(err error) error {
 	var verifyErr *tls.CertificateVerificationError
 	var recordErr tls.RecordHeaderError
 	switch {
+	case errors.Is(err, netguard.ErrBlockedAddress):
+		return netguard.ErrBlockedAddress
 	case errors.As(err, &dnsErr):
 		return errors.New("redis host name could not be resolved")
-	case isTimeout(err):
+	case netguard.IsTimeout(err):
 		return errors.New("connection to Redis timed out")
-	case isRefused(err):
+	case netguard.IsRefused(err):
 		return errors.New("redis refused the connection; check the host and port")
 	case errors.As(err, &verifyErr), errors.As(err, &unknownCA), errors.As(err, &hostErr), errors.As(err, &invalidCert):
 		return errors.New("redis TLS certificate could not be verified")
 	case errors.As(err, &recordErr):
 		return errors.New("redis did not answer with TLS; use redis:// for plain connections")
-	case errors.Is(err, io.EOF), isReset(err):
+	case errors.Is(err, io.EOF), netguard.IsReset(err):
 		return errors.New("redis closed the connection during the TLS handshake")
 	}
 	return errors.New("could not connect to Redis")
@@ -358,31 +360,12 @@ func transportError(err error) error {
 	switch {
 	case errors.As(err, &proto):
 		return proto
-	case isTimeout(err):
+	case netguard.IsTimeout(err):
 		return errTimeout
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), isReset(err):
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), netguard.IsReset(err):
 		return errClosed
 	}
 	return errors.New("redis connection failed")
-}
-
-func isTimeout(err error) bool {
-	var netErr net.Error
-	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
-}
-
-// Windows reports socket errors as WSA codes rather than POSIX errno values.
-const (
-	wsaConnReset   syscall.Errno = 10054
-	wsaConnRefused syscall.Errno = 10061
-)
-
-func isRefused(err error) bool {
-	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, wsaConnRefused)
-}
-
-func isReset(err error) bool {
-	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, wsaConnReset)
 }
 
 func command(r *bufio.Reader, w *bufio.Writer, args ...string) (string, error) {

@@ -1,0 +1,89 @@
+{{/* Shared PostgreSQL server form fields. Expects dict "Form" (postgresForm), "New" (bool), "Thresholds", "Failures". */}}
+{{define "postgres_fields"}}
+{{$f := .Form}}
+<label>Server name
+  <input type="text" name="name" value="{{$f.Name}}" maxlength="100" required placeholder="Production database" autocomplete="off">
+  <span class="hint">Shown in the dashboard and in alert messages.</span>
+</label>
+<label>{{if .New}}PostgreSQL URL{{else}}Replace PostgreSQL URL{{end}}
+  <input type="password" name="endpoint" autocomplete="new-password" spellcheck="false" {{if .New}}required placeholder="postgres://faultbox:password@db:5432/postgres"{{else}}placeholder="Saved. Leave blank to keep it"{{end}}>
+  <span class="hint">{{if .New}}Faultbox connects before it saves, and refuses a user that can do more than monitor. The URL is encrypted with a key derived from FAULTBOX_SECRET and never shown again.{{else}}The saved URL is encrypted and can't be viewed. A new one is checked before it's saved. Test connection uses the saved URL when this is blank.{{end}}</span>
+</label>
+<div id="postgres-test-result" class="redis-test-slot" aria-live="polite"></div>
+<fieldset>
+  <legend>Monitoring</legend>
+  <label class="check"><input type="checkbox" name="enabled" value="1" {{if $f.Enabled}}checked{{end}}> Check this server every minute</label>
+  <label class="check"><input type="checkbox" name="alert_enabled" value="1" {{if $f.AlertEnabled}}checked{{end}}> Send alerts for this server</label>
+  <span class="hint">You are told when {{.Failures}} checks in a row fail, when connections pass {{range $i, $t := .Thresholds}}{{if $i}}, {{end}}{{$t}}%{{end}} of the limit, and about the two below. Alerts go to every enabled channel on the <a href="/notifications">Alerts</a> page.</span>
+</fieldset>
+<div class="grid-2">
+  <label>Open transaction, in minutes
+    <input type="number" name="stuck_minutes" value="{{$f.StuckMinutes}}" min="0" max="1440" required>
+    <span class="hint">Alert when a query or transaction runs this long. 0 turns it off.</span>
+  </label>
+  <label>Blocked query, in minutes
+    <input type="number" name="blocked_minutes" value="{{$f.BlockedMinutes}}" min="0" max="1440" required>
+    <span class="hint">Alert when one waits this long for a lock. 0 turns it off.</span>
+  </label>
+</div>
+<label>Applications that may run long
+  <input type="text" name="ignore_apps" value="{{$f.IgnoreApps}}" maxlength="300" placeholder="pg_dump" autocomplete="off">
+  <span class="hint">Their transactions don't raise the open transaction alert. Use the names PostgreSQL shows as <code>application_name</code>, separated by commas.</span>
+</label>
+{{end}}
+
+{{/* postgres_refusal lists what a refused user can do and how to fix it. Arg: a *pgmon.RightsError or nil. */}}
+{{define "postgres_refusal"}}{{with .}}
+<div class="alert alert-error">
+  <p>If its password leaked, someone could use it for more than looking at statistics:</p>
+  <ul>{{range .Findings}}<li>{{.}}</li>{{end}}</ul>
+  {{if .Fix}}<p>Every user of this server can do this. Check that no app depends on it, then run this in the database of the URL, as an admin:</p>
+  <pre>{{.Fix}}</pre>
+  {{else}}<p>Create a separate user for Faultbox with the SQL on this page.</p>{{end}}
+</div>
+{{end}}{{end}}
+
+{{define "postgres_help"}}
+<section class="card postgres-user">
+  <h2>1. Create the user</h2>
+  <p class="small muted">Run this on your server as an admin, with a password of your own.</p>
+  <pre id="postgres-user-sql">CREATE ROLE faultbox LOGIN PASSWORD 'long-random-password' CONNECTION LIMIT 3;
+GRANT pg_read_all_stats TO faultbox;</pre>
+  <div class="row"><button class="btn btn-sm" type="button" data-copy="#postgres-user-sql" aria-label="Copy SQL">Copy</button></div>
+  <p class="small muted">It can see statistics and running queries. It can't read, change or delete your data. Superusers and your app's own user are refused.</p>
+</section>
+<section class="card">
+  <h2>2. Connection URL</h2>
+  <ul class="plain-list small">
+    <li><code>postgres://faultbox:password@db:5432/postgres</code> uses TLS, without checking who answers.</li>
+    <li>Add <code>?sslmode=verify-full</code> to also check the certificate. Best over the internet.</li>
+    <li>Add <code>?sslmode=disable</code> only on a private network, if the server has no TLS.</li>
+    <li>Write special characters in the password as in any URL: <code>@</code> as <code>%40</code>.</li>
+  </ul>
+</section>
+<section class="card">
+  <h2>Good to know</h2>
+  <ul class="plain-list small">
+    <li>Works with PostgreSQL 15 and newer. Connect to the server itself, not to PgBouncer.</li>
+    <li>Values in queries are replaced by <code>?</code> before anything is stored.</li>
+    <li>A serverless database that sleeps when idle is kept awake by the checks, which can cost money.</li>
+  </ul>
+</section>
+{{end}}
+
+{{/* postgres_limit says how full a server is. Arg: a store.PostgresState. */}}
+{{define "postgres_limit"}}{{if .MaxConnections}}{{$pct := .Percent}}<div class="redis-limit" title="{{.Connections}} of {{.MaxConnections}} connections"><strong class="{{if ge $pct 90}}error-text{{else if ge $pct 80}}warn-text{{end}}">{{$pct}}%</strong>{{template "redis_meter" $pct}}<span class="muted wide-col">of {{compact .MaxConnections}}</span></div>{{else}}<span class="muted">—</span>{{end}}{{end}}
+
+{{/* postgres_session is a row of the stuck sessions. Arg: a store.PostgresSession. */}}
+{{define "postgres_session"}}
+<tr>
+  <td class="row-cell reason-cell"><div class="postgres-query mono" title="{{truncate .Query 600}}">{{if .Query}}{{template "sql_text" (truncate .Query 300)}}{{else}}<span class="muted">No query</span>{{end}}</div>
+    <div class="muted small">{{.User}}{{with .Application}} · {{.}}{{end}} · {{.Database}} · process {{.PID}}{{if .BlockedBy}} · waits for {{range $i, $p := .BlockedBy}}{{if $i}}, {{end}}{{$p}}{{end}}{{end}}</div>
+    <div class="only-sm">{{template "postgres_session_state" .}}</div></td>
+  <td class="hide-sm">{{template "postgres_session_state" .}}</td>
+  <td class="num">{{if .TransactionMs}}{{duration .TransactionMs}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="num">{{if .WaitingMs}}<span class="warn-text">{{duration .WaitingMs}}</span>{{else if .Waiting}}&lt; 1 s{{else}}<span class="muted">—</span>{{end}}</td>
+</tr>
+{{end}}
+
+{{define "postgres_session_state"}}{{if .Waiting}}<span class="badge badge-off">Blocked</span>{{else if eq .State "active"}}<span class="badge badge-info">Running</span>{{else if eq .State "idle in transaction"}}<span class="badge badge-warn" title="It began a transaction and does nothing">Idle in transaction</span>{{else if eq .State "idle in transaction (aborted)"}}<span class="badge badge-warn" title="Its transaction failed and wasn't ended">Failed transaction</span>{{else}}<span class="badge">{{with .State}}{{.}}{{else}}Unknown{{end}}</span>{{end}}{{end}}

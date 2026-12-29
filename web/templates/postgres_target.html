@@ -1,0 +1,139 @@
+{{define "content"}}
+{{with .Data}}{{$f := .Form}}{{$state := .State}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="{{$f.ListURL}}">PostgreSQL</a> /</p>
+    <h1>{{.Target.Name}} <span class="{{.Badge.Badge}}">{{.Badge.Label}}</span></h1>
+    <p class="page-sub">
+      {{if .Target.LastChecked.IsZero}}{{if .Target.Enabled}}Waiting for the first check. Monitored servers are checked every minute.{{else}}Monitoring is paused and this server hasn't been checked.{{end}}
+      {{else}}{{with $state}}PostgreSQL {{.Version}}{{if .Replica}}, replica{{end}}, up for {{uptime .UptimeSeconds}}. {{end}}Last checked <time datetime="{{isoTime .Target.LastChecked}}" title="{{datetime .Target.LastChecked}}">{{timeago .Target.LastChecked}}</time>.{{if not .Target.Enabled}} Monitoring is paused.{{end}} Alerts are {{if .Target.AlertEnabled}}on{{else}}off{{end}}.{{end}}
+    </p>
+  </div>
+  <div class="row">
+    {{if $state}}{{template "outgoing_range" $f}}{{end}}
+    {{if $.IsAdmin}}<a class="btn" href="/postgres/{{.Target.ID}}/edit">Edit server</a>{{end}}
+  </div>
+</header>
+
+{{if .Target.LastError}}
+<div class="alert alert-error" role="status"><strong>Last check failed.</strong> {{.Target.LastError}}{{with $state}} The details below are from the last successful check, <time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time>.{{end}}</div>
+{{end}}
+
+{{if $state}}
+<div class="table-bar">
+  <h2>{{template "icon" "clock"}}Stuck now</h2>
+  <span class="muted small">As of <time datetime="{{isoTime $state.At}}" title="{{datetime $state.At}}">{{timeago $state.At}}</time></span>
+</div>
+<div>
+  {{if $state.Sessions}}
+  <table class="row-table">
+    <thead><tr><th>Session</th><th class="hide-sm">State</th><th class="num">Open for</th><th class="num">Blocked for</th></tr></thead>
+    <tbody>{{range $state.Sessions}}{{template "postgres_session" .}}{{end}}</tbody>
+  </table>
+  <p class="muted small table-foot">Transactions open for 30 seconds or more, blocked queries, and what they wait for. Values in queries are replaced by <code>?</code>.</p>
+  {{else}}<p class="card muted table-empty">Nothing is stuck: no blocked query, and no transaction open for 30 seconds or more.</p>{{end}}
+</div>
+
+{{with .Charts}}{{$pct := $state.Percent}}
+<section class="request-charts query-charts job-charts" aria-label="PostgreSQL metrics">
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="{{$state.Active}} active, {{$state.Idle}} idle, {{$state.IdleInTransaction}} idle in a transaction"><span class="metric-chart-label">Connections</span><strong class="metric-chart-value">{{compact $state.Connections}}</strong></div>
+      <div class="metric-chart-stat" title="Share of max_connections in use"><span class="metric-chart-label">Used</span><strong class="metric-chart-value{{if ge $pct 90}} error-text{{else if ge $pct 80}} warn-text{{end}}">{{$pct}}%</strong></div>
+      <div class="metric-chart-stat" title="{{if .LimitDrawn}}max_connections, the dashed line{{else}}max_connections, too far above this range to draw{{end}}"><span class="metric-chart-label">{{if .LimitDrawn}}<i class="status-failure"></i>{{end}}Limit</span><strong class="metric-chart-value">{{compact $state.MaxConnections}}</strong></div>
+    </div>
+    {{template "bar_chart" .Connections}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Average of the latest {{$f.Range.Per}}"><span class="metric-chart-label">Transactions / min</span><strong class="metric-chart-value">{{compact .PerMinute}}</strong></div>
+      <div class="metric-chart-stat" title="Share of all transactions in the last {{$f.Range.Text}}"><span class="metric-chart-label">Rolled back</span><strong class="metric-chart-value">{{or .RolledBack "—"}}</strong></div>
+    </div>
+    {{template "bar_chart" .Transactions}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="The longest open at the last check"><span class="metric-chart-label">Longest transaction</span><strong class="metric-chart-value">{{duration $state.LongestTxMs}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Peak</span><strong class="metric-chart-value">{{duration .PeakLongest}}</strong></div>
+      <div class="metric-chart-stat" title="The most queries that waited for a lock at one check, in the last {{$f.Range.Text}}"><span class="metric-chart-label">Most blocked</span><strong class="metric-chart-value{{if .PeakBlocked}} warn-text{{end}}">{{compact .PeakBlocked}}</strong></div>
+    </div>
+    {{template "bar_chart" .Longest}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Data found in PostgreSQL's own memory, in the last {{$f.Range.Text}}. The rest may still come from the operating system's memory, so a low rate isn't always slow."><span class="metric-chart-label">Cache hit rate</span><strong class="metric-chart-value">{{or .HitRate "—"}}</strong></div>
+    </div>
+    {{template "bar_chart" .Hits}}
+  </article>
+  <article class="metric-chart-card">
+    <div class="metric-chart-head">
+      <div title="Written to disk by sorts and joins that didn't fit in memory, in the last {{$f.Range.Text}}"><span class="metric-chart-label">Temporary files</span><strong class="metric-chart-value">{{bytes .Total.TempBytes}}</strong></div>
+      <div class="metric-chart-stat" title="In the last {{$f.Range.Text}}"><span class="metric-chart-label">Deadlocks</span><strong class="metric-chart-value{{if .Total.Deadlocks}} warn-text{{end}}">{{compact .Total.Deadlocks}}</strong></div>
+    </div>
+    {{template "bar_chart" .Temp}}
+  </article>
+  <article class="metric-chart-card wide-card">
+    <div class="metric-chart-head">
+      <div title="All databases together, read once an hour"><span class="metric-chart-label">Size</span><strong class="metric-chart-value">{{if $state.SizeBytes}}{{bytes $state.SizeBytes}}{{else}}—{{end}}</strong></div>
+      <div class="metric-chart-stat" title="Change in the last {{$f.Range.Text}}, or since the first check"><span class="metric-chart-label">Change</span><strong class="metric-chart-value">{{signedBytes .Growth}}</strong></div>
+    </div>
+    {{template "bar_chart" .Size}}
+  </article>
+</section>
+{{else}}<p class="card muted table-empty">No successful check in the last {{$f.Range.Text}}.{{if not $f.Longest}} <a href="{{$f.LongestURL}}">Show the last 30 days</a>{{end}}</p>{{end}}
+
+<div class="grid-2">
+  <section class="stack">
+    <div class="table-bar"><h2>{{template "icon" "server"}}Who holds connections</h2></div>
+    {{if $state.Clients}}
+    <table class="row-table">
+      <thead><tr><th>User</th><th class="hide-sm">Database</th><th class="num">Connections</th></tr></thead>
+      <tbody>
+      {{range $state.Clients}}<tr><td class="row-cell"><div class="row-line"><strong>{{or .User "—"}}</strong><span class="muted small">{{.Application}}</span></div></td><td class="hide-sm">{{or .Database "—"}}</td><td class="num">{{compact .Connections}}</td></tr>{{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="card muted table-empty">Nobody but Faultbox was connected.</p>{{end}}
+  </section>
+  <section class="stack">
+    <div class="table-bar"><h2>{{template "icon" "database"}}Databases</h2></div>
+    {{if .Sizes}}
+    <table class="row-table">
+      <thead><tr><th>Name</th><th class="num">Size</th><th class="num" title="In the last {{$f.Range.Text}}, or since the first day in it">Change</th></tr></thead>
+      <tbody>
+      {{range .Sizes}}<tr><td class="row-cell"><div class="row-line"><strong>{{.Database}}</strong></div></td><td class="num">{{bytes .Bytes}}</td><td class="num">{{if .Since.IsZero}}<span class="muted">—</span>{{else}}<span title="Since {{.Since.Format "2 January"}}">{{signedBytes .Change}}</span>{{end}}</td></tr>{{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="card muted table-empty">Sizes are read once an hour. None yet.</p>{{end}}
+  </section>
+</div>
+
+<div class="table-bar">
+  <h2>{{template "icon" "clock"}}Latest checks</h2>
+</div>
+<div id="table-results">
+  <table class="row-table">
+    <thead><tr><th>From</th><th class="num">Connections</th><th class="num">Longest transaction</th><th class="num hide-sm">Blocked</th><th class="num">Transactions / min</th><th class="num hide-sm">Rolled back</th></tr></thead>
+    <tbody>
+    {{range .Samples}}
+      <tr>
+        <td class="row-cell"><time datetime="{{isoTime .At}}" title="{{datetime .At}}">{{timeago .At}}</time></td>
+        <td class="num">{{compact .Connections}}</td>
+        <td class="num">{{duration .LongestTxMs}}</td>
+        <td class="num hide-sm">{{compact .Blocked}}</td>
+        <td class="num">{{if .CoveredMs}}{{compact .PerMinute}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="num hide-sm">{{if .CoveredMs}}{{compact .Rollbacks}}{{else}}<span class="muted">—</span>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="muted small table-foot">The latest 5-minute steps with a successful check, with the highest figures in each. History is kept for {{.RetentionDays}} days.</p>
+</div>
+{{else}}
+<section class="card empty">
+  <span class="badge">Nothing yet</span>
+  <h2>No figures yet</h2>
+  <p class="muted">Connections, stuck queries and sizes appear after the first successful check.{{if and $.IsAdmin (not .Target.Enabled)}} <a href="/postgres/{{.Target.ID}}/edit">Turn on monitoring</a> to start collecting them.{{end}}</p>
+</section>
+{{end}}
+{{end}}
+{{end}}

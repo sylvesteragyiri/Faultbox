@@ -44,6 +44,10 @@ func TestDeliveryRow(t *testing.T) {
 			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] Redis is full", Payload: `{"redis_memory":{"server":"main"}}`},
 			"Redis", "Redis is full", "", "/redis",
 		},
+		"postgres": {
+			store.Notification{Trigger: store.TriggerThreshold, Subject: "[Faultbox] PostgreSQL is full", Payload: `{"postgres":{"server":"main"}}`},
+			"PostgreSQL", "PostgreSQL is full", "", "/postgres",
+		},
 		"test":       {store.Notification{Trigger: store.TriggerTest, Subject: "[Faultbox] Test", Payload: `{"title":"Test notification"}`}, "test", "Test", "", ""},
 		"unreadable": {store.Notification{IssueID: 7, Trigger: store.TriggerNewIssue, Subject: "Hello", Payload: `{`}, "new issue", "Hello", "", "/issues/7"},
 	} {
@@ -59,7 +63,7 @@ func TestChannelAlerts(t *testing.T) {
 		c    store.Channel
 		want string
 	}{
-		{store.Channel{}, "Redis memory only"},
+		{store.Channel{}, "Redis and PostgreSQL only"},
 		{store.Channel{OnRegression: true}, "Regressions"},
 		{store.Channel{ThresholdCount: 50, ThresholdWindow: 60}, "50+ events in 60 min"},
 		{store.Channel{OnNewIssue: true, OnQueueFailure: true, OutgoingFailurePercent: 20, OctaneLeak: true}, "New issues, failed jobs, host failing 20%+, Octane"},

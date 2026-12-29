@@ -415,7 +415,7 @@ func channelAlerts(c store.Channel) string {
 	add(c.QueueNoWorkerMinutes > 0, "queue without a worker "+durationText(int64(c.QueueNoWorkerMinutes)*60_000))
 	text := strings.Join(on, ", ")
 	if text == "" {
-		return "Redis memory only" // set on each Redis server, for every channel that's on
+		return "Redis and PostgreSQL only" // set on each server, for every channel that's on
 	}
 	return strings.ToUpper(text[:1]) + text[1:]
 }
@@ -495,6 +495,8 @@ func newDeliveryRow(n store.Notification) deliveryRow {
 		row.Kind, row.URL = "queue", "/jobs?view=workers"
 	case m.RedisMemory != nil:
 		row.Kind, row.URL = "Redis", "/redis"
+	case m.Postgres != nil:
+		row.Kind, row.URL = "PostgreSQL", postgresPath
 	case m.Issue != nil && m.Title != "":
 		var where []string
 		if t := m.Threshold; t != nil {

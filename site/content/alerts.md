@@ -67,6 +67,10 @@ All three are off on channels you made before they were added.
 
 Set these on each [Redis server](redis.md#memory-alerts). They go to every channel that's on.
 
+### PostgreSQL
+
+When a server can't be checked, runs out of connections, or has a stuck or blocked query. Set these on each [PostgreSQL server](postgres.md#alerts). They go to every channel that's on.
+
 ## Avoid too many alerts
 
 After an alert, the same issue and trigger stay quiet on that channel for the **cooldown** you set. A burst of 1,000 errors sends one alert. Ignored issues never alert.

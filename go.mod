@@ -6,6 +6,7 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
+	github.com/lib/pq v1.12.3
 	github.com/pressly/goose/v3 v3.29.0
 	golang.org/x/crypto v0.58.0
 	modernc.org/sqlite v1.62.0

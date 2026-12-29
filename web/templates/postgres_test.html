@@ -1,0 +1,31 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/postgres">PostgreSQL</a> / <a href="{{.Data.BackURL}}">{{if .Data.TargetName}}{{.Data.TargetName}}{{else}}Add PostgreSQL server{{end}}</a> /</p>
+    <h1>Connection test</h1>
+    <p class="page-sub">A test does not save the server or add to its history.</p>
+  </div>
+</header>
+<section class="card">
+  {{template "result" .}}
+  <div class="row"><a class="btn" href="{{.Data.BackURL}}">Back</a></div>
+</section>
+{{end}}
+
+{{define "result"}}
+{{with .Data}}
+<div class="redis-test-result">
+{{if .Failure}}
+  <div class="alert alert-error" role="alert"><strong>{{if .Refusal}}User refused.{{else}}Connection failed.{{end}}</strong> {{.Failure}}{{if .UsedSaved}} This test used the saved URL.{{end}}</div>
+  {{template "postgres_refusal" .Refusal}}
+{{else}}
+  <div class="alert alert-ok" role="status"><strong>Connection successful.</strong> The user can monitor and nothing more{{if .UsedSaved}}. This test used the saved URL{{end}}. Nothing is saved until you submit the form.</div>
+  <dl class="details">
+    <dt>PostgreSQL</dt><dd>{{.State.Version}}{{if .State.Replica}} <span class="muted">(replica)</span>{{end}}</dd>
+    <dt>Connections</dt><dd>{{.State.Connections}} of {{.State.MaxConnections}} ({{.State.Percent}}%)</dd>
+    <dt>Databases</dt><dd>{{.Databases}}{{if .State.SizeBytes}}, {{bytes .State.SizeBytes}} together{{end}}</dd>
+  </dl>
+{{end}}
+</div>
+{{end}}
+{{end}}

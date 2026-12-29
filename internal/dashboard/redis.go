@@ -24,28 +24,6 @@ const (
 	redisCheckLimit = 12        // checks listed on a server's page: the last hour
 )
 
-// redisRange is a choice of time range on the Redis pages.
-type redisRange struct {
-	Value  string // in the URL
-	Label  string // on the control
-	Text   string // in a sentence: "in the last 24 hours"
-	Per    string // what one point of the charts covers
-	Window store.RedisWindow
-	scale  chartScale
-}
-
-// redisRanges lists the choices. The first one is the default: these pages are
-// mostly about now. The figures are levels, not counts, so their steps are
-// finer than the other pages'.
-var redisRanges = []redisRange{
-	{"24h", "24 hours", "24 hours", "half hour", store.RedisWindow{Step: 30 * time.Minute, Steps: 48},
-		chartScale{tip: "Mon 15:04 UTC", row: "2006-01-02 15:04", label: "15:04", unit: "From (UTC)", every: 12}},
-	{"7d", "7 days", "7 days", "3 hours", store.RedisWindow{Step: 3 * time.Hour, Steps: 56},
-		chartScale{tip: "Mon 2 Jan 15:04 UTC", row: "2006-01-02 15:04", label: "2 Jan", unit: "From (UTC)", every: 8}},
-	{"30d", "30 days", "30 days", "12 hours", store.RedisWindow{Step: 12 * time.Hour, Steps: 60},
-		chartScale{tip: "Mon 2 Jan 15:04 UTC", row: "2006-01-02 15:04", label: "2 Jan", unit: "From (UTC)", every: 14}},
-}
-
 // The columns of the servers table that no other table has.
 const (
 	sortRedisLimit   store.StatsSort = "limit"
@@ -67,65 +45,6 @@ var redisColumns = []sortColumn{
 	{Sort: sortRedisUptime, Label: "Uptime", Class: "wide-col"},
 }
 
-// redisView is what the list or a server's page shows, from the query string.
-type redisView struct {
-	path  string
-	Range redisRange
-	sortOrder
-}
-
-func parseRedisView(r *http.Request, path string) redisView {
-	v := redisView{path: path, Range: redisRanges[0]}
-	for _, rg := range redisRanges {
-		if rg.Value == r.URL.Query().Get("range") {
-			v.Range = rg
-		}
-	}
-	return v
-}
-
-func (v redisView) url() string {
-	order := map[string]string{}
-	v.addTo(order, redisColumns, store.SortState)
-	q := url.Values{}
-	for name, value := range order {
-		q.Set(name, value)
-	}
-	if v.Range.Value != redisRanges[0].Value {
-		q.Set("range", v.Range.Value)
-	}
-	if enc := q.Encode(); enc != "" {
-		return v.path + "?" + enc
-	}
-	return v.path
-}
-
-// Ranges lists the time ranges; RangeURL changes to one.
-func (v redisView) Ranges() []redisRange { return redisRanges }
-
-// RangeURL changes the time range.
-func (v redisView) RangeURL(rg redisRange) string { v.Range = rg; return v.url() }
-
-// LongestURL changes to the longest range; Longest reports whether it is set.
-func (v redisView) LongestURL() string { return v.RangeURL(redisRanges[len(redisRanges)-1]) }
-
-// Longest reports whether there is no longer range to look at.
-func (v redisView) Longest() bool { return v.Range.Value == redisRanges[len(redisRanges)-1].Value }
-
-// Columns lists the servers table's columns.
-func (v redisView) Columns() []sortColumn { return redisColumns }
-
-// SortURL orders the servers by a column, or reverses the order.
-func (v redisView) SortURL(c sortColumn) string { v.sortOrder = v.by(c); return v.url() }
-
-// ServerURL links to a server's page in the same time range.
-func (v redisView) ServerURL(id int64) string {
-	return redisView{path: redisPath + "/" + strconv.FormatInt(id, 10), Range: v.Range}.url()
-}
-
-// ListURL links back to the list in the same time range.
-func (v redisView) ListURL() string { return redisView{path: redisPath, Range: v.Range}.url() }
-
 // redisForm holds the values a Redis form re-renders with after a failed
 // save. The endpoint is deliberately absent: a URL may carry a password and
 // is never echoed back to the browser.
@@ -136,27 +55,21 @@ type redisForm struct {
 	Error        string
 }
 
-// redisState is the one-word health shown beside a server.
-type redisState struct {
-	Label string
-	Badge string
-}
-
-func redisStateOf(t store.RedisTarget) redisState {
+func redisStateOf(t store.RedisTarget) serverState {
 	switch {
 	case !t.Enabled:
-		return redisState{Label: "Paused", Badge: "badge"}
+		return serverState{Label: "Paused", Badge: "badge"}
 	case t.LastError != "":
-		return redisState{Label: "Failing", Badge: "badge badge-off"}
+		return serverState{Label: "Failing", Badge: "badge badge-off"}
 	case t.LastChecked.IsZero():
-		return redisState{Label: "Waiting", Badge: "badge badge-info"}
+		return serverState{Label: "Waiting", Badge: "badge badge-info"}
 	}
-	return redisState{Label: "Healthy", Badge: "badge badge-ok"}
+	return serverState{Label: "Healthy", Badge: "badge badge-ok"}
 }
 
 type redisRow struct {
 	store.RedisStatus
-	State redisState
+	State serverState
 	Spark string // memory used in the time range
 }
 
@@ -321,7 +234,7 @@ func redisSpark(points []store.RedisPoint) string {
 }
 
 func (h *Handler) redisPage(w http.ResponseWriter, r *http.Request) {
-	view := parseRedisView(r, redisPath)
+	view := parseServerView(r, redisPath, redisPath, redisColumns)
 	view.sortOrder = parseSortOrder(r.URL.Query(), redisColumns, store.SortState)
 	statuses, err := h.store.RedisStatuses(r.Context())
 	if err != nil {
@@ -475,7 +388,7 @@ func (h *Handler) redisTargetData(w http.ResponseWriter, r *http.Request, id int
 		h.serverError(w, err)
 		return page{}, false
 	}
-	view := parseRedisView(r, redisPath+"/"+strconv.FormatInt(id, 10))
+	view := parseServerView(r, redisPath, redisPath+"/"+strconv.FormatInt(id, 10), redisColumns)
 	data := map[string]any{
 		"Form": view, "Target": target, "State": redisStateOf(target), "Checks": checks, "CheckLimit": redisCheckLimit,
 		"RetentionDays": policy.IssueDays,
@@ -668,7 +581,7 @@ func validateRedisEndpoint(raw string) error {
 
 // newRedisCharts draws the memory of all servers, the fullest one and the
 // connected clients.
-func newRedisCharts(steps []redisStep, rg redisRange) (memory, fullest, clients BarChart) {
+func newRedisCharts(steps []redisStep, rg serverRange) (memory, fullest, clients BarChart) {
 	mem, full, conns := make([]linePoint, len(steps)), make([]linePoint, len(steps)), make([]linePoint, len(steps))
 	for i, s := range steps {
 		if s.Checked == 0 {
@@ -702,7 +615,7 @@ type redisServerCharts struct {
 	LimitDrawn                        bool
 }
 
-func newRedisServerCharts(points []store.RedisPoint, limit int64, rg redisRange) redisServerCharts {
+func newRedisServerCharts(points []store.RedisPoint, limit int64, rg serverRange) redisServerCharts {
 	var out redisServerCharts
 	mem, conns, keys := make([]linePoint, len(points)), make([]linePoint, len(points)), make([]linePoint, len(points))
 	for i, p := range points {

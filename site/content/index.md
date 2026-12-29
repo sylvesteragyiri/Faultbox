@@ -20,6 +20,7 @@ It was built by a contract developer who ran out of free monitoring events withi
 | [Commands, Notifications and Mail](activity.md) | What ran or was sent, and what failed |
 | [Cache](cache.md) | Hit rate per store and key pattern |
 | [Redis](redis.md) | Memory use of your Redis servers |
+| [PostgreSQL](postgres.md) | Connections, stuck queries and size of your PostgreSQL servers |
 | [Alerts](alerts.md) | Email and signed webhooks |
 
 One Faultbox can watch several Laravel apps, each as its own project with its own API key.

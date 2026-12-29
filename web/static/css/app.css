@@ -756,6 +756,13 @@ fieldset > legend { font-weight: 500; font-size: .84rem; padding: 0 .35rem; }
 .redis-test-slot:empty { display: none; }
 .redis-test-result .alert { margin-bottom: .75rem; }
 .redis-test-result .details { margin-bottom: 0; }
+/* The PostgreSQL pages use the classes above too. */
+.postgres-query { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: .75rem; font-variant-ligatures: none; overflow-wrap: anywhere; }
+.postgres-user pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.postgres-user .row { margin: .6rem 0; }
+.alert :is(ul, pre) { margin: .4rem 0; }
+.alert pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.alert p:last-child { margin-bottom: 0; }
 .page-head h1 .badge { vertical-align: .3em; margin-left: .35rem; }
 fieldset .check { align-items: flex-start; line-height: 1.4; }
 fieldset .check input { flex: none; margin-top: .12rem; }
